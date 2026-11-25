@@ -33,6 +33,9 @@ pub use crate::query_source::joins::{Inner, Join, JoinOn, LeftOuter};
 pub use crate::query_source::private::{Pick, PlainQuerySource, Sealed};
 
 #[doc(hidden)]
+pub trait UserQuerySource: PlainQuerySource {}
+
+#[doc(hidden)]
 pub mod ops {
     #[doc(hidden)]
     pub use crate::expression::ops::numeric::*;
@@ -80,3 +83,42 @@ pub const MAX_COLUMN_COUNT: u16 = 32;
     not(feature = "32-column-tables")
 ))]
 pub const MAX_COLUMN_COUNT: u16 = 16;
+
+#[cfg(test)]
+mod tests {
+    crate::table! {
+        user_table { id -> Integer, }
+    }
+
+    crate::view! {
+        user_view { id -> Integer, }
+    }
+
+    crate::view! {
+        #[__diesel_builtin_view]
+        builtin_view { id -> Integer, }
+    }
+
+    impl<Source: super::UserQuerySource> crate::query_source::TableNotEqual<Source>
+        for builtin_view::view
+    {
+    }
+
+    impl<Source: super::UserQuerySource> crate::query_source::TableNotEqual<builtin_view::view>
+        for Source
+    {
+    }
+
+    #[test]
+    fn builtin_pairs_with_user_relations() {
+        fn assert_pair<Source>()
+        where
+            Source: crate::query_source::TableNotEqual<builtin_view::view>,
+            builtin_view::view: crate::query_source::TableNotEqual<Source>,
+        {
+        }
+
+        assert_pair::<user_table::table>();
+        assert_pair::<user_view::view>();
+    }
+}
