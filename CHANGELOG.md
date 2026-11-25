@@ -16,6 +16,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 * Added built-in table-valued functions in `diesel::pg::table_functions` that join user tables and views without `allow_tables_to_appear_in_same_query!` declarations
 * Added the PostgreSQL `Jsonpath` SQL type with `String` and `str` support and `diesel print-schema` mapping
+* Added built-in table-valued functions in `diesel::sqlite::table_functions`, usable alongside user tables and views without naming built-in relations in `allow_tables_to_appear_in_same_query!`
 * `diesel print-schema` now generates `diesel::view!` definitions for PostgreSQL materialized views when `include_views` is enabled
 * Added `DatabaseErrorInformation::native_code`, the backend's own error code (MySQL and MariaDB error number, SQLite result code)
 * Added support for the `jiff` crate behind a new `jiff` feature, which is also part of `extras`. `jiff::civil::Date`, `jiff::civil::Time` and `jiff::civil::DateTime` map to the `Date`, `Time` and `Timestamp` SQL types on all backends (and `jiff::civil::DateTime` additionally to `Datetime` on MySQL and MariaDB), `jiff::Timestamp` maps to `Timestamptz` on PostgreSQL, and `#[derive(MultiConnection)]` supports the civil types
