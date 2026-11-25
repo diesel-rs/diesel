@@ -18,6 +18,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Added `SqliteConnection::in_transaction`, which reports whether SQLite has a transaction open on the connection, including transactions opened or closed by SQL text that Diesel's transaction manager does not track
 * Added a `SqliteWindowFunction` trait so custom SQLite aggregates declared with `#[aggregate]` and `#[window]` can be registered as aggregate window functions usable inside `OVER` clauses (requires SQLite 3.25.0 or newer)
 * Added `#[query_source(relation)]` to `#[declare_sql_function]`, which declares a function returning a set of rows, such as `json_each` or `generate_series`, whose call is a `FROM` item that can be queried and joined like a table on PostgreSQL and SQLite. Its result columns come from a `diesel::view!`
+* Added `#[query_source(R)]` for table-valued functions whose result relation comes from the caller, with sealed `TableFunctionRelation` and `SingleColumnRelation` bounds
 
 ### Fixed
 
