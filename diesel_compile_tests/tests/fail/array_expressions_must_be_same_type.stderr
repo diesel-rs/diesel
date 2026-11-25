@@ -39,13 +39,13 @@ error[E0277]: the trait bound `f64: ValidGrouping<()>` is not satisfied
     |
     = help: the following other types implement trait `ValidGrouping<GroupByClause>`:
               AliasedField<S, C>
+              baredesc
+              barelabel
+              catcode
+              catdesc
               diesel::mariadb::returning::old_impl::OldValue<C>
               diesel::pg::returning::old_impl::Old<C>
-              pg::metadata_lookup::pg_namespace::columns::nspname
-              pg::metadata_lookup::pg_namespace::columns::oid
-              pg::metadata_lookup::pg_type::columns::oid
-              pg::metadata_lookup::pg_type::columns::typarray
-              pg::metadata_lookup::pg_type::columns::typname
+              diesel::pg::table_functions::generate_subscripts::value
             and N others
     = note: required for `(f64,)` to implement `ValidGrouping<()>`
     = note: 2 redundant requirements hidden
@@ -104,13 +104,13 @@ error[E0277]: the trait bound `f64: ValidGrouping<()>` is not satisfied
      |
      = help: the following other types implement trait `ValidGrouping<GroupByClause>`:
                AliasedField<S, C>
+               baredesc
+               barelabel
+               catcode
+               catdesc
                diesel::mariadb::returning::old_impl::OldValue<C>
                diesel::pg::returning::old_impl::Old<C>
-               pg::metadata_lookup::pg_namespace::columns::nspname
-               pg::metadata_lookup::pg_namespace::columns::oid
-               pg::metadata_lookup::pg_type::columns::oid
-               pg::metadata_lookup::pg_type::columns::typarray
-               pg::metadata_lookup::pg_type::columns::typname
+               diesel::pg::table_functions::generate_subscripts::value
              and N others
      = note: required for `(f64,)` to implement `ValidGrouping<()>`
      = note: 2 redundant requirements hidden
@@ -262,13 +262,13 @@ error[E0277]: the trait bound `{integer}: ValidGrouping<()>` is not satisfied
     |
     = help: the following other types implement trait `ValidGrouping<GroupByClause>`:
               AliasedField<S, C>
+              baredesc
+              barelabel
+              catcode
+              catdesc
               diesel::mariadb::returning::old_impl::OldValue<C>
               diesel::pg::returning::old_impl::Old<C>
-              pg::metadata_lookup::pg_namespace::columns::nspname
-              pg::metadata_lookup::pg_namespace::columns::oid
-              pg::metadata_lookup::pg_type::columns::oid
-              pg::metadata_lookup::pg_type::columns::typarray
-              pg::metadata_lookup::pg_type::columns::typname
+              diesel::pg::table_functions::generate_subscripts::value
             and N others
     = note: required for `({integer}, Bound<Double, f64>)` to implement `ValidGrouping<()>`
     = note: 1 redundant requirement hidden
@@ -327,13 +327,13 @@ error[E0277]: the trait bound `{integer}: ValidGrouping<()>` is not satisfied
      |
      = help: the following other types implement trait `ValidGrouping<GroupByClause>`:
                AliasedField<S, C>
+               baredesc
+               barelabel
+               catcode
+               catdesc
                diesel::mariadb::returning::old_impl::OldValue<C>
                diesel::pg::returning::old_impl::Old<C>
-               pg::metadata_lookup::pg_namespace::columns::nspname
-               pg::metadata_lookup::pg_namespace::columns::oid
-               pg::metadata_lookup::pg_type::columns::oid
-               pg::metadata_lookup::pg_type::columns::typarray
-               pg::metadata_lookup::pg_type::columns::typname
+               diesel::pg::table_functions::generate_subscripts::value
              and N others
      = note: required for `({integer}, Bound<Double, f64>)` to implement `ValidGrouping<()>`
      = note: 1 redundant requirement hidden
