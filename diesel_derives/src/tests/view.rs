@@ -22,3 +22,19 @@ pub(crate) fn view_1() {
         name,
     );
 }
+
+#[test]
+fn user_relation_marker() {
+    let user = crate::view_proc_inner(quote::quote! {
+        user_rows { value -> Integer, }
+    })
+    .to_string();
+    let builtin = crate::view_proc_inner(quote::quote! {
+        #[__diesel_builtin_view]
+        builtin_rows { value -> Integer, }
+    })
+    .to_string();
+    assert!(user.contains("UserQuerySource"));
+    assert!(!builtin.contains("UserQuerySource"));
+    assert!(!builtin.contains("__diesel_builtin_view"));
+}
