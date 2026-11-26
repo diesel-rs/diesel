@@ -258,7 +258,7 @@ LL |         .select((post_alias.field(posts::id), post_alias_2.field(posts::id)
    = note: `AliasedField<posts2, posts::columns::id>` is no valid selection for `JoinOn<_, _>`
    = help: `AliasedField<S, C>` implements trait `SelectableExpression<QS>`:
              SelectableExpression<Alias<S>>
-             SelectableExpression<FunctionCall<Alias<S>, F>>
+             SelectableExpression<FunctionCall<Alias<S>, F, L>>
              SelectableExpression<Join<Left, Right, Inner>>
              SelectableExpression<Join<Left, Right, LeftOuter>>
              SelectableExpression<SelectStatement<_>>
@@ -276,7 +276,7 @@ LL |         .select((post_alias.field(posts::id), post_alias_2.field(posts::id)
    = note: `AliasedField<posts3, posts::columns::id>` is no valid selection for `JoinOn<_, _>`
    = help: `AliasedField<S, C>` implements trait `SelectableExpression<QS>`:
              SelectableExpression<Alias<S>>
-             SelectableExpression<FunctionCall<Alias<S>, F>>
+             SelectableExpression<FunctionCall<Alias<S>, F, L>>
              SelectableExpression<Join<Left, Right, Inner>>
              SelectableExpression<Join<Left, Right, LeftOuter>>
              SelectableExpression<SelectStatement<_>>
@@ -294,7 +294,7 @@ error[E0277]: cannot select `AliasedField<posts2, posts::columns::id>` from `Joi
      = note: `AliasedField<posts2, posts::columns::id>` is no valid selection for `JoinOn<_, _>`
      = help: `AliasedField<S, C>` implements trait `SelectableExpression<QS>`:
                SelectableExpression<Alias<S>>
-               SelectableExpression<FunctionCall<Alias<S>, F>>
+               SelectableExpression<FunctionCall<Alias<S>, F, L>>
                SelectableExpression<Join<Left, Right, Inner>>
                SelectableExpression<Join<Left, Right, LeftOuter>>
                SelectableExpression<SelectStatement<_>>
@@ -323,7 +323,7 @@ error[E0277]: cannot select `AliasedField<posts3, posts::columns::id>` from `Joi
      = note: `AliasedField<posts3, posts::columns::id>` is no valid selection for `JoinOn<_, _>`
      = help: `AliasedField<S, C>` implements trait `SelectableExpression<QS>`:
                SelectableExpression<Alias<S>>
-               SelectableExpression<FunctionCall<Alias<S>, F>>
+               SelectableExpression<FunctionCall<Alias<S>, F, L>>
                SelectableExpression<Join<Left, Right, Inner>>
                SelectableExpression<Join<Left, Right, LeftOuter>>
                SelectableExpression<SelectStatement<_>>
