@@ -48,6 +48,8 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
 
+* `SqliteConnection::batch_execute` now executes its statements one at a time and reports each one to the connection's `Instrumentation` with its own `StartQuery` and `FinishQuery` events, so the statement that failed is visible. Text without a statement, such as an empty string or a comment, produces no events
+
 
 ## [2.4.0] 2026-11-13
 
