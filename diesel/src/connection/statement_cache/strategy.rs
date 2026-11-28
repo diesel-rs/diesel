@@ -44,9 +44,8 @@ where
     ) -> LookupStatementResult<'_, DB, Statement>;
 
     /// Removes all cached statements so that subsequent queries are re-prepared.
-    // Only reached through `StatementCache::clear`, which is currently used only
-    // by the SQLite authorizer, so it is dead code for backends compiled without
-    // that caller.
+    // Only reached through `StatementCache::clear`, which only SQLite connections
+    // use, so it is dead code for backends compiled without a caller.
     #[cfg(feature = "__sqlite-shared")]
     fn clear(&mut self);
 }
