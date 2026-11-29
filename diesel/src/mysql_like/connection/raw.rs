@@ -1,13 +1,11 @@
 #![allow(unsafe_code)] // module uses ffi
+#![deny(clippy::incompatible_msrv)]
 use alloc::ffi::CString;
+use cfg_if;
 use core::ffi as libc;
 use core::ffi::CStr;
 use core::ptr::{self, NonNull};
 use mysqlclient_sys as ffi;
-#[cfg(mariadbbuild)]
-use mysqlclient_sys::mysql_ssl_mode::{
-    SSL_MODE_PREFERRED, SSL_MODE_REQUIRED, SSL_MODE_VERIFY_CA, SSL_MODE_VERIFY_IDENTITY,
-};
 use std::sync::Once;
 
 use super::error_information::{MysqlLikeErrorInformation, sqlstate_from_ptr};
@@ -254,9 +252,51 @@ impl RawConnection {
     }
 
     fn set_ssl_mode(&self, ssl_mode: mysqlclient_sys::mysql_ssl_mode) {
-        cfg_select! {
-                not(mariadbbuild) =>
-                {
+        cfg_if::cfg_if! {
+            if #[cfg(mariadbbuild)] {
+                use mysqlclient_sys::mysql_ssl_mode::{
+                SSL_MODE_PREFERRED, SSL_MODE_REQUIRED, SSL_MODE_VERIFY_CA, SSL_MODE_VERIFY_IDENTITY,
+                };
+                 let falsev = mysqlclient_sys::FALSE;
+                 let falsevptr: *const u32 = &(falsev as u32);
+                 let falsevptractivated =
+                     ptr::NonNull::new(falsevptr as *mut u32).expect("NonNull::new failed");
+                let truev = mysqlclient_sys::TRUE;
+                let truevptr: *const u32 = &(truev as u32);
+                let truevptractivated =
+                    ptr::NonNull::new(truevptr as *mut u32).expect("NonNull::new failed");
+                match ssl_mode {
+                    SSL_MODE_PREFERRED => unsafe {
+                        mysqlclient_sys::mysql_optionsv(
+                            self.0.as_ptr(),
+                            mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_ENFORCE,
+                            truevptractivated.as_ptr() as *const core::ffi::c_void,
+                        );
+                        mysqlclient_sys::mysql_optionsv(
+                            self.0.as_ptr(),
+                            mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_VERIFY_SERVER_CERT,
+                            falsevptractivated.as_ptr() as *const core::ffi::c_void,
+                        );
+                    },
+                    SSL_MODE_REQUIRED | SSL_MODE_VERIFY_CA | SSL_MODE_VERIFY_IDENTITY => {
+                        unsafe {
+                            mysqlclient_sys::mysql_optionsv(
+                                self.0.as_ptr(),
+                                mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_ENFORCE,
+                                truevptractivated.as_ptr() as *const core::ffi::c_void,
+                            );
+                        }
+                        unsafe {
+                            mysqlclient_sys::mysql_optionsv(
+                                self.0.as_ptr(),
+                                mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_VERIFY_SERVER_CERT,
+                                truevptractivated.as_ptr() as *const core::ffi::c_void,
+                            );
+                        }
+                    }
+                    _ => (),
+                }
+            } else {
                     let v = ssl_mode as u32;
                     let v_ptr: *const u32 = &v;
                     let n = ptr::NonNull::new(v_ptr as *mut u32).expect("NonNull::new failed");
@@ -267,39 +307,6 @@ impl RawConnection {
                             n.as_ptr() as *const core::ffi::c_void,
                         )
                     };
-                },
-                mariadbbuild =>
-                {
-                    let activated = 1_u32;
-                    let activated_ptr: *const u32 = &activated;
-                    let activated_ptr =
-                        ptr::NonNull::new(activated_ptr as *mut u32).expect("NonNull::new failed");
-                    match ssl_mode {
-                        SSL_MODE_PREFERRED => unsafe {
-                            mysqlclient_sys::mysql_optionsv(
-                                self.0.as_ptr(),
-                                mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_ENFORCE,
-                                activated_ptr.as_ptr() as *const core::ffi::c_void,
-                            );
-                        },
-                        SSL_MODE_REQUIRED | SSL_MODE_VERIFY_CA | SSL_MODE_VERIFY_IDENTITY => {
-                            unsafe {
-                                mysqlclient_sys::mysql_optionsv(
-                                    self.0.as_ptr(),
-                                    mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_ENFORCE,
-                                    activated_ptr.as_ptr() as *const core::ffi::c_void,
-                                );
-                            }
-                            unsafe {
-                                mysqlclient_sys::mysql_optionsv(
-                                    self.0.as_ptr(),
-                                    mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_VERIFY_SERVER_CERT,
-                                    activated_ptr.as_ptr() as *const core::ffi::c_void,
-                                );
-                            }
-                        }
-                        _ => (),
-                    }
                 }
         };
     }

@@ -1,6 +1,6 @@
-// build.rs
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(mariadbbuild)");
+    println!("cargo::rerun-if-changed=build.rs");
     match std::env::var("DEP_MYSQLCLIENT_LIBMARIADB") {
         Ok(a) if a == "1" => {
             println!("Mariadb is found");
@@ -11,7 +11,9 @@ fn main() {
         }
         Ok(_) | Err(_) => {
             //Could be changed to a panic if build fails between dependencies
-            println!("Cannot determine libmariadb/libmysql version, default to Mysql.")
+            println!(
+                "cargo::warning=Cannot determine libmariadb/libmysql version, default to Mysql. Please update to a newer mysqlclient-sys version."
+            )
         }
     }
 }

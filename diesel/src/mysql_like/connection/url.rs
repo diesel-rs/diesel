@@ -218,15 +218,22 @@ fn decode_into_cstring(s: &str) -> ConnectionResult<CString> {
 }
 
 fn connection_url_error() -> ConnectionError {
-    let msg = cfg_select! {
-        feature = "mariadb" =>
-        "MariaDB connection URLs must be in the form \
-                   `mariadb://[[user]:[password]@]host[:port][/database][?unix_socket=socket-path]`",
-        _ =>
-        "MySQL connection URLs must be in the form \
+    #[cfg(feature = "mariadb")]
+    {
+        ConnectionError::InvalidConnectionUrl(
+            "MariaDB connection URLs must be in the form \
+                   `mariadb://[[user]:[password]@]host[:port][/database][?unix_socket=socket-path]`"
+                .into(),
+        )
+    }
+    #[cfg(not(feature = "mariadb"))]
+    {
+        ConnectionError::InvalidConnectionUrl(
+            "MySQL connection URLs must be in the form \
                    `mysql://[[user]:[password]@]host[:port][/database][?unix_socket=socket-path]`"
-    };
-    ConnectionError::InvalidConnectionUrl(msg.into())
+                .into(),
+        )
+    }
 }
 
 #[cfg(all(test, any(feature = "mysql", feature = "mariadb")))]
