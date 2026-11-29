@@ -87,7 +87,7 @@ pub use self::limit_offset_clause::{
 #[cfg(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes")]
 pub use self::offset_clause::{NoOffsetClause, OffsetClause};
 #[cfg(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes")]
-pub use self::order_clause::{NoOrderClause, OrderClause};
+pub use self::order_clause::{BoxedCloneOrderClause, BoxedOrderClause, NoOrderClause, OrderClause};
 
 #[diesel_derives::__diesel_public_if(
     feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
