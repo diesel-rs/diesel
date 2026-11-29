@@ -209,6 +209,35 @@ impl diesel::expression::QueryMetadata<Any> for diesel::mariadb::Mariadb {
         out.push(None)
     }
 }
+
+#[cfg(any(feature = "sqlite", feature = "sqlite-no-std"))]
+impl FromSql<Any, diesel::sqlite::Sqlite> for diesel::sqlite::OwnedSqliteBindValue {
+    fn from_sql(value: diesel::sqlite::SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
+        use diesel::sql_types::{BigInt, Binary, Double, Text};
+        use diesel::sqlite::{Sqlite, SqliteType};
+        match value.value_type() {
+            Some(SqliteType::Long) => {
+                <i64 as FromSql<BigInt, Sqlite>>::from_sql(value).map(Self::I64)
+            }
+            Some(SqliteType::Double) => {
+                <f64 as FromSql<Double, Sqlite>>::from_sql(value).map(Self::F64)
+            }
+            Some(SqliteType::Text) => <String as FromSql<Text, Sqlite>>::from_sql(value)
+                .map(|text| Self::String(text.into_boxed_str())),
+            Some(SqliteType::Binary) => <Vec<u8> as FromSql<Binary, Sqlite>>::from_sql(value)
+                .map(|bytes| Self::Binary(bytes.into_boxed_slice())),
+            None => Ok(Self::Null),
+            Some(other) => Err(alloc::format!("SQLite has no storage class {other:?}").into()),
+        }
+    }
+
+    fn from_nullable_sql(
+        value: Option<diesel::sqlite::SqliteValue<'_, '_, '_>>,
+    ) -> deserialize::Result<Self> {
+        value.map_or(Ok(Self::Null), Self::from_sql)
+    }
+}
+
 /// A dynamically sized container that allows to receive
 /// a not at compile time known number of columns from the database
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

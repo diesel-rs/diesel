@@ -281,14 +281,13 @@ impl<'a> BindCollector<'a, Sqlite> for SqliteBindCollector<'a> {
     }
 }
 
-/// An owned value bound to a SQLite prepared statement.
+/// An owned SQLite value of any storage class.
 ///
-/// The readable counterpart to the values a [`SqliteBindCollector`] holds.
+/// A SQLite table-valued function whose columns are only known at run time can
+/// read its arguments as these values, bind them into a query and push them back
+/// as a row.
 #[derive(Debug, Clone)]
-#[diesel_derives::__diesel_public_if(
-    feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
-)]
-pub(in crate::sqlite) enum OwnedSqliteBindValue {
+pub enum OwnedSqliteBindValue {
     /// A `TEXT` value.
     String(Box<str>),
     /// A `BLOB` value.
@@ -304,6 +303,23 @@ pub(in crate::sqlite) enum OwnedSqliteBindValue {
 }
 
 impl OwnedSqliteBindValue {
+    /// Binds the value to the next placeholder of `query` with the SQL type of
+    /// its storage class.
+    pub fn bind_to<'f, Query>(
+        &'f self,
+        query: crate::query_builder::BoxedSqlQuery<'f, Sqlite, Query>,
+    ) -> crate::query_builder::BoxedSqlQuery<'f, Sqlite, Query> {
+        use crate::sql_types::{BigInt, Binary, Double, Integer, Nullable, Text};
+        match self {
+            Self::String(value) => query.bind::<Text, _>(&**value),
+            Self::Binary(value) => query.bind::<Binary, _>(&**value),
+            Self::I32(value) => query.bind::<Integer, _>(value),
+            Self::I64(value) => query.bind::<BigInt, _>(value),
+            Self::F64(value) => query.bind::<Double, _>(value),
+            Self::Null => query.bind::<Nullable<BigInt>, _>(None::<i64>),
+        }
+    }
+
     pub(in crate::sqlite) fn as_value_ref(&self) -> SqliteBindValueRef<'_> {
         match self {
             Self::String(value) => SqliteBindValueRef::BorrowedString(value),
@@ -313,6 +329,20 @@ impl OwnedSqliteBindValue {
             Self::F64(value) => SqliteBindValueRef::F64(*value),
             Self::Null => SqliteBindValueRef::Null,
         }
+    }
+}
+
+impl From<OwnedSqliteBindValue> for SqliteBindValue<'_> {
+    fn from(value: OwnedSqliteBindValue) -> Self {
+        let inner = match value {
+            OwnedSqliteBindValue::String(value) => SqliteBindValueRef::String(value),
+            OwnedSqliteBindValue::Binary(value) => SqliteBindValueRef::Binary(value),
+            OwnedSqliteBindValue::I32(value) => SqliteBindValueRef::I32(value),
+            OwnedSqliteBindValue::I64(value) => SqliteBindValueRef::I64(value),
+            OwnedSqliteBindValue::F64(value) => SqliteBindValueRef::F64(value),
+            OwnedSqliteBindValue::Null => SqliteBindValueRef::Null,
+        };
+        Self { inner }
     }
 }
 
