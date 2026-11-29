@@ -25,6 +25,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `SqliteConnection`, also wrapped in diesel-async's `SyncConnectionWrapper`, and `PgConnection` are now considered broken by connection pools when the database has a transaction open that Diesel's transaction manager does not track, for example one opened by executing `BEGIN` as SQL text
 * `DebugQuery`'s `Display` and `Debug` implementations no longer return a formatting error for a query that cannot be built, for example an update with an empty changeset. They render the build error instead, so an instrumentation that formats `StartQuery` no longer panics and the call returns the original error such as `EmptyChangeset`
 * Fixed `diesel_infer_query::parse_view_def` misparsing PostgreSQL array casts such as `'{}'::text[]` as SQLite. It now takes an explicit `Dialect` (`PostgreSql`, `SQLite`, `MySql` or `MariaDb`) matching the backend the view definition came from
+* `SqliteConnection::execute_returning_count` now returns `0` for read-only and non-DML statements (including empty batch inserts rendered as `SELECT 1 FROM ... WHERE 1=0`) instead of returning the stale `sqlite3_changes()` count from the previous `INSERT`/`UPDATE`/`DELETE` statement
 
 ### Changed
 
