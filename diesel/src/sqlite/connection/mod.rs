@@ -41,9 +41,9 @@ pub use self::authorizer::{AuthorizerContext, AuthorizerDecision};
     feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
 )]
 pub(in crate::sqlite) use self::bind_collector::SqliteBindCollector;
-pub use self::bind_collector::SqliteBindValue;
+pub use self::bind_collector::{OwnedSqliteBindValue, SqliteBindValue};
 #[cfg(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes")]
-pub use self::bind_collector::{OwnedSqliteBindValue, SqliteBindCollectorData, SqliteBindValueRef};
+pub use self::bind_collector::{SqliteBindCollectorData, SqliteBindValueRef};
 pub use self::collation_needed::{CollationNeededContext, SqliteTextRep};
 pub use self::limits::SqliteLimit;
 pub use self::pragmas::{AutoVacuumMode, WalCheckpointMode, WalCheckpointOutcome};
