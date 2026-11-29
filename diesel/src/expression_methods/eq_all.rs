@@ -14,59 +14,43 @@ pub trait EqAll<Rhs> {
     fn eq_all(self, rhs: Rhs) -> Self::Output;
 }
 
-macro_rules! impl_eq_all {
-    // General case for 2+ elements
-    (
-        ($Left1:ident, $($Left:ident,)+)
-        ($Right1:ident, $($Right:ident,)+)
-    ) => {
-        #[allow(non_snake_case)]
-        impl<$Left1, $($Left,)+ $Right1, $($Right,)+>
-            EqAll<($Right1, $($Right,)+)> for ($Left1, $($Left,)+)
-        where
-            $Left1: EqAll<$Right1>,
-            ($($Left,)+): EqAll<($($Right,)+)>,
-        {
-            type Output = Grouped<And<
-                <$Left1 as EqAll<$Right1>>::Output,
-                <($($Left,)+) as EqAll<($($Right,)+)>>::Output,
-            >>;
+/// Recursive `EqAll` over nested tuples, reached from flat tuples through `NestTuple`.
+#[doc(hidden)]
+pub trait NestedEqAll<Rhs> {
+    type Output: Expression<SqlType = Bool>;
 
-            fn eq_all(self, rhs: ($Right1, $($Right,)+)) -> Self::Output {
-                let ($Left1, $($Left,)+) = self;
-                let ($Right1, $($Right,)+) = rhs;
-                $Left1.eq_all($Right1).and(($($Left,)+).eq_all(($($Right,)+)))
-            }
-        }
-    };
-
-    // Special case for 1 element
-    (
-        ($Left:ident,) ($Right:ident,)
-    ) => {
-        impl<$Left, $Right> EqAll<($Right,)> for ($Left,)
-        where
-            $Left: EqAll<$Right>,
-        {
-            type Output = <$Left as EqAll<$Right>>::Output;
-
-            fn eq_all(self, rhs: ($Right,)) -> Self::Output {
-                self.0.eq_all(rhs.0)
-            }
-        }
-    };
+    fn nested_eq_all(self, rhs: Rhs) -> Self::Output;
 }
 
-macro_rules! impl_eq_all_for_all_tuples {
-    ($(
-        $unused1:tt {
-            $($unused2:tt -> $Left:ident, $Right:ident, $unused3:tt,)+
-        }
-    )+) => {
-        $(
-            impl_eq_all!(($($Left,)+) ($($Right,)+));
-        )+
-    };
+impl<L: EqAll<R>, R> NestedEqAll<(R,)> for (L,) {
+    type Output = L::Output;
+
+    fn nested_eq_all(self, rhs: (R,)) -> Self::Output {
+        self.0.eq_all(rhs.0)
+    }
 }
 
-crate::for_each_tuple!(impl_eq_all_for_all_tuples);
+impl<L, LTail, R, RTail> NestedEqAll<(R, RTail)> for (L, LTail)
+where
+    L: EqAll<R>,
+    LTail: NestedEqAll<RTail>,
+{
+    type Output = Grouped<And<L::Output, LTail::Output>>;
+
+    fn nested_eq_all(self, rhs: (R, RTail)) -> Self::Output {
+        self.0.eq_all(rhs.0).and(self.1.nested_eq_all(rhs.1))
+    }
+}
+
+impl<L, R> EqAll<R> for L
+where
+    L: tuplities::NestTuple,
+    R: tuplities::NestTuple,
+    L::Nested: NestedEqAll<R::Nested>,
+{
+    type Output = <L::Nested as NestedEqAll<R::Nested>>::Output;
+
+    fn eq_all(self, rhs: R) -> Self::Output {
+        self.nest().nested_eq_all(rhs.nest())
+    }
+}

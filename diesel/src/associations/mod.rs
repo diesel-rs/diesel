@@ -391,6 +391,19 @@ where
     }
 }
 
+use self::nested::NestedHasSameTable;
+
+mod nested {
+    use super::HasTable;
+
+    /// Nested tuple whose elements all belong to table `Tab`.
+    pub trait NestedHasSameTable<Tab> {}
+
+    impl<Tab, H: HasTable<Table = Tab>> NestedHasSameTable<Tab> for (H,) {}
+
+    impl<Tab, H: HasTable<Table = Tab>, T: NestedHasSameTable<Tab>> NestedHasSameTable<Tab> for (H, T) {}
+}
+
 macro_rules! has_table_tuples {
     ($(
         $Tuple:tt {
@@ -401,7 +414,7 @@ macro_rules! has_table_tuples {
             impl<_T, $($T),*> HasTable for (_T, $($T),*)
             where
                 _T: HasTable,
-                $($T: HasTable<Table = _T::Table>,)*
+                tuplities::neplety!($($T),*): NestedHasSameTable<_T::Table>,
             {
                 type Table = _T::Table;
 

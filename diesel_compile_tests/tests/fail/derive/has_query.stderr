@@ -323,6 +323,7 @@ note: required for `posts::columns::id` to implement `AppearsOnTable<users::tabl
  LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
+    = note: required for `(posts::columns::id,)` to implement `NestedAppearsOnTable<table>`
     = note: 1 redundant requirement hidden
     = note: required for `(posts::columns::id,)` to implement `AppearsOnTable<users::table>`
 note: required by a bound in `diesel::HasQuery`
@@ -332,7 +333,8 @@ LL | pub trait HasQuery<DB: Backend>:
 ...
 LL |                           + AppearsOnTable<<Self::BaseQuery as AcceptedQueries>::From>
     |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HasQuery`
-    = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
+ 
+        = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `users::table: TableNotEqual<posts::table>` is not satisfied
    --> tests/fail/derive/has_query.rs:50:10
@@ -362,6 +364,7 @@ note: required for `posts::columns::id` to implement `AppearsOnTable<users::tabl
     |
  LL |         id -> Integer,
     |         ^^
+    = note: required for `(posts::columns::id,)` to implement `NestedAppearsOnTable<table>`
     = note: 1 redundant requirement hidden
     = note: required for `(posts::columns::id,)` to implement `AppearsOnTable<users::table>`
 note: required by a bound in `diesel::HasQuery`
@@ -371,7 +374,8 @@ LL | pub trait HasQuery<DB: Backend>:
 ...
 LL |                           + AppearsOnTable<<Self::BaseQuery as AcceptedQueries>::From>
     |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HasQuery`
-    = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
+ 
+        = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `SelectStatement<_, _, _, _>: SelectDsl<_>` is not satisfied
    --> tests/fail/derive/has_query.rs:60:10
@@ -415,6 +419,7 @@ note: required for `posts::columns::id` to implement `AppearsOnTable<users::tabl
  LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
+    = note: required for `(posts::columns::id,)` to implement `NestedAppearsOnTable<table>`
     = note: 1 redundant requirement hidden
     = note: required for `(posts::columns::id,)` to implement `AppearsOnTable<users::table>`
 note: required by a bound in `diesel::HasQuery`
@@ -424,7 +429,8 @@ LL | pub trait HasQuery<DB: Backend>:
 ...
 LL |                           + AppearsOnTable<<Self::BaseQuery as AcceptedQueries>::From>
     |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HasQuery`
-    = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
+ 
+        = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `users::table: TableNotEqual<posts::table>` is not satisfied
    --> tests/fail/derive/has_query.rs:60:10
@@ -454,6 +460,7 @@ note: required for `posts::columns::id` to implement `AppearsOnTable<users::tabl
     |
  LL |         id -> Integer,
     |         ^^
+    = note: required for `(posts::columns::id,)` to implement `NestedAppearsOnTable<table>`
     = note: 1 redundant requirement hidden
     = note: required for `(posts::columns::id,)` to implement `AppearsOnTable<users::table>`
 note: required by a bound in `diesel::HasQuery`
@@ -463,7 +470,8 @@ LL | pub trait HasQuery<DB: Backend>:
 ...
 LL |                           + AppearsOnTable<<Self::BaseQuery as AcceptedQueries>::From>
     |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HasQuery`
-    = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
+ 
+        = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `SelectStatement<_, _, _, _, _, _, _>: SelectDsl<_>` is not satisfied
    --> tests/fail/derive/has_query.rs:70:10
@@ -517,6 +525,7 @@ note: required for `users::columns::id` to implement `ValidGrouping<users::colum
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
+    = note: required for `(users::columns::id,)` to implement `NestedValidGrouping<name>`
     = note: 1 redundant requirement hidden
     = note: required for `(users::columns::id,)` to implement `ValidGrouping<users::columns::name>`
 note: required by a bound in `diesel::HasQuery`
@@ -526,7 +535,8 @@ LL | pub trait HasQuery<DB: Backend>:
 ...
 LL |                           + ValidGrouping<<Self::BaseQuery as AcceptedQueries>::GroupBy>,
     |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HasQuery`
-    = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
+ 
+        = note: this error originates in the derive macro `HasQuery` which comes from the expansion of the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0433]: cannot find module or crate `user1s` in this scope
   --> tests/fail/derive/has_query.rs:19:8

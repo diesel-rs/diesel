@@ -287,6 +287,7 @@ LL | |         ))
               (T, T1, T2, T3, T4, T5, T6)
               (T, T1, T2, T3, T4, T5, T6, T7)
             and N others
+    = note: required for `(OldValueOf<Text>,)` to implement `diesel::type_impls::tuples::NestedSqlType`
     = note: required for `(OldValueOf<Text>,)` to implement `diesel::sql_types::SqlType`
     = note: 1 redundant requirement hidden
     = note: required for `Nullable<(OldValueOf<Text>,)>` to implement `diesel::sql_types::SqlType`

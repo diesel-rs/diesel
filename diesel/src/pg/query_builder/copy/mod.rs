@@ -158,6 +158,33 @@ where
     }
 }
 
+/// Nested tuple of default-constructible columns of one table.
+trait NestedCopyTargetColumns: Sized {
+    type Table;
+
+    fn nested_default() -> Self;
+}
+
+impl<H: Column + Default> NestedCopyTargetColumns for (H,) {
+    type Table = H::Table;
+
+    fn nested_default() -> Self {
+        (H::default(),)
+    }
+}
+
+impl<H, T> NestedCopyTargetColumns for (H, T)
+where
+    H: Column + Default,
+    T: NestedCopyTargetColumns<Table = H::Table>,
+{
+    type Table = H::Table;
+
+    fn nested_default() -> Self {
+        (H::default(), T::nested_default())
+    }
+}
+
 macro_rules! copy_target_for_columns {
     ($(
         $Tuple:tt {
@@ -165,13 +192,12 @@ macro_rules! copy_target_for_columns {
         }
     )+) => {
         $(
-            impl<T, $($ST,)*> CopyTarget for ($($ST,)*)
+            impl<T, $($ST,)+> CopyTarget for ($($ST,)+)
             where
-                $($ST: Column<Table = T> + Default,)*
-                ($(<$ST as Expression>::SqlType,)*): SqlType,
+                tuplities::neplety!($($ST),+): NestedCopyTargetColumns<Table = T>,
+                Self: ColumnList + Expression<SqlType: SqlType>,
                 T: Table + StaticQueryFragment,
                 T::Component: QueryFragment<Pg>,
-                Self: ColumnList,
             {
                 type Table = T;
                 type SqlType = crate::dsl::SqlTypeOf<Self>;
@@ -179,9 +205,12 @@ macro_rules! copy_target_for_columns {
                 fn walk_target(
                     mut pass: crate::query_builder::AstPass<'_, '_, Pg>,
                 ) -> crate::QueryResult<()> {
+                    use tuplities::FlattenNestedTuple;
+
+                    let columns: Self = <tuplities::neplety!($($ST),+) as NestedCopyTargetColumns>::nested_default().flatten();
                     T::STATIC_COMPONENT.walk_ast(pass.reborrow())?;
                     pass.push_sql("(");
-                    <Self as ColumnList>::walk_ast(&($($ST::default(),)*), pass.reborrow())?;
+                    <Self as ColumnList>::walk_ast(&columns, pass.reborrow())?;
                     pass.push_sql(")");
                     Ok(())
                 }

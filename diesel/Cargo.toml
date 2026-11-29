@@ -42,6 +42,7 @@ jiff = { version = "1.0.0", optional = true, default-features = false }
 time = { version = "0.3.9", optional = true, features = ["macros"] }
 downcast-rs = { version = "2.0.1", default-features = false }
 hashbrown = { version = "0.17", optional = true }
+tuplities = { version = "=0.2.0", default-features = false, features = ["flatten-nest", "size-16"] }
 
 [dependencies.diesel_derives]
 version = "~2.4.0"
@@ -87,10 +88,10 @@ extras = ["chrono", "time", "jiff", "serde_json", "uuid", "network-address", "nu
 unstable = ["diesel_derives/nightly"]
 large-tables = ["32-column-tables"]
 huge-tables = ["64-column-tables"]
-32-column-tables = ["diesel_derives/32-column-tables"]
-64-column-tables = ["32-column-tables", "diesel_derives/64-column-tables"]
-128-column-tables = ["64-column-tables", "diesel_derives/128-column-tables"]
-custom-count-column-tables = []
+32-column-tables = ["diesel_derives/32-column-tables", "tuplities/size-32"]
+64-column-tables = ["32-column-tables", "diesel_derives/64-column-tables", "tuplities/size-64"]
+128-column-tables = ["64-column-tables", "diesel_derives/128-column-tables", "tuplities/size-128"]
+custom-count-column-tables = ["tuplities/size-128"]
 postgres = ["dep:pq-sys", "postgres_backend"]
 sqlite-no-std = ["__sqlite-shared", "hashbrown"]
 sqlite = ["__sqlite-shared", "std"]
