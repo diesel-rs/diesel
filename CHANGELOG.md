@@ -30,6 +30,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Fixed `diesel_infer_query::parse_view_def` misparsing PostgreSQL array casts such as `'{}'::text[]` as SQLite. It now takes an explicit `Dialect` (`PostgreSql`, `SQLite`, `MySql` or `MariaDb`) matching the backend the view definition came from
 * `diesel print-schema` with `experimental_infer_nullable_for_views` no longer infers `sum()`, `min()`, `max()` or `avg()` over a `NOT NULL` column as nullable when the view query has a plain `GROUP BY`, since every group then contains at least one row. Without `GROUP BY`, with `FILTER`, or with grouping sets that include the empty set, these aggregates stay nullable
 * Fixed a possible out of bounds read in the MySQL/MariaDB backend if a custom `ToSql` implementation wrote less bytes than expected by the underlying static type.
+* Fixed exponential SQL generation time when chaining multiple `then_order_by` calls on `BoxedSelectStatement` and `BoxedCloneSelectStatement` by storing boxed order clauses in a flat list instead of nested tuples
 
 ### Changed
 
