@@ -176,6 +176,11 @@ impl RawConnection {
         Ok(r.try_into()?)
     }
 
+    pub(super) fn total_changes(&self) -> libc::c_int {
+        // SAFETY: `internal_connection` stays open until `Drop`.
+        unsafe { ffi::sqlite3_total_changes(self.internal_connection.as_ptr()) }
+    }
+
     pub(super) fn last_insert_rowid(&self) -> i64 {
         unsafe { ffi::sqlite3_last_insert_rowid(self.internal_connection.as_ptr()) }
     }

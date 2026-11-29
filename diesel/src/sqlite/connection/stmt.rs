@@ -231,6 +231,11 @@ impl Statement {
     fn raw_connection(&self) -> *mut ffi::sqlite3 {
         unsafe { ffi::sqlite3_db_handle(self.inner_statement.as_ptr()) }
     }
+
+    pub(super) fn is_readonly(&self) -> bool {
+        // SAFETY: `inner_statement` stays a live prepared statement until `Drop`.
+        unsafe { ffi::sqlite3_stmt_readonly(self.inner_statement.as_ptr()) != 0 }
+    }
 }
 
 pub(super) fn ensure_sqlite_ok(
@@ -651,6 +656,10 @@ impl<'stmt, 'query> StatementUse<'stmt, 'query> {
 
     pub(super) fn raw_connection(&self) -> *mut ffi::sqlite3 {
         self.statement.statement.raw_connection()
+    }
+
+    pub(super) fn is_readonly(&self) -> bool {
+        self.statement.statement.is_readonly()
     }
 }
 
