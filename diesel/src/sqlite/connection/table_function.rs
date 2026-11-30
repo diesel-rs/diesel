@@ -1,9 +1,13 @@
 use super::bind_collector::OwnedSqliteBindValue;
-use super::functions::{FunctionArgument, FunctionRow};
+use super::functions::{FunctionArgument, FunctionRow, process_sql_function_result};
 use super::{Sqlite, SqliteBindValue, SqliteConnection, virtual_table};
+use crate::deserialize::{self, FromSqlRow, StaticallySizedRow};
 use crate::query_builder::QueryBuilder;
+use crate::query_source::{QueryRelation, QueryRelationField};
 use crate::result::{Error, QueryResult};
 use crate::row::{PartialRow, Row, RowIndex, RowSealed};
+use crate::serialize::ToSql;
+use crate::sql_types::HasSqlType;
 use crate::sqlite::{BorrowedSqliteConnection, SqliteFunctionBehavior, SqliteQueryBuilder};
 use alloc::ffi::CString;
 use alloc::format;
@@ -258,6 +262,90 @@ impl RowIndex<&str> for SqliteFunctionArguments<'_> {
     }
 }
 
+mod private {
+    pub trait Tuple {}
+    pub trait ColumnNames {}
+    pub trait ResultRow<SqlType> {}
+}
+
+#[doc(hidden)]
+pub trait SqliteTableFunctionColumnNames: private::ColumnNames {
+    fn names() -> Vec<&'static str>;
+}
+
+#[doc(hidden)]
+pub trait SqliteTableFunctionArgs<SqlType>: private::Tuple + Sized {
+    fn arguments(row: &SqliteFunctionArguments<'_>) -> deserialize::Result<Self>;
+}
+
+impl private::Tuple for () {}
+
+impl SqliteTableFunctionArgs<()> for () {
+    fn arguments(_row: &SqliteFunctionArguments<'_>) -> deserialize::Result<Self> {
+        Ok(())
+    }
+}
+
+/// A tuple containing one serializable value per table function result column.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is no row of the result columns typed `{SqlType}`",
+    note = "a row is a tuple with one value per result column, in column order"
+)]
+pub trait SqliteTableFunctionRow<SqlType>: private::ResultRow<SqlType> {
+    #[doc(hidden)]
+    fn push_to(&self, rows: &mut SqliteTableFunctionRows) -> QueryResult<()>;
+}
+
+macro_rules! table_function_tuple_impls {
+    ($(
+        $Tuple:tt {
+            $(($index:tt) -> $Value:ident, $SqlType:ident, $Unused:ident,)+
+        }
+    )+) => {
+        $(
+            impl<$($Value,)+> private::Tuple for ($($Value,)+) {}
+
+            impl<$($Value,)+> private::ColumnNames for ($($Value,)+)
+            where $($Value: QueryRelationField,)+ {}
+
+            impl<$($Value,)+> SqliteTableFunctionColumnNames for ($($Value,)+)
+            where $($Value: QueryRelationField,)+ {
+                fn names() -> Vec<&'static str> {
+                    alloc::vec![$(<$Value as QueryRelationField>::NAME,)+]
+                }
+            }
+
+            impl<ArgumentsSqlType, $($Value,)+> SqliteTableFunctionArgs<ArgumentsSqlType> for ($($Value,)+)
+            where Self: FromSqlRow<ArgumentsSqlType, Sqlite> + StaticallySizedRow<ArgumentsSqlType, Sqlite>,
+            {
+                fn arguments(row: &SqliteFunctionArguments<'_>) -> deserialize::Result<Self> {
+                    Self::build_from_row(row)
+                }
+            }
+
+            impl<$($Value,)+ $($SqlType,)+> private::ResultRow<($($SqlType,)+)> for ($($Value,)+)
+            where
+                $($Value: ToSql<$SqlType, Sqlite>,)+
+                $(Sqlite: HasSqlType<$SqlType>,)+
+            {}
+
+            impl<$($Value,)+ $($SqlType,)+> SqliteTableFunctionRow<($($SqlType,)+)> for ($($Value,)+)
+            where
+                $($Value: ToSql<$SqlType, Sqlite>,)+
+                $(Sqlite: HasSqlType<$SqlType>,)+
+            {
+                fn push_to(&self, rows: &mut SqliteTableFunctionRows) -> QueryResult<()> {
+                    rows.push([$(SqliteBindValue {
+                        inner: process_sql_function_result::<$SqlType, $Value>(&self.$index)?,
+                    },)+])
+                }
+            }
+        )+
+    };
+}
+
+crate::for_each_tuple!(table_function_tuple_impls);
+
 /// The rows one call of a SQLite table-valued function returns.
 pub struct SqliteTableFunctionRows {
     values: Vec<OwnedSqliteBindValue>,
@@ -360,6 +448,47 @@ impl SqliteConnection {
         // Prepared statements retain the module they were compiled against.
         self.statement_cache.clear();
         Ok(())
+    }
+
+    /// Registers a table function declared with `#[query_source]`, typing its arguments and rows by its relation.
+    #[doc(hidden)]
+    pub fn register_declared_table_function<Relation, ArgsSqlType, Args, Rows, F>(
+        &mut self,
+        name: &str,
+        parameters: &[&str],
+        behavior: SqliteFunctionBehavior,
+        function: F,
+    ) -> QueryResult<()>
+    where
+        Relation: QueryRelation,
+        Relation::AllColumns: SqliteTableFunctionColumnNames,
+        Args: SqliteTableFunctionArgs<ArgsSqlType>,
+        Rows: IntoIterator,
+        Rows::Item: SqliteTableFunctionRow<Relation::SqlType>,
+        F: Fn(&mut BorrowedSqliteConnection, Args) -> QueryResult<Rows>
+            + Send
+            + Sync
+            + core::panic::UnwindSafe
+            + 'static,
+    {
+        let builder = Relation::AllColumns::names()
+            .into_iter()
+            .fold(SqliteTableFunction::builder(name), |builder, column| {
+                builder.column(column)
+            });
+        let declared = parameters
+            .iter()
+            .fold(builder, |builder, parameter| builder.parameter(*parameter))
+            .behavior(behavior)
+            .implementation(move |connection, arguments, rows| {
+                let arguments = Args::arguments(arguments).map_err(Error::DeserializationError)?;
+                for row in function(connection, arguments)? {
+                    row.push_to(rows)?;
+                }
+                Ok(())
+            })
+            .build()?;
+        self.register_table_function(&declared)
     }
 }
 

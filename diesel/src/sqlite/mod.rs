@@ -44,7 +44,7 @@ pub use self::connection::{
 };
 pub use self::connection::{
     SqliteFunctionArguments, SqliteTableFunction, SqliteTableFunctionBuilder,
-    SqliteTableFunctionRows,
+    SqliteTableFunctionRow, SqliteTableFunctionRows,
 };
 #[cfg(feature = "__sqlite-shared")]
 pub use self::function_behavior::SqliteFunctionBehavior;
