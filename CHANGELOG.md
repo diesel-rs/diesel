@@ -26,7 +26,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `diesel print-schema` no longer treats a user-defined PostgreSQL type as a type provided by Diesel if it has the same name as one, like an enum named `range`, `money` or `interval`, or a domain named `longtext` that is selected by `pg_domains_as_custom_types`. Such types now get a definition in the `sql_types` module like any other custom type
 * Correctly validate the connection in the `mobc` connection handler in diesel-async
 * `SqliteConnection` now reports the error in `InstrumentationEvent::FinishQuery` when stepping through loaded rows fails, and emits `FinishQuery` with the error when binding the query parameters fails
-* `SqliteConnection::execute_returning_count` now returns `0` for read-only and non-DML statements (including empty batch inserts rendered as `SELECT 1 FROM ... WHERE 1=0`) instead of returning the stale `sqlite3_changes()` count from the previous `INSERT`/`UPDATE`/`DELETE` statement
+* `SqliteConnection` now returns `0` from `execute` for statements that change no row, such as inserting an empty slice, instead of the row count of the previous `INSERT`, `UPDATE` or `DELETE`
 
 ### Changed
 

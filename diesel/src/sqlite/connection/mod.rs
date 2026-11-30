@@ -292,12 +292,11 @@ impl Connection for SqliteConnection {
     {
         let total_changes_before = self.raw_connection.total_changes();
         let statement_use = self.prepared_query(source)?;
-        let is_readonly = statement_use.is_readonly();
         statement_use.run()?;
         // `sqlite3_changes()` is only updated by DML statements (`INSERT`, `UPDATE`, `DELETE`)
         // and retains the previous count across `SELECT` (including empty batch inserts rendered
         // as `SELECT 1 FROM ... WHERE 1=0`), DDL, and `PRAGMA` statements.
-        if is_readonly || self.raw_connection.total_changes() == total_changes_before {
+        if self.raw_connection.total_changes() == total_changes_before {
             Ok(0)
         } else {
             self.raw_connection
