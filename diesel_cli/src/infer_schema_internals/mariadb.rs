@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use diesel::dsl::{exists, sql};
+use diesel::dsl::sql;
 use diesel::mariadb::{Mariadb, MariadbConnection};
 use diesel::sql_types::{Nullable, Text};
 use diesel::*;
@@ -57,7 +57,8 @@ pub fn get_table_data(
     column_sorting: &ColumnSorting,
 ) -> QueryResult<Vec<ColumnInformation>> {
     use information_schema::check_constraints::dsl::{
-        check_clause, check_constraints, constraint_schema, table_name as cc_table_name,
+        check_clause, check_constraints, constraint_name, constraint_schema,
+        table_name as cc_table_name,
     };
     use information_schema::columns::dsl::*;
 
@@ -66,29 +67,31 @@ pub fn get_table_data(
         None => Cow::Owned(Mariadb::default_schema(conn)?),
     };
 
-    let query = column_query::query(&table.sql_name, &schema_name).select((
-        (
-            column_name,
-            column_type,
-            None::<String>.into_sql::<Nullable<Text>>(),
-            __is_nullable,
-            character_maximum_length,
-            // MySQL comments are not nullable and are empty strings if not set
-            null_if_text(column_comment, ""),
-            extra,
-        ),
-        exists(
-            check_constraints
-                .filter(
-                    cc_table_name
-                        .eq(table_name)
-                        .and(constraint_schema.eq(table_schema)),
-                )
-                .filter(check_clause.like(sql::<Text>(
-                    "CONCAT('%json_valid(`',`columns`.`column_name`,'`)%')",
+    let query = column_query::query(&table.sql_name, &schema_name)
+        .left_join(
+            check_constraints.on(cc_table_name
+                .eq(table_name)
+                .and(constraint_schema.eq(table_schema))
+                .and(constraint_name.eq(column_name))),
+        )
+        .select((
+            (
+                column_name,
+                column_type,
+                None::<String>.into_sql::<Nullable<Text>>(),
+                __is_nullable,
+                character_maximum_length,
+                // MySQL comments are not nullable and are empty strings if not set
+                null_if_text(column_comment, ""),
+                extra,
+            ),
+            check_clause
+                .assume_not_null()
+                .is_not_null()
+                .and(check_clause.assume_not_null().eq(sql::<Text>(
+                    "CONCAT('json_valid(`',`columns`.`column_name`,'`)')",
                 ))),
-        ),
-    ));
+        ));
     let table_columns = match column_sorting {
         ColumnSorting::OrdinalPosition => query
             .order(ordinal_position)
