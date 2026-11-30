@@ -145,8 +145,8 @@ jobs:
         if: runner.os == 'macOS' && matrix.backend == 'postgres'
         run: |
           brew update
-          brew install postgresql@14
-          brew services start postgresql@14
+          brew install postgresql@18
+          brew services start postgresql@18
           sleep 3
           createuser -s postgres
           echo "PG_DATABASE_URL=postgres://postgres@localhost/" >> $GITHUB_ENV
