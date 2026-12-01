@@ -1152,7 +1152,7 @@ fn expand_column_def(
             }
 
             #(#cfg_attrs)*
-            impl<__DieselFunction, __DieselLateral> diesel::SelectableExpression<diesel::query_source::FunctionCall<super::view, __DieselFunction, __DieselLateral>>
+            impl<__DieselFunction, __DieselLateral, __DieselOrdinality> diesel::SelectableExpression<diesel::query_source::FunctionCall<super::view, __DieselFunction, __DieselLateral, __DieselOrdinality>>
                 for #column_name
             {
             }
