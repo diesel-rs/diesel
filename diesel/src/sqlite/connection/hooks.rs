@@ -830,6 +830,24 @@ mod tests {
     // supported when running under miri with a native libsqlite3 (`-Zmiri-native-lib`).
     #[cfg(not(miri))] // ffi call
     #[diesel_test_helper::test]
+    fn remove_wal_hook_without_registration_preserves_autocheckpointing() {
+        let (conn, _dir) = &mut wal_connection();
+
+        conn.batch_execute("PRAGMA wal_autocheckpoint = 10")
+            .unwrap();
+        conn.remove_wal_hook();
+
+        let autocheckpoint: i64 = sql::<crate::sql_types::BigInt>("PRAGMA wal_autocheckpoint")
+            .get_result(conn)
+            .unwrap();
+        assert_eq!(autocheckpoint, 10);
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    // Registers a callback that is invoked by the native library, which is not
+    // supported when running under miri with a native libsqlite3 (`-Zmiri-native-lib`).
+    #[cfg(not(miri))] // ffi call
+    #[diesel_test_helper::test]
     fn wal_hook_does_not_fire_in_default_journal_mode() {
         // A plain file connection left in the default journal mode ("delete"),
         // not WAL, so `wal_connection()` (which enables WAL) is not used here.
