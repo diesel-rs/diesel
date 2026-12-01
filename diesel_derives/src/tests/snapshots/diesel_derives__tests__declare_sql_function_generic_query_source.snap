@@ -90,6 +90,9 @@ const _: () = {
         ST: SqlType + TypedExpressionType,
     >() {
         let _: ::core::marker::PhantomData<
+            <R as diesel::query_source::SingleColumnRelation>::ColumnSqlType,
+        > = ::core::marker::PhantomData;
+        let _: ::core::marker::PhantomData<
             <R as diesel::query_builder::AsQuery>::SqlType,
         > = ::core::marker::PhantomData::<R::SqlType>;
     }
@@ -321,6 +324,9 @@ const _: () = {
         ST: SqlType + TypedExpressionType,
         R: diesel::query_source::SingleColumnRelation<ColumnSqlType = ST>,
     >() {
+        let _: ::core::marker::PhantomData<
+            <R as diesel::query_source::SingleColumnRelation>::ColumnSqlType,
+        > = ::core::marker::PhantomData;
         let _: ::core::marker::PhantomData<
             <R as diesel::query_builder::AsQuery>::SqlType,
         > = ::core::marker::PhantomData::<R::SqlType>;

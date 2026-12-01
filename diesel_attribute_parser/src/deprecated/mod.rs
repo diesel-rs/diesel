@@ -161,10 +161,16 @@ mod impl_deprecated {
                 "postgres" => {
                     let pg_type = parse_postgres_type(name.clone(), input)?;
                     let msg = match &pg_type {
-                        PostgresType::Fixed(oid, array_oid) => format!(
+                        PostgresType::Fixed(oid, array_oid, None) => format!(
                             "use `#[diesel(postgres_type(oid = {}, array_oid = {}))]` instead",
                             oid.base10_parse::<u32>()?,
                             array_oid.base10_parse::<u32>()?
+                        ),
+                        PostgresType::Fixed(oid, array_oid, Some(name)) => format!(
+                            "use `#[diesel(postgres_type(oid = {}, array_oid = {}, name = {:?}))]` instead",
+                            oid.base10_parse::<u32>()?,
+                            array_oid.base10_parse::<u32>()?,
+                            name.value(),
                         ),
                         PostgresType::Lookup(name, Some(schema)) => format!(
                             "use `#[diesel(postgres_type(name = \"{}\", schema = \"{}\"))]` instead",

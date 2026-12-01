@@ -24,15 +24,17 @@ help: `FunctionCall<R, F, L>` implements trait `QueryFragment<DB, SP>`
  LL | |     DB: Backend,
  LL | |     R: private::TableFunctionRelation,
  LL | |     F: QueryFragment<DB> + TableFunction,
-     | |_________________________________________^ `QueryFragment<DB, PgLikeTableFunctions>`
+ LL | |     F::ColumnAliases: ColumnAliases<F::Relation>,
+     | |_________________________________________________^ `QueryFragment<DB, PgLikeTableFunctions>`
 ...
  LL | / impl<R, F, L, DB> QueryFragment<DB, sql_dialect::table_function_syntax::SqliteLikeTableF...
  LL | |     for FunctionCall<R, F, L>
  LL | | where
  LL | |     DB: Backend,
  LL | |     R: private::TableFunctionRelation,
- LL | |     F: QueryFragment<DB>,
-     | |_________________________^ `QueryFragment<DB, SqliteLikeTableFunctions>`
+ LL | |     F: QueryFragment<DB> + TableFunction,
+ LL | |     F::ColumnAliases: private::WithoutColumnDefinitions,
+     | |________________________________________________________^ `QueryFragment<DB, SqliteLikeTableFunctions>`
      = note: required for `FunctionCall<view, json_each<Bound<Text, &str>>>` to implement `QueryFragment<Mysql>`
      = note: 3 redundant requirements hidden
      = note: required for `SelectStatement<FromClause<_>, _>` to implement `QueryFragment<Mysql>`

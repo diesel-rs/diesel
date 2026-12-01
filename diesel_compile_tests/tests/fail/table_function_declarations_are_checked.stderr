@@ -1,4 +1,4 @@
-error: the correct format is `#[query_source(relation)]` or `#[query_source(relation, base_type)]`
+error: expected `#[query_source(relation)]`, `#[query_source(relation, base_type)]` or `#[query_source(relation, column_definitions)]`
   --> tests/fail/table_function_declarations_are_checked.rs:49:28
    |
 LL |     #[query_source(series, ordinality)]
@@ -29,30 +29,6 @@ LL | extern "SQL" {
    |        ^^^^^ invalid ABI
    |
    = note: invoke `rustc --print=calling-conventions` for a full list of supported calling conventions
-
-error[E0277]: the relation of a `base_type` function must declare exactly one column, found `(pairs::columns::key, pairs::columns::value)`
-   --> tests/fail/table_function_declarations_are_checked.rs:34:27
-    |
- LL |     #[query_source(pairs, base_type)]
-    |                           ^^^^^^^^^ unsatisfied trait bound
-    |
-    = help: the trait `query_source::function_call::private::SingleColumn` is not implemented for `(pairs::columns::key, pairs::columns::value)`
-help: the trait `query_source::function_call::private::SingleColumn` is implemented for `(C,)`
-   --> ROOT/diesel/src/query_source/function_call.rs
-    |
-LL | /     impl<C> SingleColumn for (C,)
-LL | |     where
-LL | |         C: QueryRelationField,
-    | |______________________________^
-    = note: required for `pairs::view` to implement `query_source::function_call::private::SingleColumnRelation`
-    = note: required for `diesel::internal::table_functions::BaseTypeColumnAlias` to implement `query_source::function_call::ColumnAliases<pairs::view>`
-note: required by a bound in `diesel::internal::table_functions::TableFunction::ColumnAliases`
-   --> ROOT/diesel/src/query_source/function_call.rs
-    |
-LL | pub trait TableFunction {
-...
-LL |     type ColumnAliases: ColumnAliases<Self::Relation>;
-    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TableFunction::ColumnAliases`
 
 error[E0277]: a function call in `FROM` must be named after a `view!` without a schema
    --> tests/fail/table_function_declarations_are_checked.rs:41:20
@@ -89,3 +65,20 @@ LL |     fn generate_series(start: Integer, stop: Integer) -> Integer;
    |
    = note: expected struct `PhantomData<(diesel::sql_types::Integer,)>`
               found struct `PhantomData<diesel::sql_types::Integer>`
+
+error[E0277]: the relation of a `base_type` function must declare exactly one column, found `(pairs::columns::key, pairs::columns::value)`
+   --> tests/fail/table_function_declarations_are_checked.rs:34:27
+    |
+ LL |     #[query_source(pairs, base_type)]
+    |                           ^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `query_source::function_call::private::SingleColumn` is not implemented for `(pairs::columns::key, pairs::columns::value)`
+help: the trait `query_source::function_call::private::SingleColumn` is implemented for `(C,)`
+   --> ROOT/diesel/src/query_source/function_call.rs
+    |
+LL | /     impl<C> SingleColumn for (C,)
+LL | |     where
+LL | |         C: QueryRelationField,
+    | |______________________________^
+    = note: required for `pairs::view` to implement `query_source::function_call::private::SingleColumnRelation`
+    = note: required for `pairs::view` to implement `SingleColumnRelation`
