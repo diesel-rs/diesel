@@ -348,7 +348,8 @@ impl SqliteConnection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connection::Connection;
+    use crate::connection::{Connection, SimpleConnection};
+    use crate::dsl::sql;
     use crate::query_dsl::RunQueryDsl;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -785,6 +786,37 @@ mod tests {
             .unwrap();
 
         assert_eq!(count.load(Ordering::Relaxed), 0);
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    // Registers a callback that is invoked by the native library, which is not
+    // supported when running under miri with a native libsqlite3 (`-Zmiri-native-lib`).
+    #[cfg(not(miri))] // ffi call
+    #[diesel_test_helper::test]
+    fn remove_wal_hook_restores_auto_checkpointing() {
+        let (conn, dir) = &mut wal_connection();
+
+        conn.batch_execute("CREATE TABLE t_wal_checkpoint (x BLOB)")
+            .unwrap();
+
+        conn.on_wal(|_, _, _| {});
+        conn.remove_wal_hook();
+
+        for _ in 0..3000 {
+            conn.batch_execute("INSERT INTO t_wal_checkpoint VALUES (zeroblob(4000))")
+                .unwrap();
+        }
+
+        let autocheckpoint: i64 = sql::<crate::sql_types::BigInt>("PRAGMA wal_autocheckpoint")
+            .get_result(conn)
+            .unwrap();
+        let wal_bytes = std::fs::metadata(dir.path().join("test.db-wal"))
+            .unwrap()
+            .len();
+        assert!(
+            autocheckpoint == 1000 && wal_bytes < 8_000_000,
+            "wal_autocheckpoint = {autocheckpoint}, -wal file = {wal_bytes} bytes"
+        );
     }
 
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
