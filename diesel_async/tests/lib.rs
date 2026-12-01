@@ -127,6 +127,31 @@ async fn test_basic_insert_and_load() -> QueryResult<()> {
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn test_sqlite_batch_insert_without_default_values() -> QueryResult<()> {
+    #[derive(diesel::Insertable)]
+    #[diesel(table_name = users)]
+    #[diesel(treat_none_as_default_value = false)]
+    struct NewUser {
+        name: String,
+    }
+    let conn = &mut connection().await;
+    let values = vec![
+        NewUser { name: "John Doe".to_string() },
+        NewUser { name: "Jane Doe".to_string() },
+    ];
+    let res = diesel::insert_into(users::table)
+        .values(values)
+        .execute(conn)
+        .await;
+    assert_eq!(res, Ok(2));
+    let users = users::table.load::<User>(conn).await?;
+    assert_eq!(&users[0].name, "John Doe");
+    assert_eq!(&users[1].name, "Jane Doe");
+    Ok(())
+}
+
 // The sqlite wrapper hands diesel a `CollectedQuery`, which diesel caches by its SQL
 #[cfg(any(feature = "postgres", feature = "mysql", feature = "mariadb"))]
 #[tokio::test]
