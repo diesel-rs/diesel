@@ -1208,7 +1208,7 @@ fn batch_upsert_with_defaultables_and_returning_is_atomic_on_sqlite() {
 // regression test for https://github.com/diesel-rs/diesel/issues/5419
 #[diesel_test_helper::test]
 #[cfg(feature = "returning_clauses_for_sqlite_3_35")]
-fn batch_insert_with_defaultables_and_on_conflict_do_nothing_returning_sqlite() {
+fn batch_insert_with_defaultables_and_skipped_rows_returning_sqlite() {
     use diesel::connection::SimpleConnection;
 
     table! {
@@ -1230,7 +1230,7 @@ fn batch_insert_with_defaultables_and_on_conflict_do_nothing_returning_sqlite() 
     connection
         .batch_execute(
             "CREATE TEMPORARY TABLE batch_default_users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                id INTEGER PRIMARY KEY NOT NULL,
                 name TEXT NOT NULL UNIQUE,
                 hair_color TEXT
             );
@@ -1255,6 +1255,23 @@ fn batch_insert_with_defaultables_and_on_conflict_do_nothing_returning_sqlite() 
         .get_results::<i32>(connection);
 
     assert_eq!(ids, Ok(vec![2]));
+
+    let new_users = vec![
+        NewBatchDefaultUser {
+            name: "Jim",
+            hair_color: None,
+        },
+        NewBatchDefaultUser {
+            name: "Sean",
+            hair_color: None,
+        },
+    ];
+    let ids = insert_or_ignore_into(batch_default_users::table)
+        .values(new_users)
+        .returning(batch_default_users::id)
+        .get_results::<i32>(connection);
+
+    assert_eq!(ids, Ok(vec![3]));
 }
 
 // regression test for https://github.com/diesel-rs/diesel/issues/2898
