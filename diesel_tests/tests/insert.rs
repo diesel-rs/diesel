@@ -1205,6 +1205,58 @@ fn batch_upsert_with_defaultables_and_returning_is_atomic_on_sqlite() {
     assert_eq!(Ok(0), users.count().get_result(connection));
 }
 
+// regression test for https://github.com/diesel-rs/diesel/issues/5419
+#[diesel_test_helper::test]
+#[cfg(feature = "returning_clauses_for_sqlite_3_35")]
+fn batch_insert_with_defaultables_and_on_conflict_do_nothing_returning_sqlite() {
+    use diesel::connection::SimpleConnection;
+
+    table! {
+        batch_default_users (id) {
+            id -> Integer,
+            name -> Text,
+            hair_color -> Nullable<Text>,
+        }
+    }
+
+    #[derive(Insertable)]
+    #[diesel(table_name = batch_default_users)]
+    struct NewBatchDefaultUser<'a> {
+        name: &'a str,
+        hair_color: Option<&'a str>,
+    }
+
+    let connection = &mut connection();
+    connection
+        .batch_execute(
+            "CREATE TEMPORARY TABLE batch_default_users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                name TEXT NOT NULL UNIQUE,
+                hair_color TEXT
+            );
+            INSERT INTO batch_default_users (name) VALUES ('Sean');",
+        )
+        .unwrap();
+
+    let new_users = vec![
+        NewBatchDefaultUser {
+            name: "Tess",
+            hair_color: None,
+        },
+        NewBatchDefaultUser {
+            name: "Sean",
+            hair_color: None,
+        },
+    ];
+    let ids = insert_into(batch_default_users::table)
+        .values(new_users)
+        .on_conflict_do_nothing()
+        .returning(batch_default_users::id)
+        .get_results::<i32>(connection);
+
+    assert_eq!(ids, Ok(vec![2]));
+}
+
 // regression test for https://github.com/diesel-rs/diesel/issues/2898
 // This test reads query results, which requires reading memory
 // allocated by the native sqlite library. Miri cannot track the
