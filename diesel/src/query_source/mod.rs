@@ -9,6 +9,7 @@ mod correlated_select;
 pub(crate) mod function_call;
 pub(crate) mod joins;
 mod peano_numbers;
+pub(crate) mod rows_from;
 use crate::expression::{Expression, SelectableExpression, ValidGrouping};
 use crate::query_builder::nodes::StaticQueryFragment;
 use crate::query_builder::*;
@@ -16,11 +17,14 @@ use crate::query_builder::*;
 pub use self::aliasing::{Alias, AliasSource, AliasedField};
 pub use self::correlated_select::CorrelatedSelect;
 #[doc(hidden)]
-pub use self::function_call::CorrelatedDsl;
-pub use self::function_call::FunctionCall;
+pub use self::function_call::{CorrelatedDsl, OrdinalityDsl, WithOrdinalityDsl};
+pub use self::function_call::{FunctionCall, NoOrdinality, Ordinality, WithOrdinality};
 pub use self::joins::JoinTo;
 pub use self::peano_numbers::*;
 pub(crate) use self::private::Pick;
+#[doc(hidden)]
+pub use self::rows_from::MemberDsl;
+pub use self::rows_from::{RowsFrom, RowsFromField, rows_from};
 
 /// Represents a type which can appear in the `FROM` clause. Apps should not
 /// need to concern themselves with this trait.

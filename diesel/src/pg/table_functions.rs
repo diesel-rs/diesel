@@ -424,6 +424,38 @@ extern "SQL" {
     >(
         array: ArrayValue,
     ) -> Relation::SqlType;
+    /// Expands a JSON object into a caller-declared record.
+    #[query_source(Relation, column_definitions)]
+    fn json_to_record<
+        Relation: crate::query_source::TableFunctionRelation,
+        Document: JsonOrNullableJson + SingleValue,
+    >(
+        json: Document,
+    ) -> Relation::SqlType;
+    /// Expands a binary JSON object into a caller-declared record.
+    #[query_source(Relation, column_definitions)]
+    fn jsonb_to_record<
+        Relation: crate::query_source::TableFunctionRelation,
+        Document: JsonbOrNullableJsonb + SingleValue,
+    >(
+        json: Document,
+    ) -> Relation::SqlType;
+    /// Expands a JSON array into caller-declared records.
+    #[query_source(Relation, column_definitions)]
+    fn json_to_recordset<
+        Relation: crate::query_source::TableFunctionRelation,
+        Document: JsonOrNullableJson + SingleValue,
+    >(
+        json: Document,
+    ) -> Relation::SqlType;
+    /// Expands a binary JSON array into caller-declared records.
+    #[query_source(Relation, column_definitions)]
+    fn jsonb_to_recordset<
+        Relation: crate::query_source::TableFunctionRelation,
+        Document: JsonbOrNullableJsonb + SingleValue,
+    >(
+        json: Document,
+    ) -> Relation::SqlType;
 }
 
 /// Return types of PostgreSQL table-valued functions.

@@ -1,0 +1,41 @@
+error[E0277]: `UnnamedInteger` has no PostgreSQL type name
+    --> tests/fail/table_function_record_type_without_name.rs:22:27
+     |
+  LL |     let _ = query.execute(connection);
+     |                   ------- ^^^^^^^^^^ unsatisfied trait bound
+     |                   |
+     |                   required by a bound introduced by this call
+     |
+help: the trait `diesel::sql_types::PgTypeName` is not implemented for `UnnamedInteger`
+    --> tests/fail/table_function_record_type_without_name.rs:10:1
+     |
+  LL | pub struct UnnamedInteger;
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^
+     = note: add `name = "..."` to `#[diesel(postgres_type(...))]`
+     = help: the following other types implement trait `diesel::sql_types::PgTypeName`:
+               BigInt
+               CChar
+               Cidr
+               Citext
+               Inet
+               Interval
+               Json
+               Jsonb
+             and N others
+     = note: required for `(records::columns::number,)` to implement `query_source::function_call::private::ColumnDefinitionList`
+     = note: required for `diesel::internal::table_functions::ColumnDefinitions` to implement `query_source::function_call::ColumnAliases<records::view>`
+     = note: required for `FunctionCall<view, _>` to implement `QueryFragment<Pg, PgLikeTableFunctions>`
+     = note: 4 redundant requirements hidden
+     = note: required for `SelectStatement<FromClause<_>, _>` to implement `QueryFragment<Pg>`
+     = note: required for `SelectStatement<FromClause<_>, _>` to implement `ExecuteDsl<diesel::PgConnection, Pg>`
+note: required by a bound in `diesel::RunQueryDsl::execute`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn execute(self, conn: &mut Conn) -> QueryResult<usize>
+...
+LL |         Self: methods::ExecuteDsl<Conn>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::execute`
+  
+     For more information about this error, try `rustc --explain E0277`.

@@ -47,7 +47,7 @@ extern "SQL" {
 extern "SQL" {
 //~^ ERROR: invalid ABI: found `SQL`
     #[query_source(series, ordinality)]
-    //~^ ERROR: the correct format is `#[query_source(relation)]` or `#[query_source(relation, base_type)]`
+    //~^ ERROR: expected `#[query_source(relation)]`, `#[query_source(relation, base_type)]` or `#[query_source(relation, column_definitions)]`
     //~| ERROR: cannot find attribute `query_source` in this scope
     fn ordinal_series(stop: Integer) -> series::SqlType;
 }

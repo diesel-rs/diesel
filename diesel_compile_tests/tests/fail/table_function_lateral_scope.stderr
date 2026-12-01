@@ -17,7 +17,7 @@ note: required for `posts::columns::title` to implement `AppearsOnTable<users::t
       = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<table as AppearsInFromClause<table>>::Count == Once`
-  --> tests/fail/table_function_lateral_scope.rs:22:10
+  --> tests/fail/table_function_lateral_scope.rs:25:10
    |
 LL |         .inner_join_lateral(json_each(posts::title).on(json_each::value.eq(users::name)))
    |          ^^^^^^^^^^^^^^^^^^ expected `Once`, found `Never`
@@ -35,7 +35,7 @@ note: required for `posts::columns::title` to implement `AppearsOnTable<users::t
       = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<table as AppearsInFromClause<table>>::Count == Once`
-  --> tests/fail/table_function_lateral_scope.rs:28:14
+  --> tests/fail/table_function_lateral_scope.rs:34:14
    |
 LL |             .inner_join_lateral(json_each(users::name).on(json_each::value.eq(posts::title)))
    |              ^^^^^^^^^^^^^^^^^^ expected `Once`, found `Never`
@@ -53,7 +53,7 @@ note: required for `users::columns::name` to implement `AppearsOnTable<posts::ta
       = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<table as AppearsInFromClause<table>>::Count == Once`
-    --> tests/fail/table_function_lateral_scope.rs:38:32
+    --> tests/fail/table_function_lateral_scope.rs:44:32
      |
   LL |         .load::<(i32, String)>(connection);
      |          ----                  ^^^^^^^^^^ expected `Once`, found `Never`

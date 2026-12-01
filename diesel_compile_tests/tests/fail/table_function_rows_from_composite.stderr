@@ -1,0 +1,21 @@
+error[E0277]: the trait bound `NoColumnAliases: MemberMode` is not satisfied
+  --> tests/fail/table_function_rows_from_composite.rs:15:24
+   |
+LL |     let _ = rows_from((composite_rows(1),));
+   |             ---------  ^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = help: the trait `query_source::rows_from::private::MemberMode` is not implemented for `diesel::internal::table_functions::NoColumnAliases`
+   = help: the following other types implement trait `query_source::rows_from::private::Members`:
+             (T₁, T₂, …, Tₙ) for tuples of arity 1 up to and including 16
+           and N others
+   = note: required for `FunctionCall<view, composite_rows<Bound<_, i32>>>` to implement `query_source::rows_from::private::Member`
+   = note: required for `(FunctionCall<view, composite_rows<_>>,)` to implement `query_source::rows_from::private::Members`
+note: required by a bound in `rows_from`
+  --> ROOT/diesel/src/query_source/rows_from.rs
+   |
+LL | pub fn rows_from<Members: private::Members>(members: Members) -> RowsFrom<Members> {
+   |                           ^^^^^^^^^^^^^^^^ required by this bound in `rows_from`
+
+   For more information about this error, try `rustc --explain E0277`.
