@@ -20,6 +20,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Fixed
 
+* Batch SQLite inserts with default values and `RETURNING` now skip rows ignored by `ON CONFLICT DO NOTHING` or `INSERT OR IGNORE` instead of returning `NotFound` and rolling back the batch
 * `#[derive(QueryableByName)]` now respects `#[sql_name]` on table columns
 * `AsyncPgConnection` now maps the PostgreSQL connection exception codes that `PgConnection` reports as `DatabaseErrorKind::ClosedConnection` to the same kind
 * `SqliteConnection` now detects when SQLite rolls back the open transaction on its own (for example via `ON CONFLICT ROLLBACK`, `RAISE(ROLLBACK, ...)` or an I/O error) on every statement path. The transaction then stays open in Diesel and refuses every statement and commit with the new `Error::TransactionRolledBackByDatabase` until it is rolled back, so `Connection::transaction` returns the original error and nothing the closure runs afterwards is committed
