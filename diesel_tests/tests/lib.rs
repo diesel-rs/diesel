@@ -66,6 +66,8 @@ mod schema_inference;
 mod select;
 mod select_by;
 mod serialize_as;
+#[cfg(all(feature = "sqlite", not(miri)))]
+mod sqlite_declared_table_function_registration;
 #[cfg(feature = "sqlite")]
 mod sqlite_pragma;
 #[cfg(all(feature = "sqlite", not(miri)))]

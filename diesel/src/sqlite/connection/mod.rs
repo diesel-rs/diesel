@@ -53,7 +53,8 @@ pub use self::sqlite_value::SqliteValue;
 use self::statement_iterator::*;
 use self::stmt::{Statement, StatementUse};
 pub use self::table_function::{
-    SqliteFunctionArguments, SqliteTableFunction, SqliteTableFunctionBuilder,
+    SqliteFunctionArguments, SqliteTableFunction, SqliteTableFunctionArgs,
+    SqliteTableFunctionBuilder, SqliteTableFunctionColumnNames, SqliteTableFunctionRow,
     SqliteTableFunctionRows,
 };
 pub use self::trace::{SqliteTraceEvent, SqliteTraceFlags};
