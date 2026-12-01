@@ -181,8 +181,8 @@ where
 pub trait TableFunction {
     /// The `view!` listing the result columns
     type Relation: View + Default + private::TableFunctionRelation;
-    /// [`NoColumnAliases`] or, for `base_type`, [`BaseTypeColumnAlias`]
-    type ColumnAliases: ColumnAliases<Self::Relation>;
+    /// [`NoColumnAliases`], [`BaseTypeColumnAlias`] for `base_type`, or [`ColumnDefinitions`] for `column_definitions`.
+    type ColumnAliases;
 }
 
 /// The column alias list PostgreSQL appends to a call's alias
@@ -220,7 +220,64 @@ where
     }
 }
 
+/// Renders the declared column names and PostgreSQL types.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct ColumnDefinitions;
+
+impl<Relation> ColumnAliases<Relation> for ColumnDefinitions
+where
+    Relation: crate::query_source::QueryRelation,
+    Relation::AllColumns: private::ColumnDefinitionList,
+{
+    fn walk_ast<Database: Backend>(mut output: AstPass<'_, '_, Database>) -> QueryResult<()> {
+        output.push_sql("(");
+        <Relation::AllColumns as private::ColumnDefinitionList>::walk_column_definitions(
+            output.reborrow(),
+        )?;
+        output.push_sql(")");
+        Ok(())
+    }
+}
+
 pub(crate) mod private {
+    pub trait WithoutColumnDefinitions {}
+    impl WithoutColumnDefinitions for super::NoColumnAliases {}
+    impl WithoutColumnDefinitions for super::BaseTypeColumnAlias {}
+
+    pub trait ColumnDefinitionList {
+        fn walk_column_definitions<Database: crate::backend::Backend>(
+            output: crate::query_builder::AstPass<'_, '_, Database>,
+        ) -> crate::result::QueryResult<()>;
+    }
+
+    macro_rules! column_definition_lists {
+        ($($Tuple:tt { $(($index:tt) -> $Column:ident, $SqlType:ident, $Type:ident,)+ })+) => {
+            $(
+                impl<$($Column,)+> ColumnDefinitionList for ($($Column,)+)
+                where
+                    $($Column: QueryRelationField,
+                      <$Column as crate::expression::Expression>::SqlType: crate::sql_types::PgTypeName,)+
+                {
+                    fn walk_column_definitions<Database: crate::backend::Backend>(
+                        mut output: crate::query_builder::AstPass<'_, '_, Database>,
+                    ) -> crate::result::QueryResult<()> {
+                        $(
+                            if $index != 0 {
+                                output.push_sql(", ");
+                            }
+                            output.push_identifier($Column::NAME)?;
+                            output.push_sql(" ");
+                            <<$Column as crate::expression::Expression>::SqlType as crate::sql_types::PgTypeName>::walk_type_name(output.reborrow())?;
+                        )+
+                        Ok(())
+                    }
+                }
+            )+
+        };
+    }
+    crate::for_each_tuple!(column_definition_lists);
+
     use crate::query_builder::nodes::{Identifier, StaticQueryFragment};
     use crate::query_source::{AliasSource, QueryRelation, QueryRelationField, View};
 
@@ -382,6 +439,7 @@ where
     DB: Backend,
     R: private::TableFunctionRelation,
     F: QueryFragment<DB> + TableFunction,
+    F::ColumnAliases: ColumnAliases<F::Relation>,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
         self.call.walk_ast(out.reborrow())?;
@@ -396,7 +454,8 @@ impl<R, F, L, DB> QueryFragment<DB, sql_dialect::table_function_syntax::SqliteLi
 where
     DB: Backend,
     R: private::TableFunctionRelation,
-    F: QueryFragment<DB>,
+    F: QueryFragment<DB> + TableFunction,
+    F::ColumnAliases: private::WithoutColumnDefinitions,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
         self.call.walk_ast(out.reborrow())?;

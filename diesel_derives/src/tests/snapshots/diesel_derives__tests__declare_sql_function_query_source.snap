@@ -60,6 +60,9 @@ const _: () = {
     #[allow(dead_code)]
     fn __diesel_the_return_type_is_the_sql_type_of_the_relation() {
         let _: ::core::marker::PhantomData<
+            <series::view as diesel::query_source::SingleColumnRelation>::ColumnSqlType,
+        > = ::core::marker::PhantomData;
+        let _: ::core::marker::PhantomData<
             <series::view as diesel::query_builder::AsQuery>::SqlType,
         > = ::core::marker::PhantomData::<series::SqlType>;
     }
