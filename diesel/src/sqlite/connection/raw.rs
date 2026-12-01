@@ -720,13 +720,16 @@ impl RawConnection {
     /// # Safety
     ///
     /// `self.internal_connection` is a valid pointer to an open SQLite
-    /// connection. Passing `None` as the hook and `null_mut()` as the user
-    /// data unregisters any existing WAL hook. The hook is unregistered before
-    /// dropping `self.wal_hook` to prevent callbacks from firing during
-    /// cleanup.
+    /// connection. `sqlite3_wal_autocheckpoint` replaces the registered WAL
+    /// hook with SQLite's automatic checkpointing hook before `self.wal_hook`
+    /// is dropped, preventing callbacks from firing during cleanup.
     pub(super) fn remove_wal_hook(&mut self) {
+        if self.hooks.wal_hook.is_none() {
+            return;
+        }
+
         unsafe {
-            ffi::sqlite3_wal_hook(self.internal_connection.as_ptr(), None, ptr::null_mut());
+            ffi::sqlite3_wal_autocheckpoint(self.internal_connection.as_ptr(), 1000);
         }
         self.hooks.wal_hook = None;
     }
