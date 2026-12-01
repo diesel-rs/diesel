@@ -1,46 +1,20 @@
 error[E0277]: cannot select `Ordinality<numbers::view>` from `FunctionCall<view, generate_series<view, _, _, _>>`
-   --> tests/fail/table_function_ordinality_scope.rs:14:61
-    |
- LL | ...umbers::view, _, _, _>(1, 2).select(ordinal);
-    |                                 ^^^^^^ unsatisfied trait bound
-    |
-    = help: the trait `SelectableExpression<FunctionCall<numbers::view, diesel::pg::table_functions::generate_series_utils::generate_series<numbers::view, diesel::sql_types::Integer, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Integer, i32>, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Integer, i32>>>>` is not implemented for `Ordinality<numbers::view>`
-    = note: `Ordinality<numbers::view>` is no valid selection for `FunctionCall<view, generate_series<view, _, _, _>>`
-help: `Ordinality<Relation>` implements trait `SelectableExpression<QS>`
-   --> ROOT/diesel/src/query_source/function_call/ordinality.rs
-    |
-LL | / impl<Relation, NamingRelation, Call, LateralMode>
-LL | |     SelectableExpression<FunctionCall<NamingRelation, Call, LateralMode, WithOrdinality>>
-LL | |     for Ordinality<Relation>
-LL | | where
-LL | |     Self: AppearsOnTable<FunctionCall<NamingRelation, Call, LateralMode, WithOrdinality>>,
-    | |__________________________________________________________________________________________^ `SelectableExpression<FunctionCall<NamingRelation, Call, LateralMode, _>>`
-...
-LL | / impl<Relation, Left, Right> SelectableExpression<Join<Left, Right, Inner>> for Ordinality<Relation>
-LL | | where
-LL | |     Self: AppearsOnTable<Join<Left, Right, Inner>>,
-LL | |     Left: QuerySource + TableFunctionColumnCount<OrdinalityOf<Relation>>,
-LL | |     Right: QuerySource + TableFunctionColumnCount<OrdinalityOf<Relation>>,
-LL | |     (Left::Count, Right::Count): Pick<Left, Right>,
-LL | |     Self: SelectableExpression<<(Left::Count, Right::Count) as Pick<Left, Right>>::Selection>,
-    | |______________________________________________________________________________________________^ `SelectableExpression<Join<Left, Right, Inner>>`
-...
-LL | / impl<Relation, Left, Right> SelectableExpression<Join<Left, Right, LeftOuter>>
-LL | |     for Ordinality<Relation>
-LL | | where
-LL | |     Self: AppearsOnTable<Join<Left, Right, LeftOuter>> + SelectableExpression<Left>,
-LL | |     Left: QuerySource,
-LL | |     Right: QuerySource + TableFunctionColumnCount<OrdinalityOf<Relation>, Count = Never>,
-    | |_________________________________________________________________________________________^ `SelectableExpression<Join<Left, Right, LeftOuter>>`
-...
-LL | / impl<Relation, Source, Predicate> SelectableExpression<JoinOn<Source, Predicate>>
-LL | |     for Ordinality<Relation>
-LL | | where
-LL | |     Self: SelectableExpression<Source> + AppearsOnTable<JoinOn<Source, Predicate>>,
-    | |___________________________________________________________________________________^ `SelectableExpression<JoinOn<Source, Predicate>>`
-    = note: required for `SelectStatement<FromClause<FunctionCall<view, _>>>` to implement `SelectDsl<Ordinality<numbers::view>>`
- 
-    
+  --> tests/fail/table_function_ordinality_scope.rs:14:61
+   |
+LL | ...umbers::view, _, _, _>(1, 2).select(ordinal);
+   |                                 ^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `SelectableExpression<FunctionCall<numbers::view, diesel::pg::table_functions::generate_series_utils::generate_series<numbers::view, diesel::sql_types::Integer, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Integer, i32>, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Integer, i32>>>>` is not implemented for `Ordinality<numbers::view>`
+   = note: `Ordinality<numbers::view>` is no valid selection for `FunctionCall<view, generate_series<view, _, _, _>>`
+   = help: `Ordinality<Relation>` implements trait `SelectableExpression<QS>`:
+             SelectableExpression<FunctionCall<NamingRelation, Call, LateralMode, _>>
+             SelectableExpression<RowsFrom<Members, OrdinalityMode>>
+             SelectableExpression<Join<Left, Right, Inner>>
+             SelectableExpression<Join<Left, Right, LeftOuter>>
+             SelectableExpression<JoinOn<Source, Predicate>>
+   = note: required for `SelectStatement<FromClause<FunctionCall<view, _>>>` to implement `SelectDsl<Ordinality<numbers::view>>`
+
+   
 error[E0271]: type mismatch resolving `<FunctionCall<view, _> as TableFunctionColumnCount<_>>::Count == Once`
   --> tests/fail/table_function_ordinality_scope.rs:15:61
    |
@@ -77,51 +51,25 @@ LL |         .select(ordinal);
 
    
 error[E0277]: cannot select `Ordinality<numbers::view>` from `FunctionCall<view, generate_series<view, _, _, _>>`
-   --> tests/fail/table_function_ordinality_scope.rs:24:10
-    |
- LL |         .select(ordinal);
-    |          ^^^^^^ unsatisfied trait bound
-    |
-    = help: the trait `SelectableExpression<FunctionCall<other_numbers::view, diesel::pg::table_functions::generate_series_utils::generate_series<other_numbers::view, diesel::sql_types::Integer, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Integer, i32>, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Integer, i32>>>>` is not implemented for `Ordinality<numbers::view>`
-    = note: `Ordinality<numbers::view>` is no valid selection for `FunctionCall<view, generate_series<view, _, _, _>>`
-help: `Ordinality<Relation>` implements trait `SelectableExpression<QS>`
-   --> ROOT/diesel/src/query_source/function_call/ordinality.rs
-    |
-LL | / impl<Relation, NamingRelation, Call, LateralMode>
-LL | |     SelectableExpression<FunctionCall<NamingRelation, Call, LateralMode, WithOrdinality>>
-LL | |     for Ordinality<Relation>
-LL | | where
-LL | |     Self: AppearsOnTable<FunctionCall<NamingRelation, Call, LateralMode, WithOrdinality>>,
-    | |__________________________________________________________________________________________^ `SelectableExpression<FunctionCall<NamingRelation, Call, LateralMode, _>>`
-...
-LL | / impl<Relation, Left, Right> SelectableExpression<Join<Left, Right, Inner>> for Ordinality<Relation>
-LL | | where
-LL | |     Self: AppearsOnTable<Join<Left, Right, Inner>>,
-LL | |     Left: QuerySource + TableFunctionColumnCount<OrdinalityOf<Relation>>,
-LL | |     Right: QuerySource + TableFunctionColumnCount<OrdinalityOf<Relation>>,
-LL | |     (Left::Count, Right::Count): Pick<Left, Right>,
-LL | |     Self: SelectableExpression<<(Left::Count, Right::Count) as Pick<Left, Right>>::Selection>,
-    | |______________________________________________________________________________________________^ `SelectableExpression<Join<Left, Right, Inner>>`
-...
-LL | / impl<Relation, Left, Right> SelectableExpression<Join<Left, Right, LeftOuter>>
-LL | |     for Ordinality<Relation>
-LL | | where
-LL | |     Self: AppearsOnTable<Join<Left, Right, LeftOuter>> + SelectableExpression<Left>,
-LL | |     Left: QuerySource,
-LL | |     Right: QuerySource + TableFunctionColumnCount<OrdinalityOf<Relation>, Count = Never>,
-    | |_________________________________________________________________________________________^ `SelectableExpression<Join<Left, Right, LeftOuter>>`
-...
-LL | / impl<Relation, Source, Predicate> SelectableExpression<JoinOn<Source, Predicate>>
-LL | |     for Ordinality<Relation>
-LL | | where
-LL | |     Self: SelectableExpression<Source> + AppearsOnTable<JoinOn<Source, Predicate>>,
-    | |___________________________________________________________________________________^ `SelectableExpression<JoinOn<Source, Predicate>>`
-    = note: required for `Ordinality<numbers::view>` to implement `SelectableExpression<Join<_, _, _>>`
-    = note: 1 redundant requirement hidden
-    = note: required for `Ordinality<numbers::view>` to implement `SelectableExpression<JoinOn<Join<_, _, _>, _>>`
-    = note: required for `SelectStatement<FromClause<JoinOn<_, _>>>` to implement `SelectDsl<Ordinality<numbers::view>>`
- 
-    
+  --> tests/fail/table_function_ordinality_scope.rs:24:10
+   |
+LL |         .select(ordinal);
+   |          ^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `SelectableExpression<FunctionCall<other_numbers::view, diesel::pg::table_functions::generate_series_utils::generate_series<other_numbers::view, diesel::sql_types::Integer, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Integer, i32>, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Integer, i32>>>>` is not implemented for `Ordinality<numbers::view>`
+   = note: `Ordinality<numbers::view>` is no valid selection for `FunctionCall<view, generate_series<view, _, _, _>>`
+   = help: `Ordinality<Relation>` implements trait `SelectableExpression<QS>`:
+             SelectableExpression<FunctionCall<NamingRelation, Call, LateralMode, _>>
+             SelectableExpression<RowsFrom<Members, OrdinalityMode>>
+             SelectableExpression<Join<Left, Right, Inner>>
+             SelectableExpression<Join<Left, Right, LeftOuter>>
+             SelectableExpression<JoinOn<Source, Predicate>>
+   = note: required for `Ordinality<numbers::view>` to implement `SelectableExpression<Join<_, _, _>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `Ordinality<numbers::view>` to implement `SelectableExpression<JoinOn<Join<_, _, _>, _>>`
+   = note: required for `SelectStatement<FromClause<JoinOn<_, _>>>` to implement `SelectDsl<Ordinality<numbers::view>>`
+
+   
 error[E0271]: type mismatch resolving `<FunctionCall<view, _> as TableFunctionColumnCount<_>>::Count == Once`
     --> tests/fail/table_function_ordinality_scope.rs:32:75
      |
