@@ -39,6 +39,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 * `diesel print-schema` now generates `diesel::view!` definitions for PostgreSQL materialized views when `include_views` is enabled
 * Added support for the `jiff` crate behind a new `jiff` feature, which is also part of `extras`. `jiff::civil::Date`, `jiff::civil::Time` and `jiff::civil::DateTime` map to the `Date`, `Time` and `Timestamp` SQL types on all backends (and `jiff::civil::DateTime` additionally to `Datetime` on MySQL and MariaDB), `jiff::Timestamp` maps to `Timestamptz` on PostgreSQL, and `#[derive(MultiConnection)]` supports the civil types
+* Added `TupleExpressionMethods` with `eq_any` and `ne_all` for tuples, such as `(a, b).eq_any(keys)`
 
 ### Fixed
 
@@ -55,6 +56,8 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
 * `SelectStatement` (including boxed variants) now returns an `EmptyQuery` query builder error instead of generating invalid SQL when the select clause is a no-op (e.g. an empty `diesel_dynamic_schema::SelectClause`), and query clauses built with `simple_clause!` (as well as boxed `ORDER BY` clauses) omit their SQL keyword when empty
+
+* Generic code passing a list of values to `eq_any` or `ne_all` now needs a `SingleValue` bound on the column's SQL type
 
 
 ## [2.4.0] 2026-11-13

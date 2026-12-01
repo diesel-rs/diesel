@@ -115,6 +115,14 @@ fn check_queries_work() {
         .execute(&mut conn)
         .unwrap();
 
+    // row-value `IN`
+    let ids = users::table
+        .filter((users::id, users::name).eq_any(vec![(42, "Jane"), (43, "Jane")]))
+        .select(users::id)
+        .load::<i32>(&mut conn)
+        .unwrap();
+    assert_eq!(ids, [42]);
+
     // batch update
     // currently unsupported :(
     // diesel::update(users::table)

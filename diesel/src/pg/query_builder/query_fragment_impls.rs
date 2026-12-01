@@ -10,7 +10,7 @@ use crate::query_builder::upsert::on_conflict_target_decorations::DecoratedConfl
 use crate::query_builder::{AstPass, QueryFragment};
 use crate::result::QueryResult;
 use crate::serialize::ToSql;
-use crate::sql_types::{HasSqlType, SingleValue};
+use crate::sql_types::{HasSqlType, SingleValue, SqlType};
 
 impl QueryFragment<Pg> for ForUpdate {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, Pg>) -> QueryResult<()> {
@@ -66,7 +66,7 @@ where
     U: QueryFragment<Pg> + InExpression,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, Pg>) -> QueryResult<()> {
-        if self.values.is_array() {
+        if self.values.is_array() || <U::SqlType as SqlType>::IS_ROW {
             self.walk_ansi_ast(out)?;
         } else {
             self.left.walk_ast(out.reborrow())?;
@@ -84,7 +84,7 @@ where
     U: QueryFragment<Pg> + InExpression,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, Pg>) -> QueryResult<()> {
-        if self.values.is_array() {
+        if self.values.is_array() || <U::SqlType as SqlType>::IS_ROW {
             self.walk_ansi_ast(out)?;
         } else {
             self.left.walk_ast(out.reborrow())?;
