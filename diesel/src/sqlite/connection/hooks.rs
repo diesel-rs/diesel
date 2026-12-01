@@ -217,6 +217,10 @@ impl SqliteConnection {
     /// that yourself if the callback writes.
     ///
     /// Only one WAL hook is active at a time, and re-registering replaces it.
+    /// Registering this hook disables SQLite's automatic checkpointing, which
+    /// is itself implemented as a WAL hook. Until
+    /// [`remove_wal_hook`](Self::remove_wal_hook) is called, the callback is
+    /// responsible for checkpointing the WAL itself.
     /// `PRAGMA wal_autocheckpoint` installs its own WAL hook and overwrites
     /// this one. A panic in the callback aborts the process.
     ///
@@ -253,6 +257,8 @@ impl SqliteConnection {
     }
 
     /// Removes the WAL hook. Subsequent commits will not invoke any callback.
+    /// If a hook was registered, this restores SQLite's default automatic
+    /// checkpointing threshold of 1000 pages.
     ///
     /// See [`on_wal`](Self::on_wal) for usage example.
     pub fn remove_wal_hook(&mut self) {
