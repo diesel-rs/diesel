@@ -24,6 +24,17 @@ use crate::backend::Backend;
 use crate::expression::TypedExpressionType;
 use crate::query_builder::QueryId;
 
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no PostgreSQL type name",
+    note = "add `name = \"...\"` to `#[diesel(postgres_type(...))]`"
+)]
+pub trait PgTypeName {
+    fn walk_type_name<DB: Backend>(
+        output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()>;
+}
+
 /// The boolean SQL type.
 ///
 /// On backends without a native boolean type,
@@ -39,7 +50,7 @@ use crate::query_builder::QueryId;
 ///
 /// [bool]: https://doc.rust-lang.org/nightly/std/primitive.bool.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 16, array_oid = 1000))]
+#[diesel(postgres_type(oid = 16, array_oid = 1000, name = "bool"))]
 #[diesel(sqlite_type(name = "Integer"))]
 #[diesel(mysql_type(name = "Tiny"))]
 #[diesel(mariadb_type(name = "Tiny"))]
@@ -79,7 +90,7 @@ pub type Tinyint = TinyInt;
 ///
 /// [i16]: https://doc.rust-lang.org/nightly/std/primitive.i16.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 21, array_oid = 1005))]
+#[diesel(postgres_type(oid = 21, array_oid = 1005, name = "int2"))]
 #[diesel(sqlite_type(name = "SmallInt"))]
 #[diesel(mysql_type(name = "Short"))]
 #[diesel(mariadb_type(name = "Short"))]
@@ -101,7 +112,7 @@ pub type Smallint = SmallInt;
 ///
 /// [i32]: https://doc.rust-lang.org/nightly/std/primitive.i32.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 23, array_oid = 1007))]
+#[diesel(postgres_type(oid = 23, array_oid = 1007, name = "int4"))]
 #[diesel(sqlite_type(name = "Integer"))]
 #[diesel(mysql_type(name = "Long"))]
 #[diesel(mariadb_type(name = "Long"))]
@@ -121,7 +132,7 @@ pub type Int4 = Integer;
 ///
 /// [i64]: https://doc.rust-lang.org/nightly/std/primitive.i64.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 20, array_oid = 1016))]
+#[diesel(postgres_type(oid = 20, array_oid = 1016, name = "int8"))]
 #[diesel(sqlite_type(name = "Long"))]
 #[diesel(mysql_type(name = "LongLong"))]
 #[diesel(mariadb_type(name = "LongLong"))]
@@ -143,7 +154,7 @@ pub type Bigint = BigInt;
 ///
 /// [f32]: https://doc.rust-lang.org/nightly/std/primitive.f32.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 700, array_oid = 1021))]
+#[diesel(postgres_type(oid = 700, array_oid = 1021, name = "float4"))]
 #[diesel(sqlite_type(name = "Float"))]
 #[diesel(mysql_type(name = "Float"))]
 #[diesel(mariadb_type(name = "Float"))]
@@ -163,7 +174,7 @@ pub type Float4 = Float;
 ///
 /// [f64]: https://doc.rust-lang.org/nightly/std/primitive.f64.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 701, array_oid = 1022))]
+#[diesel(postgres_type(oid = 701, array_oid = 1022, name = "float8"))]
 #[diesel(sqlite_type(name = "Double"))]
 #[diesel(mysql_type(name = "Double"))]
 #[diesel(mariadb_type(name = "Double"))]
@@ -186,7 +197,7 @@ pub type Float8 = Double;
 ///
 /// [`bigdecimal::BigDecimal`]: /bigdecimal/struct.BigDecimal.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 1700, array_oid = 1231))]
+#[diesel(postgres_type(oid = 1700, array_oid = 1231, name = "numeric"))]
 #[diesel(mysql_type(name = "Numeric"))]
 #[diesel(mariadb_type(name = "Numeric"))]
 #[diesel(sqlite_type(name = "Double"))]
@@ -214,7 +225,7 @@ pub type Decimal = Numeric;
 ///
 /// [str]: https://doc.rust-lang.org/nightly/std/primitive.str.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 25, array_oid = 1009))]
+#[diesel(postgres_type(oid = 25, array_oid = 1009, name = "text"))]
 #[diesel(sqlite_type(name = "Text"))]
 #[diesel(mysql_type(name = "String"))]
 #[diesel(mariadb_type(name = "String"))]
@@ -258,7 +269,7 @@ pub type Longtext = Text;
 /// [Vec]: std::vec::Vec
 /// [slice]: https://doc.rust-lang.org/nightly/std/primitive.slice.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 17, array_oid = 1001))]
+#[diesel(postgres_type(oid = 17, array_oid = 1001, name = "bytea"))]
 #[diesel(sqlite_type(name = "Binary"))]
 #[diesel(mysql_type(name = "Blob"))]
 #[diesel(mariadb_type(name = "Blob"))]
@@ -299,7 +310,7 @@ pub type Bit = Binary;
     doc = " [`jiff::civil::Date`]: https://docs.rs/jiff/1/jiff/civil/struct.Date.html"
 )]
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 1082, array_oid = 1182))]
+#[diesel(postgres_type(oid = 1082, array_oid = 1182, name = "date"))]
 #[diesel(sqlite_type(name = "Text"))]
 #[diesel(mysql_type(name = "Date"))]
 #[diesel(mariadb_type(name = "Date"))]
@@ -326,7 +337,7 @@ pub struct Date;
 /// [Duration]: https://docs.rs/chrono/*/chrono/type.Duration.html
 /// [PostgreSQL Interval]: https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-INTERVAL-INPUT
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 1186, array_oid = 1187))]
+#[diesel(postgres_type(oid = 1186, array_oid = 1187, name = "interval"))]
 pub struct Interval;
 
 /// The time SQL type.
@@ -351,7 +362,7 @@ pub struct Interval;
     doc = " [`jiff::civil::Time`]: https://docs.rs/jiff/1/jiff/civil/struct.Time.html"
 )]
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 1083, array_oid = 1183))]
+#[diesel(postgres_type(oid = 1083, array_oid = 1183, name = "time"))]
 #[diesel(sqlite_type(name = "Text"))]
 #[diesel(mysql_type(name = "Time"))]
 #[diesel(mariadb_type(name = "Time"))]
@@ -411,7 +422,7 @@ pub struct Time;
 )]
 /// [Timespec]: /time/struct.Timespec.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 1114, array_oid = 1115))]
+#[diesel(postgres_type(oid = 1114, array_oid = 1115, name = "timestamp"))]
 #[diesel(sqlite_type(name = "Text"))]
 #[diesel(mysql_type(name = "Timestamp"))]
 #[diesel(mariadb_type(name = "Timestamp"))]
@@ -441,7 +452,7 @@ pub struct Timestamp;
 /// [`FromSql`]: /deserialize/trait.FromSql.html
 /// [`serde_json::Value`]: /../serde_json/value/enum.Value.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 114, array_oid = 199))]
+#[diesel(postgres_type(oid = 114, array_oid = 199, name = "json"))]
 #[diesel(mysql_type(name = "String"))]
 #[diesel(mariadb_type(name = "String"))]
 #[diesel(sqlite_type(name = "Text"))]
@@ -574,7 +585,7 @@ pub struct Json;
 /// # fn main() {}
 /// ```
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 3802, array_oid = 3807))]
+#[diesel(postgres_type(oid = 3802, array_oid = 3807, name = "jsonb"))]
 #[diesel(sqlite_type(name = "Binary"))]
 pub struct Jsonb;
 
@@ -601,6 +612,14 @@ where
     type IsNull = is_nullable::IsNullable;
 }
 
+impl<T: PgTypeName> PgTypeName for Nullable<T> {
+    fn walk_type_name<DB: Backend>(
+        output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()> {
+        T::walk_type_name(output)
+    }
+}
+
 /// The `UUID` SQL type ([PostgreSQL](https://www.postgresql.org/docs/current/datatype-uuid.html), [MariaDB](https://mariadb.com/docs/server/reference/data-types/string-data-types/uuid-data-type)). This type can only be used with `feature = "uuid"`
 ///
 /// ### [`ToSql`] impls
@@ -615,7 +634,7 @@ where
 /// [`FromSql`]: crate::deserialize::FromSql
 /// [Uuid]: https://docs.rs/uuid/*/uuid/struct.Uuid.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-#[diesel(postgres_type(oid = 2950, array_oid = 2951))]
+#[diesel(postgres_type(oid = 2950, array_oid = 2951, name = "uuid"))]
 #[diesel(mariadb_type(name = "String"))]
 pub struct Uuid;
 

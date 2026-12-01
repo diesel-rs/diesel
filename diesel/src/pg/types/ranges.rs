@@ -281,6 +281,54 @@ impl HasSqlType<Int8range> for Pg {
     }
 }
 
+impl PgTypeName for Int4range {
+    fn walk_type_name<DB: crate::backend::Backend>(
+        mut output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()> {
+        output.push_identifier("int4range")
+    }
+}
+
+impl PgTypeName for Numrange {
+    fn walk_type_name<DB: crate::backend::Backend>(
+        mut output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()> {
+        output.push_identifier("numrange")
+    }
+}
+
+impl PgTypeName for Tsrange {
+    fn walk_type_name<DB: crate::backend::Backend>(
+        mut output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()> {
+        output.push_identifier("tsrange")
+    }
+}
+
+impl PgTypeName for Tstzrange {
+    fn walk_type_name<DB: crate::backend::Backend>(
+        mut output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()> {
+        output.push_identifier("tstzrange")
+    }
+}
+
+impl PgTypeName for Daterange {
+    fn walk_type_name<DB: crate::backend::Backend>(
+        mut output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()> {
+        output.push_identifier("daterange")
+    }
+}
+
+impl PgTypeName for Int8range {
+    fn walk_type_name<DB: crate::backend::Backend>(
+        mut output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()> {
+        output.push_identifier("int8range")
+    }
+}
+
 #[cfg(feature = "postgres_backend")]
 impl ToSql<RangeBoundEnum, Pg> for RangeBound {
     fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Pg>) -> serialize::Result {
