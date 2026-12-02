@@ -263,6 +263,18 @@ where
 // delegation here: `QueryFragment`'s support parameter defaults,
 // so that impl would overlap this one — the inner `BatchInsert`
 // already carries the support-specific fragment.)
+//
+// The generic impls below coexist with the SQLite-specific impls
+// above only because the inner `BatchInsert` does *not* implement
+// the SQLite fragments: for `DB = Sqlite` the generic impl's
+// where-clause needs `BatchInsert: QueryFragment<Sqlite>`, which
+// would require `BatchInsert: QueryFragment<Sqlite,
+// SqliteBatchInsert>` — an impl that does not exist (that absence
+// is the #5403 bug itself). Landing such an impl for plain
+// `BatchInsert` would make these generic impls overlap it (E0119);
+// the same holds for `CanInsertInSingleQuery` below (the inner
+// `BatchInsert` requires `InsertWithDefaultKeyword =
+// IsoSqlDefaultKeyword`, which SQLite does not satisfy).
 impl<Tab, DB, V, QId, const HAS_STATIC_QUERY_ID: bool> QueryFragment<DB>
     for SingleQueryBatch<V, Tab, QId, HAS_STATIC_QUERY_ID>
 where
@@ -274,6 +286,8 @@ where
     }
 }
 
+// Same coherence note as above: this only compiles because the inner
+// `BatchInsert` does not implement `CanInsertInSingleQuery<Sqlite>`.
 impl<T, Tab, QId, DB, const HAS_STATIC_QUERY_ID: bool> CanInsertInSingleQuery<DB>
     for SingleQueryBatch<T, Tab, QId, HAS_STATIC_QUERY_ID>
 where

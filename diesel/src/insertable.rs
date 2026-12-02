@@ -5,6 +5,7 @@ use crate::query_builder::{
     AstPass, BatchInsert, InsertStatement, NoFromClause, QueryFragment, QueryId,
     SingleQueryBatch, UndecoratedInsertRecord, ValuesClause,
 };
+use crate::query_builder::insert_statement::{DefaultValues, InsertFromSelect};
 use crate::query_source::{Column, Table};
 use crate::result::QueryResult;
 use alloc::boxed::Box;
@@ -133,6 +134,7 @@ impl Default for Yes {
     }
 }
 
+/// Marker: the values contain no defaultable column.
 #[allow(missing_debug_implementations, missing_copy_implementations)]
 pub struct No;
 
@@ -142,7 +144,11 @@ impl Default for No {
     }
 }
 
+// These markers and traits are `pub` because they appear in bounds of the
+// `pub` `Insertable` impls below; `pub(crate)` would trip `private_bounds`.
+// They are not intended for downstream use.
 pub trait Any<Rhs> {
+    /// The combined marker: `No` only when both sides are `No`.
     type Out: Any<Yes> + Any<No>;
 }
 
@@ -162,6 +168,8 @@ impl Any<Yes> for Yes {
     type Out = Yes;
 }
 
+/// Whether a set of insert values contains a defaultable (default-valued)
+/// column, as the `Out` marker: `No` when it does not, `Yes` when it does.
 pub trait ContainsDefaultableValue {
     type Out: Any<Yes> + Any<No>;
 }
@@ -193,6 +201,17 @@ where
     T: ContainsDefaultableValue,
 {
     type Out = T::Out;
+}
+
+// A SELECT supplies every column; nothing in it is defaultable.
+impl<S, C> ContainsDefaultableValue for InsertFromSelect<S, C> {
+    type Out = No;
+}
+
+// `DEFAULT VALUES` is all-defaults, so it stays a plain `BatchInsert`
+// (the `Yes` path) — exactly the container it had before this change.
+impl ContainsDefaultableValue for DefaultValues {
+    type Out = Yes;
 }
 
 macro_rules! tuple_impls {
@@ -270,7 +289,10 @@ crate::for_each_tuple!(tuple_impls);
 /// dispatch). The decision is the `ContainsDefaultableValue::Out`
 /// projection of the element type, taken at construction.
 pub trait WrapBatchInsert<Tab, V, QId, const STABLE_QUERY_ID: bool> {
+    /// The batch container: `SingleQueryBatch` for `No`, plain
+    /// `BatchInsert` for `Yes`.
     type Output;
+    /// Wraps the values in the container selected by the marker.
     fn wrap(values: V) -> Self::Output;
 }
 
@@ -303,7 +325,9 @@ impl<Tab, V, QId, const STABLE_QUERY_ID: bool> WrapBatchInsert<Tab, V, QId, STAB
 /// cannot select an impl, which is why the marker must travel as
 /// the inferred generic `O` rather than as a projection.
 pub trait BatchValues<Tab, QId, const STABLE_QUERY_ID: bool> {
+    /// The batch container for `Vec<Self>`.
     type Output;
+    /// Wraps the collected values in the container selected by the marker.
     fn wrap(values: Vec<Self>) -> Self::Output
     where
         Self: Sized;
@@ -449,6 +473,8 @@ where
     }
 }
 
+// The `Out: WrapBatchInsert` bound is load-bearing: see `BatchValues`.
+// It must be repeated verbatim at all seven sites.
 impl<'a, T, Tab> Insertable<Tab> for &'a [T]
 where
     &'a T: UndecoratedInsertRecord<Tab> + Insertable<Tab>,
