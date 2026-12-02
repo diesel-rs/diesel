@@ -143,8 +143,12 @@ async fn test_sqlite_batch_insert_without_default_values() -> QueryResult<()> {
     }
     let conn = &mut connection().await;
     let values = vec![
-        NewUser { name: "John Doe".to_string() },
-        NewUser { name: "Jane Doe".to_string() },
+        NewUser {
+            name: "John Doe".to_string(),
+        },
+        NewUser {
+            name: "Jane Doe".to_string(),
+        },
     ];
     let res = diesel::insert_into(users::table)
         .values(values)
@@ -169,10 +173,7 @@ async fn test_sqlite_batch_insert_plain_values_without_defaults() -> QueryResult
     // pass with it.
     let conn = &mut connection().await;
     let res = diesel::insert_into(users::table)
-        .values(vec![
-            users::name.eq("John Doe"),
-            users::name.eq("Jane Doe"),
-        ])
+        .values(vec![users::name.eq("John Doe"), users::name.eq("Jane Doe")])
         .execute(conn)
         .await;
     assert_eq!(res, Ok(2));
@@ -208,10 +209,7 @@ async fn test_sqlite_batch_insert_without_default_values_array() -> QueryResult<
     // The `[T; N]` form of a `No` batch takes the same single-statement path.
     let conn = &mut connection().await;
     let res = diesel::insert_into(users::table)
-        .values([
-            users::name.eq("John Doe"),
-            users::name.eq("Jane Doe"),
-        ])
+        .values([users::name.eq("John Doe"), users::name.eq("Jane Doe")])
         .execute(conn)
         .await;
     assert_eq!(res, Ok(2));

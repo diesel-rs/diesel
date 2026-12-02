@@ -1,11 +1,11 @@
 use crate::backend::{Backend, DieselReserveSpecialization, SqlDialect, sql_dialect};
 use crate::expression::grouped::Grouped;
 use crate::expression::{AppearsOnTable, Expression};
-use crate::query_builder::{
-    AstPass, BatchInsert, InsertStatement, NoFromClause, QueryFragment, QueryId,
-    SingleQueryBatch, UndecoratedInsertRecord, ValuesClause,
-};
 use crate::query_builder::insert_statement::{DefaultValues, InsertFromSelect};
+use crate::query_builder::{
+    AstPass, BatchInsert, InsertStatement, NoFromClause, QueryFragment, QueryId, SingleQueryBatch,
+    UndecoratedInsertRecord, ValuesClause,
+};
 use crate::query_source::{Column, Table};
 use crate::result::QueryResult;
 use alloc::boxed::Box;
@@ -505,8 +505,7 @@ impl<T, Tab> Insertable<Tab> for Vec<T>
 where
     T: Insertable<Tab> + UndecoratedInsertRecord<Tab>,
     T::Values: ContainsDefaultableValue,
-    <T::Values as ContainsDefaultableValue>::Out:
-        WrapBatchInsert<Tab, Vec<T::Values>, (), false>,
+    <T::Values as ContainsDefaultableValue>::Out: WrapBatchInsert<Tab, Vec<T::Values>, (), false>,
 {
     type Values = <T::Values as BatchValues<Tab, (), false>>::Output;
 
@@ -536,12 +535,8 @@ where
     T: Insertable<Tab>,
     &'a T: Insertable<Tab>,
     <&'a T as Insertable<Tab>>::Values: ContainsDefaultableValue,
-    <<&'a T as Insertable<Tab>>::Values as ContainsDefaultableValue>::Out: WrapBatchInsert<
-        Tab,
-        Vec<<&'a T as Insertable<Tab>>::Values>,
-        [T::Values; N],
-        true,
-    >,
+    <<&'a T as Insertable<Tab>>::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<<&'a T as Insertable<Tab>>::Values>, [T::Values; N], true>,
 {
     // We can reuse the query id for [T; N] here as this
     // compiles down to the same query
@@ -550,9 +545,7 @@ where
 
     fn values(self) -> Self::Values {
         let values = self.iter().map(Insertable::values).collect();
-        <<&'a T as Insertable<Tab>>::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(
-            values,
-        )
+        <<&'a T as Insertable<Tab>>::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(values)
     }
 }
 
@@ -574,6 +567,26 @@ where
     }
 }
 
+/// Shared `Insertable::values` body for the `Rc<[T; N]>` and
+/// `Arc<[T; N]>` impls below: both hold the array behind shared
+/// ownership, so the elements cannot be moved out and are cloned
+/// before being wrapped as a batch.
+fn batch_values_from_shared_array<T, Tab, const N: usize>(
+    values: &[T],
+) -> <T::Values as BatchValues<Tab, [T::Values; N], true>>::Output
+where
+    T: Insertable<Tab> + Clone,
+    T::Values: ContainsDefaultableValue,
+    <T::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<T::Values>, [T::Values; N], true>,
+{
+    let values = values
+        .iter()
+        .map(|value| Insertable::values(value.clone()))
+        .collect::<Vec<_>>();
+    <T::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(values)
+}
+
 impl<T, Tab, const N: usize> Insertable<Tab> for alloc::rc::Rc<[T; N]>
 where
     T: Insertable<Tab> + core::clone::Clone,
@@ -589,9 +602,7 @@ where
     type Values = <T::Values as BatchValues<Tab, [T::Values; N], true>>::Output;
 
     fn values(self) -> Self::Values {
-        let v = self.to_vec();
-        let values = v.into_iter().map(Insertable::values).collect::<Vec<_>>();
-        <T::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(values)
+        batch_values_from_shared_array(&self[..])
     }
 }
 
@@ -606,9 +617,7 @@ where
     type Values = <T::Values as BatchValues<Tab, [T::Values; N], true>>::Output;
 
     fn values(self) -> Self::Values {
-        let v = self.to_vec();
-        let values = v.into_iter().map(Insertable::values).collect::<Vec<_>>();
-        <T::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(values)
+        batch_values_from_shared_array(&self[..])
     }
 }
 

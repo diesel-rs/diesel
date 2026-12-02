@@ -637,10 +637,7 @@ fn batch_insert_without_default_values_sqlite() {
         .order_by(id)
         .load::<String>(connection)
         .unwrap();
-    assert_eq!(
-        names,
-        vec!["Sean", "Tess", "Jim", "Jane", "Jack", "Jill"]
-    );
+    assert_eq!(names, vec!["Sean", "Tess", "Jim", "Jane", "Jack", "Jill"]);
     let hair_colors = users
         .select(hair_color)
         .order_by(id)

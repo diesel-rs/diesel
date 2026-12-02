@@ -202,10 +202,7 @@ where
     ValuesClause<V, Tab>: QueryFragment<crate::sqlite::Sqlite>,
     V: QueryFragment<crate::sqlite::Sqlite>,
 {
-    fn walk_ast<'b>(
-        &'b self,
-        mut out: AstPass<'_, 'b, crate::sqlite::Sqlite>,
-    ) -> QueryResult<()> {
+    fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, crate::sqlite::Sqlite>) -> QueryResult<()> {
         if !HAS_STATIC_QUERY_ID {
             out.unsafe_to_cache_prepared();
         }

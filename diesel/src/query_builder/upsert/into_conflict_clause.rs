@@ -1,5 +1,5 @@
-use crate::query_builder::insert_statement::{BatchInsert, InsertFromSelect};
 use crate::query_builder::SingleQueryBatch;
+use crate::query_builder::insert_statement::{BatchInsert, InsertFromSelect};
 use crate::query_builder::{BoxedSelectStatement, Query, SelectStatement, ValuesClause};
 
 mod sealed {

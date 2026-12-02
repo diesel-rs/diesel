@@ -1,7 +1,5 @@
 use super::{BatchInsert, InsertStatement};
-use crate::insertable::{
-    CanInsertInSingleQuery, ContainsDefaultableValue, InsertValues, No, Yes,
-};
+use crate::insertable::{CanInsertInSingleQuery, ContainsDefaultableValue, InsertValues, No, Yes};
 use crate::prelude::*;
 use crate::query_builder::debug_query::DebugBinds;
 use crate::query_builder::returning::ReturningClause;
