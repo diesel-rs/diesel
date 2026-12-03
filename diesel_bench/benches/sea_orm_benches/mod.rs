@@ -58,7 +58,7 @@ fn connection() -> (sqlx::MySqlPool, DatabaseConnection, Runtime) {
         use sqlx::Executor;
         let pool = sqlx::MySqlPool::connect(&connection_url).await.unwrap();
         let cleanup = consts::mysql::CLEANUP_QUERIES.join(";");
-        let mut result_stream = pool.execute_many(cleanup.as_str());
+        let mut result_stream = pool.execute_many(sqlx::AssertSqlSafe(cleanup));
         while let Some(e) = result_stream.next().await {
             let _ = e.unwrap();
         }
