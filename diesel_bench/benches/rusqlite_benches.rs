@@ -252,6 +252,8 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .collect::<Result<Vec<i32>, _>>()
             .unwrap()
     };
+    assert_eq!(user_ids.len(), 9);
+    let user_count = user_ids.len();
 
     {
         {
@@ -282,6 +284,10 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .collect::<Result<Vec<i32>, _>>()
             .unwrap()
     };
+    assert_eq!(all_posts.len(), 9 * 10);
+    let post_count = all_posts.len();
+    // every post gets 10 comments
+    let comment_count = post_count * 10;
 
     {
         {
@@ -312,6 +318,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
+        assert_eq!(users.len(), user_count);
 
         let mut posts_query =
             String::from("SELECT id, title, user_id, body FROM posts WHERE user_id IN(");
@@ -334,6 +341,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
+        assert_eq!(posts.len(), post_count);
 
         let mut comments_query =
             String::from("SELECT id, post_id, text FROM comments WHERE post_id IN(");
@@ -356,6 +364,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
+        assert_eq!(comments.len(), comment_count);
 
         let mut posts = posts
             .into_iter()
