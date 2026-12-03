@@ -27,6 +27,8 @@ pub mod multiconnection {
     #[doc(hidden)]
     pub use crate::query_builder::insert_statement::DefaultValues;
     #[doc(hidden)]
+    pub use crate::query_builder::insert_statement::InsertStatement;
+    #[doc(hidden)]
     pub use crate::query_builder::limit_offset_clause::{
         BoxedCloneLimitOffsetClause, BoxedLimitOffsetClause, LimitOffsetClause,
     };
@@ -40,6 +42,8 @@ pub mod multiconnection {
     pub use crate::query_builder::select_statement::boxed_clone::{
         BoxedCloneQueryHelper, BoxedCloneSelectStatement,
     };
+    #[doc(hidden)]
+    pub use crate::query_builder::update_statement::UpdateStatement;
     #[doc(hidden)]
     pub use crate::row::private::RowSealed;
     #[doc(hidden)]
@@ -76,6 +80,12 @@ pub mod multiconnection {
 
     #[doc(hidden)]
     pub use crate::query_builder::select_statement::SelectStatementAccessor;
+
+    #[doc(hidden)]
+    pub use crate::query_builder::insert_statement::InsertStatementAccessor;
+
+    #[doc(hidden)]
+    pub use crate::query_builder::update_statement::UpdateStatementAccessor;
 
     #[doc(hidden)]
     #[cfg(feature = "chrono")]

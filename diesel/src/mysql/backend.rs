@@ -43,6 +43,8 @@ impl SqlDialect for Mysql {
 
     type EmptyFromClauseSyntax = sql_dialect::from_clause_syntax::AnsiSqlFromClauseSyntax;
     type SelectStatementSyntax = sql_dialect::select_statement_syntax::AnsiSqlSelectStatement;
+    type UpdateStatementSyntax = sql_dialect::update_statement_syntax::PostgreSqlUpdateStatement;
+    type InsertStatementSyntax = sql_dialect::insert_statement_syntax::PostgreSqlInsertStatement;
 
     type ExistsSyntax = sql_dialect::exists_syntax::AnsiSqlExistsSyntax;
     type ArrayComparison = sql_dialect::array_comparison::AnsiSqlArrayComparison;

@@ -1769,6 +1769,50 @@ fn generate_querybuilder(
             }
         }
 
+        impl<T, U, V> diesel::query_builder::QueryFragment<super::backend::MultiBackend, super::backend::MultiUpdateStatementSyntax>
+            for diesel::internal::derives::multiconnection::UpdateStatement<T, U, V>
+            where
+                T: diesel::query_source::Table,
+                T::FromClause: diesel::query_builder::QueryFragment<super::backend::MultiBackend>,
+                U: diesel::query_builder::QueryFragment<super::backend::MultiBackend>,
+                V: diesel::query_builder::QueryFragment<super::backend::MultiBackend>,
+        {
+            fn walk_ast<'b>(
+                &'b self,
+                mut pass: diesel::query_builder::AstPass<'_, 'b, MultiBackend>,
+            ) -> diesel::QueryResult<()> {
+                use diesel::internal::derives::multiconnection::UpdateStatementAccessor;
+
+                pass.push_sql("UPDATE ");
+                self.from_clause().walk_ast(pass.reborrow())?;
+                self.set_clause().walk_ast(pass.reborrow())?;
+                self.values().walk_ast(pass.reborrow())?;
+                self.where_clause().walk_ast(pass.reborrow())?;
+                Ok(())
+            }
+        }
+
+        impl<T, U> diesel::query_builder::QueryFragment<super::backend::MultiBackend, super::backend::MultiInsertStatementSyntax>
+            for diesel::internal::derives::multiconnection::InsertStatement<T, U>
+            where
+                T: diesel::query_source::Table,
+                T::FromClause: diesel::query_builder::QueryFragment<super::backend::MultiBackend>,
+                U: diesel::query_builder::QueryFragment<super::backend::MultiBackend>,
+        {
+            fn walk_ast<'b>(
+                &'b self,
+                mut pass: diesel::query_builder::AstPass<'_, 'b, MultiBackend>,
+            ) -> diesel::QueryResult<()> {
+                use diesel::internal::derives::multiconnection::InsertStatementAccessor;
+
+                pass.push_sql("INSERT INTO ");
+                self.into_clause().walk_ast(pass.reborrow())?;
+                pass.push_sql(" ");
+                self.records().walk_ast(pass.reborrow())?;
+                Ok(())
+            }
+        }
+
         impl diesel::query_builder::QueryFragment<super::backend::MultiBackend>
             for diesel::internal::derives::multiconnection::BoxedLimitOffsetClause<
                 '_,
@@ -2160,6 +2204,8 @@ fn generate_backend(connection_types: &[ConnectionVariant], helper: &MultiHelper
         pub struct MultiArrayComparisonSyntax;
         pub struct MultiConcatClauseSyntax;
         pub struct MultiSelectStatementSyntax;
+        pub struct MultiUpdateStatementSyntax;
+        pub struct MultiInsertStatementSyntax;
         pub struct MultiAliasSyntax;
 
         pub struct MultiWindowFrameClauseGroupSupport;
@@ -2180,6 +2226,8 @@ fn generate_backend(connection_types: &[ConnectionVariant], helper: &MultiHelper
             type ArrayComparison = MultiArrayComparisonSyntax;
             type ConcatClause = MultiConcatClauseSyntax;
             type SelectStatementSyntax = MultiSelectStatementSyntax;
+            type UpdateStatementSyntax = MultiUpdateStatementSyntax;
+            type InsertStatementSyntax = MultiInsertStatementSyntax;
             type AliasSyntax = MultiAliasSyntax;
             type WindowFrameClauseGroupSupport = MultiWindowFrameClauseGroupSupport;
             type WindowFrameExclusionSupport = MultiWindowFrameExclusionSupport;
