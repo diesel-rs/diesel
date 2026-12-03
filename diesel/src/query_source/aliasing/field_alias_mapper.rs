@@ -67,6 +67,30 @@ where
     }
 }
 
+/// Nested tuple mapped element-wise to `Alias<S>`.
+#[doc(hidden)]
+pub trait NestedFieldAliasMapper<S> {
+    type Out;
+
+    fn nested_map(self, alias: &Alias<S>) -> Self::Out;
+}
+
+impl<S, H: FieldAliasMapper<S>> NestedFieldAliasMapper<S> for (H,) {
+    type Out = (H::Out,);
+
+    fn nested_map(self, alias: &Alias<S>) -> Self::Out {
+        (self.0.map(alias),)
+    }
+}
+
+impl<S, H: FieldAliasMapper<S>, T: NestedFieldAliasMapper<S>> NestedFieldAliasMapper<S> for (H, T) {
+    type Out = (H::Out, T::Out);
+
+    fn nested_map(self, alias: &Alias<S>) -> Self::Out {
+        (self.0.map(alias), self.1.nested_map(alias))
+    }
+}
+
 macro_rules! field_alias_mapper {
     ($(
         $Tuple:tt {
@@ -74,17 +98,18 @@ macro_rules! field_alias_mapper {
         }
     )+) => {
         $(
-            impl<_S, $($T,)*> FieldAliasMapper<_S> for ($($T,)*)
+            impl<_S, $($T,)+> FieldAliasMapper<_S> for ($($T,)+)
             where
                 _S: AliasSource,
-                $($T: FieldAliasMapper<_S>,)*
+                tuplities::neplety!($($T),+): NestedFieldAliasMapper<_S>,
+                <tuplities::neplety!($($T),+) as NestedFieldAliasMapper<_S>>::Out: tuplities::FlattenNestedTuple,
             {
-                type Out = ($(<$T as FieldAliasMapper<_S>>::Out,)*);
+                type Out = <<tuplities::neplety!($($T),+) as NestedFieldAliasMapper<_S>>::Out as tuplities::FlattenNestedTuple>::Flattened;
 
                 fn map(self, alias: &Alias<_S>) -> Self::Out {
-                    (
-                        $(self.$idx.map(alias),)*
-                    )
+                    use tuplities::{FlattenNestedTuple, NestTuple};
+
+                    self.nest().nested_map(alias).flatten()
                 }
             }
         )*

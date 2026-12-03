@@ -357,6 +357,7 @@ note: required for `users::columns::id` to implement `ValidGrouping<users::colum
  LL |         id -> Integer,
    |         ^^
    = note: associated types for the current `impl` cannot be restricted in `where` clauses
+   = note: required for `(users::columns::id,)` to implement `NestedValidGrouping<name>`
    = note: 2 redundant requirements hidden
    = note: required for `(max<Integer, id>, id)` to implement `ValidGrouping<users::columns::name>`
    = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `ThenOrderDsl<users::columns::id>`
@@ -385,6 +386,7 @@ note: required for `users::columns::id` to implement `ValidGrouping<users::colum
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
+    = note: required for `(users::columns::id,)` to implement `NestedValidGrouping<name>`
     = note: 2 redundant requirements hidden
     = note: required for `(users::columns::name, users::columns::id)` to implement `ValidGrouping<users::columns::name>`
     = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `ThenOrderDsl<users::columns::id>`
@@ -413,6 +415,7 @@ note: required for `users::columns::id` to implement `ValidGrouping<users::colum
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
+    = note: required for `(users::columns::id,)` to implement `NestedValidGrouping<name>`
     = note: 2 redundant requirements hidden
     = note: required for `(users::columns::name, users::columns::id)` to implement `ValidGrouping<users::columns::name>`
     = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `ThenOrderDsl<users::columns::id>`
@@ -441,6 +444,7 @@ note: required for `users::columns::id` to implement `ValidGrouping<users::colum
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
+    = note: required for `(users::columns::id,)` to implement `NestedValidGrouping<name>`
     = note: 2 redundant requirements hidden
     = note: required for `(max<Integer, id>, id)` to implement `ValidGrouping<users::columns::name>`
     = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `ThenOrderDsl<users::columns::id>`
@@ -521,6 +525,7 @@ note: required for `child::columns::value` to implement `ValidGrouping<parent::c
     |
  LL |         value -> Text,
     |         ^^^^^
+    = note: required for `(child::columns::value,)` to implement `NestedValidGrouping<id>`
     = note: 2 redundant requirements hidden
     = note: required for `(parent::columns::id, child::columns::value)` to implement `ValidGrouping<parent::columns::id>`
     = note: required for `SelectStatement<FromClause<_>, _, _, _, _, _, _>` to implement `ThenOrderDsl<child::columns::value>`

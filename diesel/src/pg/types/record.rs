@@ -13,6 +13,144 @@ use crate::query_builder::{AstPass, QueryFragment, QueryId};
 use crate::result::QueryResult;
 use crate::serialize::{self, IsNull, Output, ToSql, WriteTuple};
 use crate::sql_types::{HasSqlType, Record, SqlType};
+use tuplities::{FlattenNestedTuple, NestTuple, NestTupleRef};
+
+/// Reads one record element, advancing `bytes` past it.
+fn read_element<'a, T, ST>(bytes: &mut &'a [u8]) -> deserialize::Result<T>
+where
+    T: FromSql<ST, Pg>,
+{
+    // We could in theory validate the OID here, but that ignores cases like text vs varchar
+    // where the representation is the same and we don't care which we got.
+    let oid = NonZeroU32::new(bytes.read_u32::<NetworkEndian>()?).ok_or("Oid's aren't zero")?;
+    let num_bytes = bytes.read_i32::<NetworkEndian>()?;
+
+    if num_bytes == -1 {
+        return T::from_nullable_sql(None);
+    }
+    let current: &'a [u8] = bytes;
+    let (elem_bytes, rest) = current
+        .split_at_checked(num_bytes.try_into()?)
+        .ok_or_else(|| {
+            format!(
+                "Invalid element byte count: Expected at least {num_bytes} bytes, but only {} bytes were received",
+                current.len()
+            )
+        })?;
+    *bytes = rest;
+    T::from_sql(PgValue::new_internal(elem_bytes, &oid))
+}
+
+/// Writes one record element, using `buffer` as scratch space.
+fn write_element<T, ST>(
+    value: &T,
+    out: &mut Output<'_, '_, Pg>,
+    buffer: &mut Vec<u8>,
+) -> serialize::Result
+where
+    T: ToSql<ST, Pg>,
+    Pg: HasSqlType<ST>,
+{
+    let oid = <Pg as HasSqlType<ST>>::metadata(out.metadata_lookup()).oid()?;
+    out.write_u32::<NetworkEndian>(oid)?;
+    let is_null = {
+        let mut temp_buffer = Output::new(ByteWrapper(buffer), out.metadata_lookup());
+        value.to_sql(&mut temp_buffer)?
+    };
+
+    if let IsNull::No = is_null {
+        out.write_i32::<NetworkEndian>(buffer.len().try_into()?)?;
+        out.write_all(buffer)?;
+        buffer.clear();
+    } else {
+        out.write_i32::<NetworkEndian>(-1)?;
+    }
+    Ok(IsNull::No)
+}
+
+/// Nested tuple read element by element from a record body.
+#[doc(hidden)]
+pub trait NestedRecordFromSql<ST>: Sized {
+    fn nested_from_sql(bytes: &mut &[u8]) -> deserialize::Result<Self>;
+}
+
+impl<H: FromSql<STH, Pg>, STH> NestedRecordFromSql<(STH,)> for (H,) {
+    fn nested_from_sql(bytes: &mut &[u8]) -> deserialize::Result<Self> {
+        Ok((read_element::<H, STH>(bytes)?,))
+    }
+}
+
+impl<H, STH, T, STT> NestedRecordFromSql<(STH, STT)> for (H, T)
+where
+    H: FromSql<STH, Pg>,
+    T: NestedRecordFromSql<STT>,
+{
+    fn nested_from_sql(bytes: &mut &[u8]) -> deserialize::Result<Self> {
+        let head = read_element::<H, STH>(bytes)?;
+        Ok((head, T::nested_from_sql(bytes)?))
+    }
+}
+
+/// Nested tuple of element references written element by element as a record body.
+#[doc(hidden)]
+pub trait NestedWriteTuple<'b, ST> {
+    fn nested_write(self, out: &mut Output<'_, '_, Pg>, buffer: &mut Vec<u8>) -> serialize::Result;
+}
+
+impl<'b, H, STH> NestedWriteTuple<'b, (STH,)> for (&'b H,)
+where
+    H: ToSql<STH, Pg>,
+    Pg: HasSqlType<STH>,
+{
+    fn nested_write(self, out: &mut Output<'_, '_, Pg>, buffer: &mut Vec<u8>) -> serialize::Result {
+        write_element::<H, STH>(self.0, out, buffer)
+    }
+}
+
+impl<'b, H, STH, T, STT> NestedWriteTuple<'b, (STH, STT)> for (&'b H, T)
+where
+    H: ToSql<STH, Pg>,
+    Pg: HasSqlType<STH>,
+    T: NestedWriteTuple<'b, STT>,
+{
+    fn nested_write(self, out: &mut Output<'_, '_, Pg>, buffer: &mut Vec<u8>) -> serialize::Result {
+        write_element::<H, STH>(self.0, out, buffer)?;
+        self.1.nested_write(out, buffer)
+    }
+}
+
+/// Nested tuple whose elements convert into expressions of the matching record field types.
+#[doc(hidden)]
+pub trait NestedRecordAsExpression<ST> {
+    type Expression;
+
+    fn nested_as_expression(self) -> Self::Expression;
+}
+
+impl<H, STH> NestedRecordAsExpression<(STH,)> for (H,)
+where
+    STH: SqlType + TypedExpressionType,
+    H: AsExpression<STH>,
+{
+    type Expression = (H::Expression,);
+
+    fn nested_as_expression(self) -> Self::Expression {
+        (self.0.as_expression(),)
+    }
+}
+
+impl<H, STH, T, STT> NestedRecordAsExpression<(STH, STT)> for (H, T)
+where
+    STH: SqlType + TypedExpressionType,
+    H: AsExpression<STH>,
+    T: NestedRecordAsExpression<STT>,
+{
+    type Expression = (H::Expression, T::Expression);
+
+    fn nested_as_expression(self) -> Self::Expression {
+        (self.0.as_expression(), self.1.nested_as_expression())
+    }
+}
 
 macro_rules! tuple_impls {
     ($(
@@ -23,17 +161,13 @@ macro_rules! tuple_impls {
         #[cfg(feature = "postgres_backend")]
         impl<$($T,)+ $($ST,)+> FromSql<Record<($($ST,)+)>, Pg> for ($($T,)+)
         where
-            $($T: FromSql<$ST, Pg>,)+
+            tuplities::neplety!($($T),+): NestedRecordFromSql<tuplities::neplety!($($ST),+)>,
         {
-            // Yes, we're relying on the order of evaluation of subexpressions
-            // but the only other option would be to use `mem::uninitialized`
-            // and `ptr::write`.
-            #[allow(clippy::mixed_read_write_in_expression)]
             fn from_sql(value: PgValue<'_>) -> deserialize::Result<Self> {
                 let mut bytes = value.as_bytes();
                 let num_elements = bytes.read_i32::<NetworkEndian>()?;
 
-                if num_elements != $Tuple as i32 {
+                if num_elements != i32::from($Tuple) {
                     return Err(format!(
                         "Expected a tuple of {} elements, got {}",
                         $Tuple,
@@ -41,30 +175,7 @@ macro_rules! tuple_impls {
                     ).into());
                 }
 
-                let result = ($({
-                    // We could in theory validate the OID here, but that
-                    // ignores cases like text vs varchar where the
-                    // representation is the same and we don't care which we
-                    // got.
-                    let oid = NonZeroU32::new(bytes.read_u32::<NetworkEndian>()?).ok_or("Oid's aren't zero")?;
-                    let num_bytes = bytes.read_i32::<NetworkEndian>()?;
-
-                    if num_bytes == -1 {
-                        $T::from_nullable_sql(None)?
-                    } else {
-                        let (elem_bytes, new_bytes) = bytes.split_at_checked(num_bytes.try_into()?).ok_or_else(|| {
-                            format!(
-                                "Invalid element byte count: Expected at least {num_bytes} bytes, but only {} bytes were received",
-                                bytes.len()
-                            )
-                        })?;
-                        bytes = new_bytes;
-                        $T::from_sql(PgValue::new_internal(
-                            elem_bytes,
-                            &oid,
-                        ))?
-                    }
-                },)+);
+                let result = <tuplities::neplety!($($T),+) as NestedRecordFromSql<tuplities::neplety!($($ST),+)>>::nested_from_sql(&mut bytes)?.flatten();
 
                 if bytes.is_empty() {
                     Ok(result)
@@ -89,47 +200,27 @@ macro_rules! tuple_impls {
         #[cfg(feature = "postgres_backend")]
         impl<$($T,)+ $($ST,)+> AsExpression<Record<($($ST,)+)>> for ($($T,)+)
         where
-            $($ST: SqlType + TypedExpressionType,)+
-            $($T: AsExpression<$ST>,)+
-            PgTuple<($($T::Expression,)+)>: Expression<SqlType = Record<($($ST,)+)>>,
+            tuplities::neplety!($($T),+): NestedRecordAsExpression<tuplities::neplety!($($ST),+)>,
+            <tuplities::neplety!($($T),+) as NestedRecordAsExpression<tuplities::neplety!($($ST),+)>>::Expression: FlattenNestedTuple,
+            PgTuple<<<tuplities::neplety!($($T),+) as NestedRecordAsExpression<tuplities::neplety!($($ST),+)>>::Expression as FlattenNestedTuple>::Flattened>:
+                Expression<SqlType = Record<($($ST,)+)>>,
         {
-            type Expression = PgTuple<($($T::Expression,)+)>;
+            type Expression = PgTuple<<<tuplities::neplety!($($T),+) as NestedRecordAsExpression<tuplities::neplety!($($ST),+)>>::Expression as FlattenNestedTuple>::Flattened>;
 
             fn as_expression(self) -> Self::Expression {
-                PgTuple(($(
-                    self.$idx.as_expression(),
-                )+))
+                PgTuple(self.nest().nested_as_expression().flatten())
             }
         }
 
         #[cfg(feature = "postgres_backend")]
         impl<$($T,)+ $($ST,)+> WriteTuple<($($ST,)+)> for ($($T,)+)
         where
-            $($T: ToSql<$ST, Pg>,)+
-            $(Pg: HasSqlType<$ST>),+
+            for<'b> tuplities::neplety!($(&'b $T),+): NestedWriteTuple<'b, tuplities::neplety!($($ST),+)>,
         {
             fn write_tuple(&self, out: &mut Output<'_, '_, Pg>) -> serialize::Result {
                 let mut buffer = Vec::new();
-                out.write_i32::<NetworkEndian>($Tuple as i32)?;
-
-                $(
-                    let oid = <Pg as HasSqlType<$ST>>::metadata(out.metadata_lookup()).oid()?;
-                    out.write_u32::<NetworkEndian>(oid)?;
-                    let is_null = {
-                        let mut temp_buffer = Output::new(ByteWrapper(&mut buffer), out.metadata_lookup());
-                        let is_null = self.$idx.to_sql(&mut temp_buffer)?;
-                        is_null
-                    };
-
-                    if let IsNull::No = is_null {
-                        out.write_i32::<NetworkEndian>(buffer.len().try_into()?)?;
-                        out.write_all(&buffer)?;
-                        buffer.clear();
-                    } else {
-                        out.write_i32::<NetworkEndian>(-1)?;
-                    }
-                )+
-
+                out.write_i32::<NetworkEndian>(i32::from($Tuple))?;
+                <_ as NestedWriteTuple<'_, tuplities::neplety!($($ST),+)>>::nested_write(self.nest_ref(), out, &mut buffer)?;
                 Ok(IsNull::No)
             }
         }

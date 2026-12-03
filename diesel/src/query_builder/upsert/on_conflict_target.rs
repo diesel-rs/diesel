@@ -112,6 +112,29 @@ where
 
 impl<T> OnConflictTarget<T::Table> for ConflictTarget<(T,)> where T: Column {}
 
+/// Nested tuple of conflict target columns of table `Tab`.
+#[doc(hidden)]
+pub trait NestedConflictColumns<Tab> {
+    fn nested_walk_names<DB: Backend>(out: &mut AstPass<'_, '_, DB>) -> QueryResult<()>;
+}
+
+impl<Tab, H: Column<Table = Tab>> NestedConflictColumns<Tab> for (H,) {
+    fn nested_walk_names<DB: Backend>(out: &mut AstPass<'_, '_, DB>) -> QueryResult<()> {
+        out.push_sql(", ");
+        out.push_identifier(H::NAME)
+    }
+}
+
+impl<Tab, H: Column<Table = Tab>, T: NestedConflictColumns<Tab>> NestedConflictColumns<Tab>
+    for (H, T)
+{
+    fn nested_walk_names<DB: Backend>(out: &mut AstPass<'_, '_, DB>) -> QueryResult<()> {
+        out.push_sql(", ");
+        out.push_identifier(H::NAME)?;
+        T::nested_walk_names(out)
+    }
+}
+
 macro_rules! on_conflict_tuples {
     ($(
         $Tuple:tt {
@@ -123,16 +146,13 @@ macro_rules! on_conflict_tuples {
                 _DB: Backend<OnConflictClause = _SP>,
                 _SP: sql_dialect::on_conflict_clause::PgLikeOnConflictClause,
                 _T: Column,
-                $($T: Column<Table=_T::Table>,)*
+                tuplities::neplety!($($T),*): NestedConflictColumns<_T::Table>,
             {
                 fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, _DB>) -> QueryResult<()>
                 {
                     out.push_sql(" (");
                     out.push_identifier(_T::NAME)?;
-                    $(
-                        out.push_sql(", ");
-                        out.push_identifier($T::NAME)?;
-                    )*
+                    <tuplities::neplety!($($T),*) as NestedConflictColumns<_T::Table>>::nested_walk_names(&mut out)?;
                     out.push_sql(")");
                     Ok(())
                 }
@@ -140,7 +160,7 @@ macro_rules! on_conflict_tuples {
 
             impl<_T, $($T),*> OnConflictTarget<_T::Table> for ConflictTarget<(_T, $($T),*)> where
                 _T: Column,
-                $($T: Column<Table=_T::Table>,)*
+                tuplities::neplety!($($T),*): NestedConflictColumns<_T::Table>,
             {
             }
         )*

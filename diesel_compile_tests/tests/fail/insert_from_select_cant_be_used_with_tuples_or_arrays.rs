@@ -32,5 +32,4 @@ fn main() {
 
     insert_into(posts).values((users, users));
     //~^ ERROR: type mismatch resolving `<table as Insertable<table>>::Values == ValuesClause<_, table>`
-    //~| ERROR: type mismatch resolving `<table as Insertable<table>>::Values == ValuesClause<_, table>`
 }

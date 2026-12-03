@@ -50,7 +50,7 @@ LL |     impl MixedAggregates<No> for No {
 ...
 LL |     impl MixedAggregates<Never> for No {
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
-    = note: required for `(name, count<Text, name>)` to implement `ValidGrouping<()>`
+    = note: required for `(name, (count<Text, name>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
     = note: required for `(name, count<Text, name>)` to implement `NonAggregate`
     = note: required for `InsertStatement<table, _, Insert, _>` to implement `Query`
 note: required by a bound in `InsertStatement::<T, U, Op>::returning`

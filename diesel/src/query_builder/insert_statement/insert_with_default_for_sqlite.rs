@@ -852,66 +852,39 @@ where
     }
 }
 
+/// `ContainsDefaultableValue` folded over a nested tuple with `Any`.
+#[doc(hidden)]
+pub trait NestedContainsDefaultableValue {
+    type Out: Any<Yes> + Any<No>;
+}
+
+impl<H: ContainsDefaultableValue> NestedContainsDefaultableValue for (H,) {
+    type Out = H::Out;
+}
+
+impl<H, T> NestedContainsDefaultableValue for (H, T)
+where
+    H: ContainsDefaultableValue,
+    T: NestedContainsDefaultableValue,
+    H::Out: Any<T::Out>,
+{
+    type Out = <H::Out as Any<T::Out>>::Out;
+}
+
 macro_rules! tuple_impls {
-        ($(
-            $Tuple:tt {
-                $(($idx:tt) -> $T:ident, $ST:ident, $TT:ident,)+
+    ($(
+        $Tuple:tt {
+            $(($idx:tt) -> $T:ident, $ST:ident, $TT:ident,)+
+        }
+    )+) => {
+        $(
+            impl<$($T,)+> ContainsDefaultableValue for ($($T,)+)
+            where
+                tuplities::neplety!($($T),+): NestedContainsDefaultableValue,
+            {
+                type Out = <tuplities::neplety!($($T),+) as NestedContainsDefaultableValue>::Out;
             }
-        )+) => {
-            $(
-                impl_contains_defaultable_value!($($T,)*);
-            )*
-        }
-    }
-
-macro_rules! impl_contains_defaultable_value {
-      (
-        @build
-        start_ts = [$($ST: ident,)*],
-        ts = [$T1: ident,],
-        bounds = [$($bounds: tt)*],
-        out = [$($out: tt)*],
-    )=> {
-        impl<$($ST,)*> ContainsDefaultableValue for ($($ST,)*)
-        where
-            $($ST: ContainsDefaultableValue,)*
-            $($bounds)*
-            $T1::Out: Any<$($out)*>,
-        {
-            type Out = <$T1::Out as Any<$($out)*>>::Out;
-        }
-
-    };
-    (
-        @build
-        start_ts = [$($ST: ident,)*],
-        ts = [$T1: ident, $($T: ident,)+],
-        bounds = [$($bounds: tt)*],
-        out = [$($out: tt)*],
-    )=> {
-        impl_contains_defaultable_value! {
-            @build
-            start_ts = [$($ST,)*],
-            ts = [$($T,)*],
-            bounds = [$($bounds)* $T1::Out: Any<$($out)*>,],
-            out = [<$T1::Out as Any<$($out)*>>::Out],
-        }
-    };
-    ($T1: ident, $($T: ident,)+) => {
-        impl_contains_defaultable_value! {
-            @build
-            start_ts = [$T1, $($T,)*],
-            ts = [$($T,)*],
-            bounds = [],
-            out = [$T1::Out],
-        }
-    };
-    ($T1: ident,) => {
-        impl<$T1> ContainsDefaultableValue for ($T1,)
-        where $T1: ContainsDefaultableValue,
-        {
-            type Out = <$T1 as ContainsDefaultableValue>::Out;
-        }
+        )*
     }
 }
 

@@ -37,7 +37,8 @@ LL |         .inner_join(post_alias)
    |          ^^^^^^^^^^ expected `Once`, found `MoreThanOnce`
    |
    = note: required for `AliasedField<posts2, posts::columns::id>` to implement `AppearsOnTable<Join<_, Alias<posts2>, Inner>>`
-   = note: 2 redundant requirements hidden
+   = note: required for `(AliasedField<posts2, id>, (_, _))` to implement `NestedAppearsOnTable<Join<_, Alias<posts2>, Inner>>`
+   = note: 4 redundant requirements hidden
    = note: required for `((id, name), (AliasedField<posts2, id>, _, _), _)` to implement `AppearsOnTable<Join<_, Alias<posts2>, Inner>>`
    = note: required for `Join<JoinOn<_, _>, Alias<posts2>, Inner>` to implement `QuerySource`
    = note: 1 redundant requirement hidden
@@ -52,7 +53,8 @@ LL |         .inner_join(post_alias)
    |          ^^^^^^^^^^ expected `Once`, found `MoreThanOnce`
    |
    = note: required for `AliasedField<posts2, posts::columns::id>` to implement `AppearsOnTable<Join<_, Alias<posts2>, Inner>>`
-   = note: 2 redundant requirements hidden
+   = note: required for `(AliasedField<posts2, id>, (_, _))` to implement `NestedAppearsOnTable<Join<_, Alias<posts2>, Inner>>`
+   = note: 5 redundant requirements hidden
    = note: required for `((id, name), (AliasedField<posts2, id>, _, _), _)` to implement `AppearsOnTable<Join<_, Alias<posts2>, Inner>>`
    = note: required for `Join<JoinOn<_, _>, Alias<posts2>, Inner>` to implement `QuerySource`
    = note: 1 redundant requirement hidden
@@ -195,7 +197,8 @@ LL | |     S::Target: AliasAppearsInFromClause<S, QS>,
     |                  unsatisfied requirement introduced here: `<posts3 as AliasSource>::Target: AliasAppearsInFromClause<posts3, Alias<posts2>>`
     = note: required for `Join<Alias<posts2>, Alias<posts3>, Inner>` to implement `AppearsInFromClause<Alias<posts2>>`
     = note: required for `AliasedField<posts2, posts::columns::id>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
-    = note: 2 redundant requirements hidden
+    = note: required for `(AliasedField<posts2, id>, (_, _))` to implement `NestedAppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
+    = note: 3 redundant requirements hidden
     = note: required for `((AliasedField<posts2, id>, _, _), _)` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
     = note: required for `Join<Alias<posts2>, Alias<posts3>, Inner>` to implement `QuerySource`
     = note: 1 redundant requirement hidden
@@ -213,35 +216,6 @@ LL |     fn inner_join<Rhs>(self, rhs: Rhs) -> InnerJoin<Self, Rhs>
 LL |     where
 LL |         Self: JoinWithImplicitOnClause<Rhs, joins::Inner>,
     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `QueryDsl::inner_join`
- 
-    
-error[E0277]: the trait bound `Join<Alias<posts2>, Alias<posts3>, Inner>: AppearsInFromClause<Alias<posts3>>` is not satisfied
-   --> tests/fail/derive/aliases.rs:69:10
-    |
- LL |         .inner_join(
-    |          ^^^^^^^^^^ unsatisfied trait bound
-    |
-    = help: the trait `AppearsInFromClause<Alias<posts3>>` is not implemented for `Join<Alias<posts2>, Alias<posts3>, Inner>`
-    = note: double check that `Alias<posts3>` and `Join<Alias<posts2>, Alias<posts3>, Inner>` appear in the same `allow_tables_to_appear_in_same_query!` 
-            call if both are tables
-    = note: double check that any two aliases to the same table in `Alias<posts3>` and `Join<Alias<posts2>, Alias<posts3>, Inner>` appear in the same `alias!` call
-help: the trait `AppearsInFromClause<T>` is conditionally implemented for `diesel::internal::table_macro::Join<Left, Right, Kind>`
-   --> ROOT/diesel/src/query_source/joins.rs
-    |
-LL | / impl<T, Left, Right, Kind> AppearsInFromClause<T> for Join<Left, Right, Kind>
-LL | | where
-LL | |     Left: AppearsInFromClause<T> + QuerySource,
-    | |           ---------------------- unsatisfied requirement introduced here: `Alias<posts2>: AppearsInFromClause<Alias<posts3>>`
-LL | |     Right: AppearsInFromClause<T> + QuerySource,
-LL | |     Left::Count: Plus<Right::Count>,
-    | |____________________________________^
-    = note: required for `AliasedField<posts3, posts::columns::id>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
-    = note: 2 redundant requirements hidden
-    = note: required for `((AliasedField<posts2, id>, _, _), _)` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
-    = note: required for `Join<Alias<posts2>, Alias<posts3>, Inner>` to implement `QuerySource`
-    = note: 1 redundant requirement hidden
-    = note: required for `JoinOn<_, _>` to implement `QuerySource`
-    = note: required for `SelectStatement<FromClause<Alias<posts2>>>` to implement `InternalJoinDsl<Alias<posts3>, Inner, Grouped<_>>`
  
     
 error[E0277]: the trait bound `Join<Alias<posts2>, Alias<posts3>, Inner>: AppearsInFromClause<Alias<posts2>>` is not satisfied
@@ -265,6 +239,33 @@ LL | |     Right: AppearsInFromClause<T> + QuerySource,
 LL | |     Left::Count: Plus<Right::Count>,
     | |____________________________________^
     = note: required for `AliasedField<posts2, posts::columns::author>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
+    = note: 2 redundant requirements hidden
+    = note: required for `Grouped<Eq<AliasedField<posts2, author>, _>>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
+    = note: required for `JoinOn<_, _>` to implement `QuerySource`
+    = note: required for `SelectStatement<FromClause<Alias<posts2>>>` to implement `InternalJoinDsl<Alias<posts3>, Inner, Grouped<_>>`
+ 
+    
+error[E0277]: the trait bound `Join<Alias<posts2>, Alias<posts3>, Inner>: AppearsInFromClause<Alias<posts3>>` is not satisfied
+   --> tests/fail/derive/aliases.rs:69:10
+    |
+ LL |         .inner_join(
+    |          ^^^^^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `AppearsInFromClause<Alias<posts3>>` is not implemented for `Join<Alias<posts2>, Alias<posts3>, Inner>`
+    = note: double check that `Alias<posts3>` and `Join<Alias<posts2>, Alias<posts3>, Inner>` appear in the same `allow_tables_to_appear_in_same_query!` 
+            call if both are tables
+    = note: double check that any two aliases to the same table in `Alias<posts3>` and `Join<Alias<posts2>, Alias<posts3>, Inner>` appear in the same `alias!` call
+help: the trait `AppearsInFromClause<T>` is conditionally implemented for `diesel::internal::table_macro::Join<Left, Right, Kind>`
+   --> ROOT/diesel/src/query_source/joins.rs
+    |
+LL | / impl<T, Left, Right, Kind> AppearsInFromClause<T> for Join<Left, Right, Kind>
+LL | | where
+LL | |     Left: AppearsInFromClause<T> + QuerySource,
+    | |           ---------------------- unsatisfied requirement introduced here: `Alias<posts2>: AppearsInFromClause<Alias<posts3>>`
+LL | |     Right: AppearsInFromClause<T> + QuerySource,
+LL | |     Left::Count: Plus<Right::Count>,
+    | |____________________________________^
+    = note: required for `AliasedField<posts3, posts::columns::author>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
     = note: 2 redundant requirements hidden
     = note: required for `Grouped<Eq<AliasedField<posts2, author>, _>>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
     = note: required for `JoinOn<_, _>` to implement `QuerySource`

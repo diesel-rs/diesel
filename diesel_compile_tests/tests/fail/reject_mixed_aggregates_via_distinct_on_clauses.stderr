@@ -68,6 +68,7 @@ LL |     impl MixedAggregates<No> for No {
 ...
 LL |     impl MixedAggregates<Never> for No {
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
+    = note: required for `(user_id, (count<Integer, id>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
     = note: required for `(user_id, count<Integer, id>)` to implement `ValidGrouping<()>`
     = note: required for `DistinctOnClause<columns::user_id>` to implement `ValidDistinctForGroupBy<count<Integer, id>, ()>`
     = note: required for `SelectStatement<FromClause<table>, _, _>` to implement `SelectDsl<count<Integer, id>>`
@@ -91,6 +92,7 @@ LL |     impl MixedAggregates<No> for No {
 ...
 LL |     impl MixedAggregates<Never> for No {
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
+    = note: required for `(user_id, (count<Integer, id>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
     = note: required for `(user_id, count<Integer, id>)` to implement `ValidGrouping<()>`
     = note: required for `SelectStatement<FromClause<table>, _>` to implement `DistinctOnDsl<columns::user_id>`
  
@@ -142,6 +144,7 @@ LL |     impl MixedAggregates<No> for No {
 ...
 LL |     impl MixedAggregates<Never> for No {
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
+    = note: required for `(columns::user_id, (diesel::dsl::CountStar,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
     = note: required for `(columns::user_id, diesel::dsl::CountStar)` to implement `ValidGrouping<()>`
     = note: required for `SelectStatement<FromClause<table>, _>` to implement `DistinctOnDsl<columns::user_id>`
  

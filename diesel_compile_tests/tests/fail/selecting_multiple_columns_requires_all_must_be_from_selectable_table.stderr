@@ -19,6 +19,7 @@ LL |         id -> Integer,
              SelectableExpression<SelectStatement<_>>
              SelectableExpression<ReturningQuerySource<__StmtKind, table>>
              SelectableExpression<posts::table>
+   = note: required for `(posts::columns::id, (posts::columns::user_id,))` to implement `NestedSelectableExpression<table>`
    = note: required for `(posts::columns::id, posts::columns::user_id)` to implement `SelectableExpression<users::table>`
    = note: required for `SelectStatement<FromClause<table>>` to implement `SelectDsl<(posts::columns::id, posts::columns::user_id)>`
 
@@ -45,6 +46,9 @@ LL |         user_id -> Integer,
              SelectableExpression<SelectStatement<_>>
              SelectableExpression<ReturningQuerySource<__StmtKind, table>>
              SelectableExpression<posts::table>
+   = note: required for `(posts::columns::user_id,)` to implement `NestedSelectableExpression<table>`
+   = note: 1 redundant requirement hidden
+   = note: required for `(posts::columns::id, (posts::columns::user_id,))` to implement `NestedSelectableExpression<table>`
    = note: required for `(posts::columns::id, posts::columns::user_id)` to implement `SelectableExpression<users::table>`
    = note: required for `SelectStatement<FromClause<table>>` to implement `SelectDsl<(posts::columns::id, posts::columns::user_id)>`
 
@@ -62,6 +66,7 @@ note: required for `posts::columns::id` to implement `AppearsOnTable<users::tabl
 LL |         id -> Integer,
    |         ^^
    = note: associated types for the current `impl` cannot be restricted in `where` clauses
+   = note: required for `(posts::columns::id, (posts::columns::user_id,))` to implement `NestedAppearsOnTable<table>`
    = note: 1 redundant requirement hidden
    = note: required for `(posts::columns::id, posts::columns::user_id)` to implement `AppearsOnTable<users::table>`
    = note: required for `(posts::columns::id, posts::columns::user_id)` to implement `SelectableExpression<users::table>`
@@ -90,6 +95,7 @@ LL |         id -> Integer,
              SelectableExpression<SelectStatement<_>>
              SelectableExpression<ReturningQuerySource<__StmtKind, table>>
              SelectableExpression<posts::table>
+   = note: required for `(posts::columns::id, (users::columns::name,))` to implement `NestedSelectableExpression<table>`
    = note: required for `(posts::columns::id, users::columns::name)` to implement `SelectableExpression<users::table>`
    = note: required for `SelectStatement<FromClause<table>>` to implement `SelectDsl<(posts::columns::id, users::columns::name)>`
 
@@ -107,6 +113,7 @@ note: required for `posts::columns::id` to implement `AppearsOnTable<users::tabl
 LL |         id -> Integer,
    |         ^^
    = note: associated types for the current `impl` cannot be restricted in `where` clauses
+   = note: required for `(posts::columns::id, (users::columns::name,))` to implement `NestedAppearsOnTable<table>`
    = note: 1 redundant requirement hidden
    = note: required for `(posts::columns::id, users::columns::name)` to implement `AppearsOnTable<users::table>`
    = note: required for `(posts::columns::id, users::columns::name)` to implement `SelectableExpression<users::table>`

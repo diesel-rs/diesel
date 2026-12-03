@@ -206,7 +206,7 @@
 //!   `64-column-tables` feature. Enabling this feature will increase your compile times significantly.
 //! - `custom-count-column-tables`: This feature allows to customize the number of columns
 //!   supported by diesel by setting the `DIESEL_MAX_COLUMN_COUNT` environment variable to the desired
-//!   value. It is meant to be used if the other `*-column-tables` features do not fit your use-case.
+//!   value, at most 128. It is meant to be used if the other `*-column-tables` features do not fit your use-case.
 //!   Keep in mind that larger values increase the compile times for Diesel significantly.
 //!   For a greater convenience this environment variable can also be set in a `.cargo/config.toml`
 //!   file as described in the [cargo documentation](https://doc.rust-lang.org/cargo/reference/config.html#env).

@@ -1,11 +1,8 @@
 use crate::associations::BelongsTo;
 use crate::backend::Backend;
-use crate::deserialize::{
-    self, CompatibleTupleElement, FromSqlRow, FromStaticSqlRow, Queryable, SqlTypeLikeMarker,
-    StaticallySizedRow,
-};
+use crate::deserialize::{self, FromSqlRow, FromStaticSqlRow, Queryable, SqlTypeLikeMarker};
 use crate::expression::{
-    AppearsOnTable, Expression, IsContainedInGroupBy, MixedAggregates, QueryMetadata, Selectable,
+    AppearsOnTable, Expression, IsContainedInGroupBy, QueryMetadata, Selectable,
     SelectableExpression, TypedExpressionType, ValidGrouping, is_contained_in_group_by,
 };
 use crate::insertable::{CanInsertInSingleQuery, InsertValues, Insertable, InsertableOptionHelper};
@@ -24,12 +21,53 @@ use crate::row::*;
 use crate::sql_types::{HasSqlType, IntoNullable, Nullable, OneIsNullable, SqlType};
 use crate::util::{TupleAppend, TupleSize};
 use alloc::vec::Vec;
+use tuplities::{FlattenNestedTuple, NestTuple, NestTupleRef};
+
+mod nested;
+use self::nested::*;
 
 impl<T> TupleSize for T
 where
     T: crate::sql_types::SingleValue,
 {
     const SIZE: usize = 1;
+}
+
+/// Recursive `SqlType` over nested tuples.
+#[doc(hidden)]
+pub trait NestedSqlType {
+    type IsNull: OneIsNullable<crate::sql_types::is_nullable::IsNullable>
+        + OneIsNullable<crate::sql_types::is_nullable::NotNull>;
+}
+
+impl<H: SqlType> NestedSqlType for (H,) {
+    type IsNull = H::IsNull;
+}
+
+impl<H: SqlType, T: NestedSqlType> NestedSqlType for (H, T)
+where
+    H::IsNull: OneIsNullable<T::IsNull>,
+{
+    type IsNull = <H::IsNull as OneIsNullable<T::IsNull>>::Out;
+}
+
+/// Recursive `IsContainedInGroupBy` over nested tuples.
+#[doc(hidden)]
+pub trait NestedIsContainedInGroupBy<Col> {
+    type Output;
+}
+
+impl<H: IsContainedInGroupBy<Col>, Col> NestedIsContainedInGroupBy<Col> for (H,) {
+    type Output = H::Output;
+}
+
+impl<H, T, Col> NestedIsContainedInGroupBy<Col> for (H, T)
+where
+    H: IsContainedInGroupBy<Col>,
+    T: NestedIsContainedInGroupBy<Col>,
+    H::Output: is_contained_in_group_by::IsAny<T::Output>,
+{
+    type Output = <H::Output as is_contained_in_group_by::IsAny<T::Output>>::Output;
 }
 
 macro_rules! fake_variadic {
@@ -50,11 +88,18 @@ macro_rules! tuple_impls {
         }
     )+) => {
         $(
+            impl<$($T,)+ Col> IsContainedInGroupBy<Col> for ($($T,)+)
+            where
+                Col: QueryRelationField,
+                tuplities::neplety!($($T),+): NestedIsContainedInGroupBy<Col>,
+            {
+                type Output = <tuplities::neplety!($($T),+) as NestedIsContainedInGroupBy<Col>>::Output;
+            }
+
             fake_variadic!{
                 $Tuple ->
                 impl<$($T),+, __DB> HasSqlType<($($T,)+)> for __DB where
-                    $(__DB: HasSqlType<$T>),+,
-                    __DB: Backend,
+                    __DB: nested::NestedHasSqlType<tuplities::neplety!($($T),+)>,
                 {
                     fn metadata(_: &mut __DB::MetadataLookup) -> __DB::TypeMetadata {
                         unreachable!("Tuples should never implement `ToSql` directly");
@@ -63,7 +108,6 @@ macro_rules! tuple_impls {
             }
 
             impl_from_sql_row!(($($T,)+), ($($ST,)+));
-
 
             fake_variadic! {
                 $Tuple ->
@@ -75,18 +119,22 @@ macro_rules! tuple_impls {
                 }
             }
             fake_variadic! {
-                $Tuple -> impl<$($T: TypedExpressionType,)*> TypedExpressionType for ($($T,)*) {}
+                $Tuple ->
+                impl<$($T,)*> TypedExpressionType for ($($T,)*)
+                where tuplities::neplety!($($T),+): nested::NestedTypedExpressionType {}
             }
             fake_variadic! {
                 $Tuple ->
-                impl<$($T: SqlTypeLikeMarker + TypedExpressionType,)*> TypedExpressionType for Nullable<($($T,)*)>
-                where ($($T,)*): SqlTypeLikeMarker
+                impl<$($T,)*> TypedExpressionType for Nullable<($($T,)*)>
+                where
+                    tuplities::neplety!($($T),+): nested::NestedNullableTypedExpressionType,
+                    ($($T,)*): SqlTypeLikeMarker,
                 {
                 }
             }
             fake_variadic! {
                 $Tuple ->
-                impl<$($T: SqlTypeLikeMarker,)*> IntoNullable for ($($T,)*)
+                impl<$($T,)*> IntoNullable for ($($T,)*)
                 where Self: SqlTypeLikeMarker,
                 {
                     type Nullable = Nullable<($($T,)*)>;
@@ -98,94 +146,93 @@ macro_rules! tuple_impls {
                 impl<$($T,)+ __DB> Selectable<__DB> for ($($T,)+)
                 where
                     __DB: Backend,
-                $($T: Selectable<__DB>),+,
+                    tuplities::neplety!($($T),+): nested::NestedSelectable<__DB>,
+                    <tuplities::neplety!($($T),+) as nested::NestedSelectable<__DB>>::SelectExpression:
+                        FlattenNestedTuple<Flattened: Expression>,
                 {
-                    type SelectExpression = ($($T::SelectExpression,)+);
+                    type SelectExpression = <<tuplities::neplety!($($T),+) as nested::NestedSelectable<__DB>>::SelectExpression as FlattenNestedTuple>::Flattened;
 
                     fn construct_selection() -> Self::SelectExpression {
-                        ($($T::construct_selection(),)+)
+                        <tuplities::neplety!($($T),+) as nested::NestedSelectable<__DB>>::nested_construct_selection().flatten()
                     }
                 }
             }
 
             fake_variadic! {
                 $Tuple ->
-                impl<$($T: QueryFragment<__DB>),+, __DB: Backend> QueryFragment<__DB> for ($($T,)+) {
-                    #[allow(unused_assignments)]
-                    fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, __DB>) -> QueryResult<()>
-                    {
-                        let mut needs_comma = false;
-                        $(
-                            if !self.$idx.is_noop(out.backend())? {
-                                if needs_comma {
-                                    out.push_sql(", ");
-                                }
-                                self.$idx.walk_ast(out.reborrow())?;
-                                needs_comma = true;
-                            }
-                        )+
-                            Ok(())
+                impl<$($T,)+ __DB: Backend> QueryFragment<__DB> for ($($T,)+)
+                where for<'b> tuplities::neplety!($(&'b $T),+): nested::NestedQueryFragment<'b, __DB>,
+                {
+                    fn walk_ast<'b>(&'b self, out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
+                        self.nest_ref().nested_walk_ast(out, false)
                     }
                 }
             }
 
             // cannot use `#[diagnostic::do_not_recommend]` here yet to hide tuple impls
             // as this makes the error message worse (not saying which column is problematic)
-            impl<$($T,)+ Tab> ColumnList for ($($T,)+)
+            impl<$($T,)+> ColumnList for ($($T,)+)
             where
-                $($T: ColumnList<Table = Tab>,)+
+                tuplities::neplety!($($T),+): nested::NestedColumnTable,
+                for<'b> tuplities::neplety!($(&'b $T),+): nested::NestedColumnListWalk<'b>,
             {
-                type Table = Tab;
+                type Table = <tuplities::neplety!($($T),+) as nested::NestedColumnTable>::Table;
 
-                fn walk_ast<__DB: Backend>(&self, mut out: AstPass<'_, '_, __DB>) -> QueryResult<()> {
-                    $(
-                        if $idx != 0 {
-                            out.push_sql(", ");
-                        }
-                        self.$idx.walk_ast(out.reborrow())?;
-                    )+
-                    Ok(())
+                fn walk_ast<__DB: Backend>(&self, out: AstPass<'_, '_, __DB>) -> QueryResult<()> {
+                    self.nest_ref().nested_walk_ast(out, true)
                 }
             }
 
             fake_variadic! {
                 $Tuple ->
-                impl<$($T: QueryId),+> QueryId for ($($T,)+) {
-                    type QueryId = ($($T::QueryId,)+);
+                impl<$($T),+> QueryId for ($($T,)+)
+                where
+                    tuplities::neplety!($($T),+): nested::NestedQueryId,
+                    <tuplities::neplety!($($T),+) as nested::NestedQueryId>::QueryId:
+                        FlattenNestedTuple<Flattened: core::any::Any>,
+                {
+                    type QueryId = <<tuplities::neplety!($($T),+) as nested::NestedQueryId>::QueryId as FlattenNestedTuple>::Flattened;
 
-                    const HAS_STATIC_QUERY_ID: bool = $($T::HAS_STATIC_QUERY_ID &&)+ true;
+                    const HAS_STATIC_QUERY_ID: bool = <tuplities::neplety!($($T),+) as nested::NestedQueryId>::HAS_STATIC_QUERY_ID;
                 }
             }
 
-            impl_valid_grouping_for_tuple_of_columns!($($T,)*);
+            fake_variadic! {
+                $Tuple ->
+                impl<$($T,)+ __GroupByClause> ValidGrouping<__GroupByClause> for ($($T,)+)
+                where tuplities::neplety!($($T),+): nested::NestedValidGrouping<__GroupByClause>,
+                {
+                    type IsAggregate = <tuplities::neplety!($($T),+) as nested::NestedValidGrouping<__GroupByClause>>::IsAggregate;
+                }
+            }
 
             impl<$($T,)+ Tab> UndecoratedInsertRecord<Tab> for ($($T,)+)
-            where
-                $($T: UndecoratedInsertRecord<Tab>,)+
+            where tuplities::neplety!($($T),+): nested::NestedUndecoratedInsertRecord<Tab>,
             {
             }
 
             impl<$($T,)+ __DB> CanInsertInSingleQuery<__DB> for ($($T,)+)
             where
                 __DB: Backend,
-                $($T: CanInsertInSingleQuery<__DB>,)+
+                for<'b> tuplities::neplety!($(&'b $T),+): nested::NestedCanInsertInSingleQuery<'b, __DB>,
             {
                 fn rows_to_insert(&self) -> Option<usize> {
-                    $(debug_assert_eq!(self.$idx.rows_to_insert(), Some(1));)+
+                    self.nest_ref().nested_check_single_rows();
                     Some(1)
                 }
             }
 
             fake_variadic! {
                 $Tuple ->
-                impl<$($T,)+ $($ST,)+ Tab> Insertable<Tab> for ($($T,)+)
+                impl<$($T,)+ Tab> Insertable<Tab> for ($($T,)+)
                 where
-                    $($T: Insertable<Tab, Values = ValuesClause<$ST, Tab>>,)+
+                    tuplities::neplety!($($T),+): nested::NestedInsertable<Tab>,
+                    <tuplities::neplety!($($T),+) as nested::NestedInsertable<Tab>>::Values: FlattenNestedTuple,
                 {
-                    type Values = ValuesClause<($($ST,)+), Tab>;
+                    type Values = ValuesClause<<<tuplities::neplety!($($T),+) as nested::NestedInsertable<Tab>>::Values as FlattenNestedTuple>::Flattened, Tab>;
 
                     fn values(self) -> Self::Values {
-                        ValuesClause::new(($(self.$idx.values().values,)+))
+                        ValuesClause::new(self.nest().nested_values().flatten())
                     }
                 }
             }
@@ -205,26 +252,15 @@ macro_rules! tuple_impls {
                 }
 //            }
 
-            #[allow(unused_assignments)]
             impl<$($T,)+ Tab, __DB> InsertValues<__DB, Tab> for ($($T,)+)
             where
                 Tab: Table,
                 __DB: Backend,
-                $($T: InsertValues<__DB, Tab>,)+
+                Self: QueryFragment<__DB>,
+                for<'b> tuplities::neplety!($(&'b $T),+): nested::NestedInsertValues<'b, __DB, Tab>,
             {
-                fn column_names(&self, mut out: AstPass<'_, '_, __DB>) -> QueryResult<()> {
-                    let mut needs_comma = false;
-                    $(
-                        let noop_element = self.$idx.is_noop(out.backend())?;
-                        if !noop_element {
-                            if needs_comma {
-                                out.push_sql(", ");
-                            }
-                            self.$idx.column_names(out.reborrow())?;
-                            needs_comma = true;
-                        }
-                    )+
-                    Ok(())
+                fn column_names(&self, out: AstPass<'_, '_, __DB>) -> QueryResult<()> {
+                    self.nest_ref().nested_column_names(out, false)
                 }
             }
 
@@ -244,7 +280,7 @@ macro_rules! tuple_impls {
             // yet as it gives worse error messages
             // (doesn't show anymore which tuple element doesn't implement the trait)
             impl<$($T,)+ QS> SelectableExpression<QS> for ($($T,)+) where
-                $($T: SelectableExpression<QS>,)+
+                tuplities::neplety!($($T),+): nested::NestedSelectableExpression<QS>,
                 ($($T,)+): AppearsOnTable<QS>,
             {
             }
@@ -252,7 +288,7 @@ macro_rules! tuple_impls {
             fake_variadic! {
                 $Tuple ->
                 impl<$($T,)+ QS> AppearsOnTable<QS> for ($($T,)+) where
-                    $($T: AppearsOnTable<QS>,)+
+                    tuplities::neplety!($($T),+): nested::NestedAppearsOnTable<QS>,
                     ($($T,)+): Expression,
                 {
                 }
@@ -261,35 +297,17 @@ macro_rules! tuple_impls {
             #[cfg(any(feature = "__sqlite-shared", feature = "postgres_backend", feature = "mysql_backend", feature = "mariadb_backend"))]
             impl<$($T,)+  __DB> BatchValueHelper<__DB> for ($($T,)+)
             where
-                $($T: BatchValueHelper<__DB>,)+
-                __DB: Backend
+                __DB: Backend,
+                for<'b> tuplities::neplety!($(&'b $T),+): nested::NestedBatchValueHelper<'b, __DB>,
             {
-                fn assign<'b>(&'b self, mut out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
-                     $(
-                        if $idx != 0 {
-                            out.push_sql(", ");
-                        }
-                        self.$idx.assign(out.reborrow())?;
-                    )+
-                    Ok(())
+                fn assign<'b>(&'b self, out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
+                    self.nest_ref().nested_assign(out, true)
                 }
-                fn column_name<'b>(&'b self, mut out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
-                     $(
-                        if $idx != 0 {
-                            out.push_sql(", ");
-                        }
-                        self.$idx.column_name(out.reborrow())?;
-                    )+
-                    Ok(())
+                fn column_name<'b>(&'b self, out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
+                    self.nest_ref().nested_column_name(out, true)
                 }
-                fn bind_value<'b>(&'b self, mut out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
-                    $(
-                        if $idx != 0 {
-                            out.push_sql(", ");
-                        }
-                        self.$idx.bind_value(out.reborrow())?;
-                    )+
-                    Ok(())
+                fn bind_value<'b>(&'b self, out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
+                    self.nest_ref().nested_bind_value(out, true)
                 }
             }
 
@@ -297,72 +315,60 @@ macro_rules! tuple_impls {
             impl<$($T,)+ $($ST,)+ __DB> BatchKeyHelper<($($ST,)*), __DB> for ($($T,)+)
             where
                 __DB: Backend,
-               $($T: BatchKeyHelper<$ST, __DB>,)+
+                for<'b> tuplities::neplety!($(&'b $T),+): nested::NestedBatchKeyHelper<'b, tuplities::neplety!($($ST),+), __DB>,
+                tuplities::neplety!($($T),+): for<'b> nested::NestedBatchKeyAssign<'b, tuplities::neplety!($(&'b $ST),+), __DB>,
             {
-                fn bind_value<'b>(&'b self, mut out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
-                    $(
-                        if $idx != 0 {
-                            out.push_sql(", ");
-                        }
-                        self.$idx.bind_value(out.reborrow())?;
-                    )+
-                    Ok(())
+                fn bind_value<'b>(&'b self, out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
+                    <_ as nested::NestedBatchKeyHelper<'b, tuplities::neplety!($($ST),+), __DB>>::nested_bind_value(self.nest_ref(), out, true)
                 }
 
-                fn column_name<'b>(&'b self, mut out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
-                     $(
-                        if $idx != 0 {
-                            out.push_sql(", ");
-                        }
-                        self.$idx.column_name(out.reborrow())?;
-                    )+
-                    Ok(())
+                fn column_name<'b>(&'b self, out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
+                    <_ as nested::NestedBatchKeyHelper<'b, tuplities::neplety!($($ST),+), __DB>>::nested_column_name(self.nest_ref(), out, true)
                 }
 
-                fn assign<'b>(pk: &'b ($($ST,)+), mut out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
-                    $(
-                        if $idx != 0 {
-                            out.push_sql(" AND ");
-                        }
-                        <$T as BatchKeyHelper<$ST, __DB>>::assign(&pk.$idx, out.reborrow())?;
-                    )+
-                    Ok(())
+                fn assign<'b>(pk: &'b ($($ST,)+), out: AstPass<'_, 'b, __DB>) -> QueryResult<()> {
+                    <tuplities::neplety!($($T),+) as nested::NestedBatchKeyAssign<'b, _, __DB>>::nested_assign(pk.nest_ref(), out, true)
                 }
             }
 
             impl<$($T,)* W> crate::query_builder::update_statement::private::AllowFilterForUpdate<crate::query_builder::where_clause::WhereClause<W>>
                 for ($($T,)*)
-            where $($T: crate::query_builder::update_statement::private::AllowFilterForUpdate<crate::query_builder::where_clause::WhereClause<W>>,)* {
+            where tuplities::neplety!($($T),+): nested::NestedAllowFilterForUpdate<crate::query_builder::where_clause::WhereClause<W>>,
+            {
             }
 
             impl<'a, $($T,)* DB> crate::query_builder::update_statement::private::AllowFilterForUpdate<crate::query_builder::where_clause::BoxedWhereClause<'a, DB>>
                 for ($($T,)*)
             where
                 DB: crate::backend::Backend,
-                $($T: crate::query_builder::update_statement::private::AllowFilterForUpdate<crate::query_builder::where_clause::BoxedWhereClause<'a, DB>>,)* {
+                tuplities::neplety!($($T),+): nested::NestedAllowFilterForUpdate<crate::query_builder::where_clause::BoxedWhereClause<'a, DB>>,
+            {
             }
 
             impl<'a, $($T,)*> crate::query_builder::update_statement::changeset::IntoOwned for ($(&'a $T,)*)
-            where $(&'a $T: crate::query_builder::update_statement::changeset::IntoOwned,)*
+            where
+                tuplities::neplety!($(&'a $T),+): nested::NestedIntoOwned,
+                <tuplities::neplety!($(&'a $T),+) as nested::NestedIntoOwned>::Owned: FlattenNestedTuple,
             {
-                type Owned = ($(<&'a $T as crate::query_builder::update_statement::changeset::IntoOwned>::Owned,)*);
+                type Owned = <<tuplities::neplety!($(&'a $T),+) as nested::NestedIntoOwned>::Owned as FlattenNestedTuple>::Flattened;
 
                 fn into_owned(self) -> Self::Owned {
-                    ($(<&'a $T as crate::query_builder::update_statement::changeset::IntoOwned>::into_owned(&self.$idx),)*)
+                    self.nest().nested_into_owned().flatten()
                 }
             }
 
             fake_variadic! {
                 $Tuple ->
-                impl<Target, $($T,)+> AsChangeset for ($($T,)+) where
-                    $($T: AsChangeset<Target=Target>,)+
-                    Target: QuerySource,
+                impl<$($T,)+> AsChangeset for ($($T,)+) where
+                    tuplities::neplety!($($T),+): nested::NestedAsChangeset,
+                    <tuplities::neplety!($($T),+) as nested::NestedAsChangeset>::Target: QuerySource,
+                    <tuplities::neplety!($($T),+) as nested::NestedAsChangeset>::Changeset: FlattenNestedTuple,
                 {
-                    type Target = Target;
-                    type Changeset = ($($T::Changeset,)+);
+                    type Target = <tuplities::neplety!($($T),+) as nested::NestedAsChangeset>::Target;
+                    type Changeset = <<tuplities::neplety!($($T),+) as nested::NestedAsChangeset>::Changeset as FlattenNestedTuple>::Flattened;
 
                     fn as_changeset(self) -> Self::Changeset {
-                        ($(self.$idx.as_changeset(),)+)
+                        self.nest().nested_as_changeset().flatten()
                     }
                 }
             }
@@ -395,7 +401,14 @@ macro_rules! tuple_impls {
                 }
             }
 
-            impl_sql_type!($($T,)*);
+            fake_variadic! {
+                $Tuple ->
+                impl<$($T: 'static,)+> SqlType for ($($T,)+)
+                where tuplities::neplety!($($T),+): NestedSqlType,
+                {
+                    type IsNull = <tuplities::neplety!($($T),+) as NestedSqlType>::IsNull;
+                }
+            }
 
             fake_variadic! {
                 $Tuple ->
@@ -450,28 +463,26 @@ macro_rules! tuple_impls {
             //}
 
             impl<$($T,)*> TupleSize for ($($T,)*)
-                where $($T: TupleSize,)*
+            where tuplities::neplety!($($T),+): nested::NestedTupleSize,
             {
-                const SIZE: usize = $($T::SIZE +)* 0;
+                const SIZE: usize = <tuplities::neplety!($($T),+) as nested::NestedTupleSize>::SIZE;
             }
 
             impl<$($T,)*> TupleSize for Nullable<($($T,)*)>
-            where $($T: TupleSize,)*
-                  ($($T,)*): SqlType,
+            where
+                tuplities::neplety!($($T),+): nested::NestedTupleSize,
+                ($($T,)*): SqlType,
             {
-                const SIZE: usize = $($T::SIZE +)* 0;
+                const SIZE: usize = <tuplities::neplety!($($T),+) as nested::NestedTupleSize>::SIZE;
             }
 
             fake_variadic! {
                 $Tuple ->
                 impl<$($T,)* __DB> QueryMetadata<($($T,)*)> for __DB
-                where __DB: Backend,
-                $(__DB: QueryMetadata<$T>,)*
+                where __DB: nested::NestedQueryMetadata<tuplities::neplety!($($T),+)>,
                 {
                     fn row_metadata(lookup: &mut Self::MetadataLookup, row: &mut Vec<Option<__DB::TypeMetadata>>) {
-                        $(
-                            <__DB as QueryMetadata<$T>>::row_metadata(lookup, row);
-                        )*
+                        <__DB as nested::NestedQueryMetadata<tuplities::neplety!($($T),+)>>::nested_row_metadata(lookup, row);
                     }
                 }
             }
@@ -480,13 +491,10 @@ macro_rules! tuple_impls {
             // fake_variadic! {
             //     $Tuple ->
                 impl<$($T,)* __DB> QueryMetadata<Nullable<($($T,)*)>> for __DB
-                where __DB: Backend,
-                $(__DB: QueryMetadata<$T>,)*
+                where __DB: nested::NestedQueryMetadata<tuplities::neplety!($($T),+)>,
                 {
                     fn row_metadata(lookup: &mut Self::MetadataLookup, row: &mut Vec<Option<__DB::TypeMetadata>>) {
-                        $(
-                            <__DB as QueryMetadata<$T>>::row_metadata(lookup, row);
-                        )*
+                        <__DB as nested::NestedQueryMetadata<tuplities::neplety!($($T),+)>>::nested_row_metadata(lookup, row);
                     }
                 }
             //}
@@ -494,13 +502,12 @@ macro_rules! tuple_impls {
             fake_variadic! {
                 $Tuple ->
                 impl<$($T,)* __DB> deserialize::QueryableByName< __DB> for ($($T,)*)
-                where __DB: Backend,
-                $($T: deserialize::QueryableByName<__DB>,)*
+                where
+                    __DB: Backend,
+                    tuplities::neplety!($($T),+): nested::NestedQueryableByName<__DB>,
                 {
                     fn build<'a>(row: &impl NamedRow<'a, __DB>) -> deserialize::Result<Self> {
-                        Ok(($(
-                            <$T as deserialize::QueryableByName<__DB>>::build(row)?,
-                        )*))
+                        Ok(<tuplities::neplety!($($T),+) as nested::NestedQueryableByName<__DB>>::nested_build(row)?.flatten())
                     }
                 }
             }
@@ -509,10 +516,11 @@ macro_rules! tuple_impls {
             impl<__T, $($ST,)* __DB> CompatibleType<__T, __DB> for ($($ST,)*)
             where
                 __DB: Backend,
-                $($ST: CompatibleTupleElement,)*
-                __T: FromSqlRow<($($ST::SqlType,)*), __DB>,
+                tuplities::neplety!($($ST),+): nested::NestedCompatibleTupleElement,
+                <tuplities::neplety!($($ST),+) as nested::NestedCompatibleTupleElement>::SqlType: FlattenNestedTuple,
+                __T: FromSqlRow<<<tuplities::neplety!($($ST),+) as nested::NestedCompatibleTupleElement>::SqlType as FlattenNestedTuple>::Flattened, __DB>,
             {
-                type SqlType = ($($ST::SqlType,)*);
+                type SqlType = <<tuplities::neplety!($($ST),+) as nested::NestedCompatibleTupleElement>::SqlType as FlattenNestedTuple>::Flattened;
             }
 
             impl<__T, $($ST,)* __DB> CompatibleType<Option<__T>, __DB> for Nullable<($($ST,)*)>
@@ -524,9 +532,11 @@ macro_rules! tuple_impls {
             }
 
             impl<$($ST,)*> SqlTypeLikeMarker for ($($ST,)*)
-            where $($ST: SqlTypeLikeMarker,)*
+            where
+                tuplities::neplety!($($ST),+): nested::NestedSqlTypeLike,
+                <tuplities::neplety!($($ST),+) as nested::NestedSqlTypeLike>::SqlType: FlattenNestedTuple,
             {
-                type SqlType = ($($ST::SqlType,)*);
+                type SqlType = <<tuplities::neplety!($($ST),+) as nested::NestedSqlTypeLike>::SqlType as FlattenNestedTuple>::Flattened;
             }
 
             impl<$($ST,)*> SqlTypeLikeMarker for Nullable<($($ST,)*)>
@@ -540,172 +550,35 @@ macro_rules! tuple_impls {
 
 macro_rules! impl_from_sql_row {
     (($T1: ident,), ($ST1: ident,)) => {
-        #[cfg_attr(diesel_docsrs, doc(fake_variadic))]
-        impl<$T1, $ST1, __DB> crate::deserialize::FromStaticSqlRow<($ST1,), __DB> for ($T1,) where
-            __DB: Backend,
-            $ST1: CompatibleType<$T1, __DB>,
-            $T1: FromSqlRow<<$ST1 as CompatibleType<$T1, __DB>>::SqlType, __DB>,
-        {
-
-            #[allow(non_snake_case, unused_variables, unused_mut)]
-            fn build_from_row<'a>(row: &impl Row<'a, __DB>)
-                                                       -> deserialize::Result<Self>
-            {
-                Ok(($T1::build_from_row(row)?,))
-            }
-        }
+        impl_from_sql_row!(@static fake_variadic ($T1,), ($ST1,));
     };
-    (($T1: ident, $($T: ident,)*), ($ST1: ident, $($ST: ident,)*)) => {
+    (($T1: ident, $($T: ident,)+), ($ST1: ident, $($ST: ident,)+)) => {
         #[cfg_attr(diesel_docsrs, doc(hidden))]
         #[diagnostic::do_not_recommend]
-        impl<$T1, $($T,)* $($ST,)* __DB> FromSqlRow<($($ST,)* crate::sql_types::Untyped), __DB> for ($($T,)* $T1)
-        where __DB: Backend,
-              $T1: FromSqlRow<crate::sql_types::Untyped, __DB>,
-            $(
-                $T: FromSqlRow<$ST, __DB> + StaticallySizedRow<$ST, __DB>,
-        )*
-        {
-            #[allow(non_snake_case, unused_variables, unused_mut)]
-            fn build_from_row<'a>(full_row: &impl Row<'a, __DB>)
-                -> deserialize::Result<Self>
-            {
-                let field_count = full_row.field_count();
-
-                let mut static_field_count = 0;
-                $(
-                    let row = full_row.partial_row(static_field_count..static_field_count + $T::FIELD_COUNT);
-                    static_field_count += $T::FIELD_COUNT;
-                    let $T = $T::build_from_row(&row)?;
-                )*
-
-                let row = full_row.partial_row(static_field_count..field_count);
-
-                Ok(($($T,)* $T1::build_from_row(&row)?,))
-            }
-        }
-
-        #[cfg_attr(diesel_docsrs, doc(hidden))]
-        impl<$T1, $ST1, $($T,)* $($ST,)* __DB> FromStaticSqlRow<($($ST,)* $ST1,), __DB> for ($($T,)* $T1,) where
+        impl<$T1, $($T,)* $($ST,)* __DB> FromSqlRow<($($ST,)* crate::sql_types::Untyped,), __DB> for ($($T,)* $T1,)
+        where
             __DB: Backend,
-            $ST1: CompatibleType<$T1, __DB>,
-            $T1: FromSqlRow<<$ST1 as CompatibleType<$T1, __DB>>::SqlType, __DB>,
-            $(
-                $ST: CompatibleType<$T, __DB>,
-                $T: FromSqlRow<<$ST as CompatibleType<$T, __DB>>::SqlType, __DB> + StaticallySizedRow<<$ST as CompatibleType<$T, __DB>>::SqlType, __DB>,
-            )*
-
+            tuplities::neplety!($($T,)* $T1): nested::NestedFromSqlRow<tuplities::neplety!($($ST,)* crate::sql_types::Untyped), __DB>,
         {
-
-            #[allow(non_snake_case, unused_variables, unused_mut)]
-            fn build_from_row<'a>(full_row: &impl Row<'a, __DB>)
-                -> deserialize::Result<Self>
-            {
-                let field_count = full_row.field_count();
-
-                let mut static_field_count = 0;
-                $(
-                    let row = full_row.partial_row(static_field_count..static_field_count + $T::FIELD_COUNT);
-                    static_field_count += $T::FIELD_COUNT;
-                    let $T = <$T as FromSqlRow<<$ST as CompatibleType<$T, __DB>>::SqlType, __DB>>::build_from_row(&row)?;
-                )*
-
-                let row = full_row.partial_row(static_field_count..field_count);
-
-                Ok(($($T,)* $T1::build_from_row(&row)?,))
+            fn build_from_row<'a>(full_row: &impl Row<'a, __DB>) -> deserialize::Result<Self> {
+                Ok(<tuplities::neplety!($($T,)* $T1) as nested::NestedFromSqlRow<tuplities::neplety!($($ST,)* crate::sql_types::Untyped), __DB>>::nested_build(full_row, 0)?.flatten())
             }
         }
-    }
-}
 
-macro_rules! impl_valid_grouping_for_tuple_of_columns {
-    ($T1: ident, $($T: ident,)+) => {
-        #[cfg_attr(diesel_docsrs, doc(hidden))]
-        impl<$T1, $($T,)* __GroupByClause> ValidGrouping<__GroupByClause> for ($T1, $($T,)*)
+        impl_from_sql_row!(@static hidden ($($T,)* $T1,), ($($ST,)* $ST1,));
+    };
+    (@static $doc:ident ($($T: ident,)+), ($($ST: ident,)+)) => {
+        #[cfg_attr(diesel_docsrs, doc($doc))]
+        impl<$($T,)+ $($ST,)+ __DB> FromStaticSqlRow<($($ST,)+), __DB> for ($($T,)+)
         where
-            $T1: ValidGrouping<__GroupByClause>,
-            ($($T,)*): ValidGrouping<__GroupByClause>,
-            $T1::IsAggregate: MixedAggregates<<($($T,)*) as ValidGrouping<__GroupByClause>>::IsAggregate>,
+            __DB: Backend,
+            tuplities::neplety!($($T),+): nested::NestedFromStaticSqlRow<tuplities::neplety!($($ST),+), __DB>,
         {
-            type IsAggregate = <$T1::IsAggregate as MixedAggregates<<($($T,)*) as ValidGrouping<__GroupByClause>>::IsAggregate>>::Output;
-        }
-
-        impl<$T1, $($T,)* Col> IsContainedInGroupBy<Col> for ($T1, $($T,)*)
-        where Col: QueryRelationField,
-              ($($T,)*): IsContainedInGroupBy<Col>,
-              $T1: IsContainedInGroupBy<Col>,
-              $T1::Output: is_contained_in_group_by::IsAny<<($($T,)*) as IsContainedInGroupBy<Col>>::Output>
-        {
-            type Output = <$T1::Output as is_contained_in_group_by::IsAny<<($($T,)*) as IsContainedInGroupBy<Col>>::Output>>::Output;
+            fn build_from_row<'a>(full_row: &impl Row<'a, __DB>) -> deserialize::Result<Self> {
+                Ok(<tuplities::neplety!($($T),+) as nested::NestedFromStaticSqlRow<tuplities::neplety!($($ST),+), __DB>>::nested_build(full_row, 0)?.flatten())
+            }
         }
     };
-    ($T1: ident,) => {
-        impl<$T1, Col> IsContainedInGroupBy<Col> for ($T1,)
-        where Col: QueryRelationField,
-              $T1: IsContainedInGroupBy<Col>
-        {
-            type Output = <$T1 as IsContainedInGroupBy<Col>>::Output;
-        }
-
-        #[cfg_attr(diesel_docsrs, doc(fake_variadic))]
-        impl<$T1, __GroupByClause> ValidGrouping<__GroupByClause> for ($T1,)
-            where $T1: ValidGrouping<__GroupByClause>
-        {
-            type IsAggregate = $T1::IsAggregate;
-        }
-    };
-}
-
-macro_rules! impl_sql_type {
-    (
-        @build
-        start_ts = [$($ST: ident,)*],
-        ts = [$T1: ident,],
-        bounds = [$($bounds: tt)*],
-        is_null = [$($is_null: tt)*],
-    )=> {
-        #[cfg_attr(diesel_docsrs, doc(hidden))]
-        impl<$($ST,)*> SqlType for ($($ST,)*)
-        where
-            $($ST: SqlType,)*
-            $($bounds)*
-            $T1::IsNull: OneIsNullable<$($is_null)*>,
-        {
-            type IsNull = <$T1::IsNull as OneIsNullable<$($is_null)*>>::Out;
-        }
-
-    };
-    (
-        @build
-        start_ts = [$($ST: ident,)*],
-        ts = [$T1: ident, $($T: ident,)+],
-        bounds = [$($bounds: tt)*],
-        is_null = [$($is_null: tt)*],
-    )=> {
-        impl_sql_type!{
-            @build
-            start_ts = [$($ST,)*],
-            ts = [$($T,)*],
-            bounds = [$($bounds)* $T1::IsNull: OneIsNullable<$($is_null)*>,],
-            is_null = [<$T1::IsNull as OneIsNullable<$($is_null)*>>::Out],
-        }
-    };
-    ($T1: ident, $($T: ident,)+) => {
-        impl_sql_type!{
-            @build
-            start_ts = [$T1, $($T,)*],
-            ts = [$($T,)*],
-            bounds = [],
-            is_null = [$T1::IsNull],
-        }
-    };
-    ($T1: ident,) => {
-        #[cfg_attr(diesel_docsrs, doc(fake_variadic))]
-        impl<$T1> SqlType for ($T1,)
-        where $T1: SqlType,
-        {
-            type IsNull = $T1::IsNull;
-        }
-    }
 }
 
 crate::for_each_tuple!(tuple_impls);

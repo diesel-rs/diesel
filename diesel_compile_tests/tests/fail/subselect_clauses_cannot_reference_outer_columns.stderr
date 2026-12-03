@@ -90,6 +90,7 @@ help: the trait `SelectableExpression<children::table>` is not implemented for `
              SelectableExpression<SelectStatement<_>>
              SelectableExpression<ReturningQuerySource<__StmtKind, table>>
              SelectableExpression<parents::table>
+   = note: required for `(parents::columns::name, (children::columns::id,))` to implement `NestedSelectableExpression<table>`
    = note: required for `(parents::columns::name, children::columns::id)` to implement `SelectableExpression<children::table>`
    = note: required for `SelectStatement<FromClause<table>, _, _, _>` to implement `SelectDsl<(parents::columns::name, children::columns::id)>`
 
@@ -107,6 +108,7 @@ note: required for `parents::columns::name` to implement `AppearsOnTable<childre
  LL |         name -> Text,
    |         ^^^^
    = note: associated types for the current `impl` cannot be restricted in `where` clauses
+   = note: required for `(parents::columns::name, (children::columns::id,))` to implement `NestedAppearsOnTable<table>`
    = note: 1 redundant requirement hidden
    = note: required for `(parents::columns::name, children::columns::id)` to implement `AppearsOnTable<children::table>`
    = note: required for `(parents::columns::name, children::columns::id)` to implement `SelectableExpression<children::table>`

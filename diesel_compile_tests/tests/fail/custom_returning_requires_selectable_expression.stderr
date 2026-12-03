@@ -57,6 +57,9 @@ help: the trait `SelectableExpression<diesel::internal::table_macro::returning::
               SelectableExpression<JoinOn<Join, On>>
               SelectableExpression<SelectStatement<_>>
               SelectableExpression<ReturningQuerySource<__StmtKind, table>>
+    = note: required for `(bad::columns::age,)` to implement `NestedSelectableExpression<ReturningQuerySource<_, table>>`
+    = note: 1 redundant requirement hidden
+    = note: required for `(users::columns::name, (bad::columns::age,))` to implement `NestedSelectableExpression<ReturningQuerySource<_, table>>`
     = note: required for `(users::columns::name, bad::columns::age)` to implement `SelectableExpression<ReturningQuerySource<_, table>>`
     = note: required for `InsertStatement<table, _, Insert, _>` to implement `Query`
 note: required by a bound in `InsertStatement::<T, U, Op>::returning`
@@ -85,7 +88,8 @@ note: required for `bad::columns::age` to implement `AppearsOnTable<ReturningQue
  LL |       age -> Integer,
     |       ^^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
-    = note: 1 redundant requirement hidden
+    = note: required for `(bad::columns::age,)` to implement `NestedAppearsOnTable<ReturningQuerySource<_, table>>`
+    = note: 2 redundant requirements hidden
     = note: required for `(users::columns::name, bad::columns::age)` to implement `AppearsOnTable<ReturningQuerySource<_, table>>`
     = note: required for `(users::columns::name, bad::columns::age)` to implement `SelectableExpression<ReturningQuerySource<_, table>>`
     = note: required for `InsertStatement<table, _, Insert, _>` to implement `Query`

@@ -12,7 +12,8 @@ note: required for `users::columns::id` to implement `AppearsOnTable<Join<table,
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
-    = note: 2 redundant requirements hidden
+    = note: required for `(users::columns::id, (users::columns::name,))` to implement `NestedAppearsOnTable<Join<table, _, Inner>>`
+    = note: 3 redundant requirements hidden
     = note: required for `((id, name), _)` to implement `AppearsOnTable<Join<table, _, Inner>>`
     = note: required for `Join<table, SelectStatement<FromClause<_>>, Inner>` to implement `QuerySource`
     = note: 1 redundant requirement hidden
@@ -66,7 +67,8 @@ note: required for `users::columns::id` to implement `AppearsOnTable<Join<table,
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
-    = note: 2 redundant requirements hidden
+    = note: required for `(users::columns::id, (users::columns::name,))` to implement `NestedAppearsOnTable<Join<table, _, Inner>>`
+    = note: 3 redundant requirements hidden
     = note: required for `((id, name), _)` to implement `AppearsOnTable<Join<table, _, Inner>>`
     = note: required for `Join<table, SelectStatement<FromClause<_>>, Inner>` to implement `QuerySource`
     = note: 1 redundant requirement hidden
@@ -123,7 +125,8 @@ note: required for `users::columns::id` to implement `AppearsOnTable<Join<table,
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
-    = note: 2 redundant requirements hidden
+    = note: required for `(users::columns::id, (users::columns::name,))` to implement `NestedAppearsOnTable<Join<table, _, Inner>>`
+    = note: 3 redundant requirements hidden
     = note: required for `((id, name), _)` to implement `AppearsOnTable<Join<table, _, Inner>>`
     = note: required for `Join<table, SelectStatement<FromClause<_>>, Inner>` to implement `QuerySource`
     = note: 1 redundant requirement hidden
@@ -175,7 +178,8 @@ note: required for `comments::columns::id` to implement `AppearsOnTable<Join<Joi
 LL |         id -> Integer,
    |         ^^
    = note: associated types for the current `impl` cannot be restricted in `where` clauses
-   = note: 2 redundant requirements hidden
+   = note: required for `(id, (user_id, (post_id, (name,))))` to implement `NestedAppearsOnTable<Join<JoinOn<_, _>, _, Inner>>`
+   = note: 4 redundant requirements hidden
    = note: required for `((id, name), (id, user_id, post_id, name), _)` to implement `AppearsOnTable<Join<JoinOn<_, _>, _, Inner>>`
    = note: required for `Join<JoinOn<_, _>, _, Inner>` to implement `QuerySource`
    = note: 1 redundant requirement hidden
@@ -198,7 +202,8 @@ note: required for `users::columns::id` to implement `AppearsOnTable<Join<table,
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
-    = note: 2 redundant requirements hidden
+    = note: required for `(users::columns::id, (users::columns::name,))` to implement `NestedAppearsOnTable<Join<table, _, _>>`
+    = note: 3 redundant requirements hidden
     = note: required for `((id, name), NullableExpression<_>)` to implement `AppearsOnTable<Join<table, SelectStatement<_>, _>>`
     = note: required for `Join<table, SelectStatement<FromClause<_>>, _>` to implement `QuerySource`
     = note: 1 redundant requirement hidden
@@ -252,7 +257,8 @@ note: required for `users::columns::id` to implement `AppearsOnTable<Join<table,
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
-    = note: 2 redundant requirements hidden
+    = note: required for `(users::columns::id, (users::columns::name,))` to implement `NestedAppearsOnTable<Join<table, _, _>>`
+    = note: 3 redundant requirements hidden
     = note: required for `((id, name), NullableExpression<_>)` to implement `AppearsOnTable<Join<table, SelectStatement<_>, _>>`
     = note: required for `Join<table, SelectStatement<FromClause<_>>, _>` to implement `QuerySource`
     = note: 1 redundant requirement hidden
@@ -309,7 +315,8 @@ note: required for `users::columns::id` to implement `AppearsOnTable<Join<table,
   LL |         id -> Integer,
     |         ^^
     = note: associated types for the current `impl` cannot be restricted in `where` clauses
-    = note: 2 redundant requirements hidden
+    = note: required for `(users::columns::id, (users::columns::name,))` to implement `NestedAppearsOnTable<Join<table, _, _>>`
+    = note: 3 redundant requirements hidden
     = note: required for `((id, name), NullableExpression<_>)` to implement `AppearsOnTable<Join<table, SelectStatement<_>, _>>`
     = note: required for `Join<table, SelectStatement<FromClause<_>>, _>` to implement `QuerySource`
     = note: 1 redundant requirement hidden
@@ -361,7 +368,8 @@ note: required for `comments::columns::id` to implement `AppearsOnTable<Join<Joi
 LL |         id -> Integer,
    |         ^^
    = note: associated types for the current `impl` cannot be restricted in `where` clauses
-   = note: 3 redundant requirements hidden
+   = note: required for `(id, (user_id, (post_id, (name,))))` to implement `NestedAppearsOnTable<Join<JoinOn<_, _>, _, _>>`
+   = note: 5 redundant requirements hidden
    = note: required for `((id, name), NullableExpression<_>, _)` to implement `AppearsOnTable<Join<JoinOn<_, _>, _, _>>`
    = note: required for `Join<JoinOn<Join<table, table, _>, _>, _, _>` to implement `QuerySource`
    = note: 1 redundant requirement hidden
