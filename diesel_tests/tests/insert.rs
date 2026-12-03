@@ -824,6 +824,28 @@ fn insert_empty_slice() {
 }
 
 #[diesel_test_helper::test]
+fn insert_empty_slice_after_dml_returns_zero() {
+    let connection = &mut connection();
+
+    let inserted = insert_into(users::table)
+        .values(&[users::name.eq("Sean"), users::name.eq("Tess")])
+        .execute(connection);
+    assert_eq!(Ok(2), inserted);
+
+    let empty_values: Vec<diesel::dsl::Eq<users::name, &str>> = Vec::new();
+    let inserted_records = insert_into(users::table)
+        .values(&empty_values)
+        .execute(connection);
+    assert_eq!(Ok(0), inserted_records);
+
+    let upserted_records = insert_into(users::table)
+        .values(&empty_values)
+        .on_conflict_do_nothing()
+        .execute(connection);
+    assert_eq!(Ok(0), upserted_records);
+}
+
+#[diesel_test_helper::test]
 #[cfg(any(feature = "postgres", feature = "mariadb"))]
 fn insert_empty_slice_with_returning() {
     let connection = &mut connection();
