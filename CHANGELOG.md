@@ -21,12 +21,15 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 ### Fixed
 
 * `#[derive(QueryableByName)]` now respects `#[sql_name]` on table columns
+* Fix SSL mode for MariaDB feature.
 * `AsyncPgConnection` now maps the PostgreSQL connection exception codes that `PgConnection` reports as `DatabaseErrorKind::ClosedConnection` to the same kind
 * `SqliteConnection` now detects when SQLite rolls back the open transaction on its own (for example via `ON CONFLICT ROLLBACK`, `RAISE(ROLLBACK, ...)` or an I/O error) on every statement path. The transaction then stays open in Diesel and refuses every statement and commit with the new `Error::TransactionRolledBackByDatabase` until it is rolled back, so `Connection::transaction` returns the original error and nothing the closure runs afterwards is committed
 * `diesel print-schema` no longer treats a user-defined PostgreSQL type as a type provided by Diesel if it has the same name as one, like an enum named `range`, `money` or `interval`, or a domain named `longtext` that is selected by `pg_domains_as_custom_types`. Such types now get a definition in the `sql_types` module like any other custom type
 * Correctly validate the connection in the `mobc` connection handler in diesel-async
 * `SqliteConnection` now reports the error in `InstrumentationEvent::FinishQuery` when stepping through loaded rows fails, and emits `FinishQuery` with the error when binding the query parameters fails
 * `SerializedDatabase::try_as_slice` now returns the SQLite error (for example `database is locked`) instead of "out of memory" when `SqliteConnection::serialize_database_to_buffer` cannot read the database, and the `Deref` panic shows that error
+* Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
+* Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
 
 ### Changed
 

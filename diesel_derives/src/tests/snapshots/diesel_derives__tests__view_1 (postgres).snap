@@ -934,7 +934,7 @@ pub mod view {
             type Output = diesel::expression::is_contained_in_group_by::No;
         }
         impl diesel::expression::IsContainedInGroupBy<name> for id {
-            type Output = diesel::expression::is_contained_in_group_by::Yes;
+            type Output = diesel::expression::is_contained_in_group_by::No;
         }
     }
 }
