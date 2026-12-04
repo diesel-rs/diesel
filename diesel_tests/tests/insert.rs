@@ -1522,6 +1522,73 @@ fn returning_old_column_in_insert_on_conflict_do_update_via_selectable() {
     );
 }
 
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
+fn on_conflict_do_select_insert_row_no_conflict() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection_with_sean_and_tess_in_users_table();
+
+    if !pg_server_supports_do_select(connection) {
+        return;
+    }
+
+    let inserted = insert_into(users)
+        .values((id.eq(3), name.eq("John"), hair_color.eq("blonde")))
+        .on_conflict(id)
+        .do_select()
+        .get_result::<User>(connection)
+        .unwrap();
+
+    assert_eq!(User::with_hair_color(3, "John", "blonde"), inserted);
+    assert_eq!(Ok(3), users.count().get_result::<i64>(connection));
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
+fn on_conflict_do_select_insert_row_with_conflict_returns_existing() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection_with_sean_and_tess_in_users_table();
+
+    if !pg_server_supports_do_select(connection) {
+        return;
+    }
+
+    let existing = insert_into(users)
+        .values((id.eq(1), name.eq("John"), hair_color.eq("blonde")))
+        .on_conflict(id)
+        .do_select()
+        .returning((id, name))
+        .get_result::<(i32, String)>(connection)
+        .unwrap();
+
+    assert_eq!((1, "Sean".to_string()), existing);
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
+fn on_conflict_do_select_insert_filtered_row_with_conflict_does_not_return() {
+    use crate::schema::users::dsl::*;
+    use diesel::query_dsl::methods::FilterDsl;
+
+    let connection = &mut connection_with_sean_and_tess_in_users_table();
+
+    if !pg_server_supports_do_select(connection) {
+        return;
+    }
+
+    let filtered = insert_into(users)
+        .values((id.eq(1), name.eq("John"), hair_color.eq("blonde")))
+        .on_conflict(id)
+        .do_select()
+        .filter(name.eq("Tess"))
+        .get_result::<User>(connection)
+        .optional();
+
+    assert_eq!(Ok(None), filtered);
+}
+
 #[cfg(any(feature = "mysql", feature = "mariadb"))]
 const GENERATED_KEY: &str = "users.id is AUTO_INCREMENT";
 
