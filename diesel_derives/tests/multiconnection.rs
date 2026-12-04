@@ -571,6 +571,48 @@ fn contains_binds() {
 }
 
 #[test]
+fn bind_after_sql_query_uses_next_placeholder() {
+    use self::multi_connection_impl::MultiBackend;
+    use diesel::query_builder::{AstPass, Query, QueryFragment, QueryId};
+    use diesel::sql_types::Integer;
+
+    #[derive(QueryId)]
+    struct FilterById<T> {
+        query: T,
+        id: i32,
+    }
+
+    impl<T: QueryFragment<MultiBackend>> QueryFragment<MultiBackend> for FilterById<T> {
+        fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, MultiBackend>) -> QueryResult<()> {
+            out.push_sql("SELECT id FROM (");
+            self.query.walk_ast(out.reborrow())?;
+            out.push_sql(") AS ids WHERE id = ");
+            out.push_bind_param::<Integer, _>(&self.id)
+        }
+    }
+
+    impl<T> Query for FilterById<T> {
+        type SqlType = Integer;
+    }
+
+    impl<T> RunQueryDsl<InferConnection> for FilterById<T> {}
+
+    let mut conn = establish_connection();
+    let placeholder = match conn {
+        #[cfg(feature = "postgres")]
+        InferConnection::Pg(_) => "$1",
+        #[cfg(any(feature = "sqlite", feature = "mysql", feature = "mariadb"))]
+        _ => "?",
+    };
+    let sql = format!("SELECT 1 AS id WHERE 1 = {placeholder} UNION ALL SELECT 2");
+    let query = FilterById {
+        query: diesel::sql_query(sql).bind::<Integer, _>(1),
+        id: 2,
+    };
+    assert_eq!(query.load::<i32>(&mut conn).unwrap(), [2]);
+}
+
+#[test]
 fn check_enum_works() {
     #[derive(Debug, Clone, Copy, diesel::types::Enum, PartialEq)]
     #[diesel(sql_type = diesel::sql_types::Text)]
