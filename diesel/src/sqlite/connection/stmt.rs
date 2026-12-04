@@ -245,8 +245,14 @@ pub(super) fn ensure_sqlite_ok(
 }
 
 fn last_error(raw_connection: *mut ffi::sqlite3) -> Error {
-    let error_message = last_error_message(raw_connection);
-    let error_code = last_error_code(raw_connection);
+    sqlite_error(
+        last_error_code(raw_connection),
+        last_error_message(raw_connection),
+    )
+}
+
+/// Builds the error for an extended result code and the message SQLite gave with it.
+pub(super) fn sqlite_error(error_code: libc::c_int, error_message: String) -> Error {
     let error_kind = match error_code {
         ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY => {
             DatabaseErrorKind::UniqueViolation
@@ -271,12 +277,12 @@ fn last_error(raw_connection: *mut ffi::sqlite3) -> Error {
     DatabaseError(error_kind, error_information)
 }
 
-fn last_error_message(conn: *mut ffi::sqlite3) -> String {
+pub(super) fn last_error_message(conn: *mut ffi::sqlite3) -> String {
     let c_str = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(conn)) };
     c_str.to_string_lossy().into_owned()
 }
 
-fn last_error_code(conn: *mut ffi::sqlite3) -> libc::c_int {
+pub(super) fn last_error_code(conn: *mut ffi::sqlite3) -> libc::c_int {
     unsafe { ffi::sqlite3_extended_errcode(conn) }
 }
 
