@@ -1,0 +1,169 @@
+error[E0277]: cannot select `numbers::columns::value` from `RowsFrom<(FunctionCall<view, _>,)>`
+  --> tests/fail/table_function_rows_from_fields.rs:14:18
+   |
+LL |     let _ = rows.select(numbers::value);
+   |                  ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `SelectableExpression<RowsFrom<(FunctionCall<numbers::view, diesel::pg::table_functions::unnest_utils::unnest<numbers::view, diesel::sql_types::Array<diesel::sql_types::Integer>, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Array<diesel::sql_types::Integer>, Vec<{integer}>>>>,)>>` is not implemented for `numbers::columns::value`
+  --> tests/fail/table_function_rows_from_fields.rs:8:27
+   |
+ LL | diesel::view! { numbers { value -> Integer, } }
+   |                           ^^^^^
+   = note: `numbers::columns::value` is no valid selection for `RowsFrom<(FunctionCall<view, _>,)>`
+   = help: `numbers::columns::value` implements trait `SelectableExpression<QS>`:
+             SelectableExpression<FunctionCall<view, __DieselFunction, __DieselLateral, __DieselOrdinality>>
+             SelectableExpression<Join<Left, Right, Inner>>
+             SelectableExpression<Join<Left, Right, LeftOuter>>
+             SelectableExpression<JoinOn<Join, On>>
+             SelectableExpression<SelectStatement<_>>
+             SelectableExpression<ReturningQuerySource<__StmtKind, view>>
+             SelectableExpression<numbers::view>
+   = note: required for `SelectStatement<FromClause<RowsFrom<(_,)>>>` to implement `SelectDsl<numbers::columns::value>`
+
+      = note: this error originates in the macro `diesel::view` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<RowsFrom<_> as AppearsInFromClause<view>>::Count == Once`
+  --> tests/fail/table_function_rows_from_fields.rs:16:18
+   |
+LL |     let _ = rows.order(numbers::value);
+   |                  ^^^^^ expected `Once`, found `Never`
+   |
+note: required for `numbers::columns::value` to implement `AppearsOnTable<RowsFrom<(FunctionCall<view, _>,)>>`
+  --> tests/fail/table_function_rows_from_fields.rs:8:27
+   |
+ LL | diesel::view! { numbers { value -> Integer, } }
+   |                           ^^^^^
+   = note: associated types for the current `impl` cannot be restricted in `where` clauses
+   = note: required for `SelectStatement<FromClause<RowsFrom<(_,)>>>` to implement `OrderDsl<numbers::columns::value>`
+
+      = note: this error originates in the macro `diesel::view` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<Join<_, _, Inner> as AppearsInFromClause<view>>::Count == Once`
+  --> tests/fail/table_function_rows_from_fields.rs:19:10
+   |
+LL |         .inner_join(rows.on(numbers::value.eq(1)));
+   |          ^^^^^^^^^^ expected `Once`, found `Never`
+   |
+note: required for `numbers::columns::value` to implement `AppearsOnTable<Join<_, _, Inner>>`
+  --> tests/fail/table_function_rows_from_fields.rs:8:27
+   |
+ LL | diesel::view! { numbers { value -> Integer, } }
+   |                           ^^^^^
+   = note: associated types for the current `impl` cannot be restricted in `where` clauses
+   = note: 2 redundant requirements hidden
+   = note: required for `Grouped<Eq<value, Bound<Integer, i32>>>` to implement `AppearsOnTable<Join<_, _, Inner>>`
+   = note: required for `JoinOn<Join<FunctionCall<view, _>, _, Inner>, _>` to implement `QuerySource`
+   = note: required for `SelectStatement<FromClause<FunctionCall<view, _>>>` to implement `InternalJoinDsl<RowsFrom<(_,)>, Inner, _>`
+
+      = note: this error originates in the macro `diesel::view` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<RowsFrom<_> as TableFunctionColumnCount<_>>::Count == Once`
+  --> tests/fail/table_function_rows_from_fields.rs:22:18
+   |
+LL |     let _ = rows.select(field);
+   |                  ^^^^^^ expected `Once`, found `Never`
+   |
+   = note: required for `RowsFromField<numbers::view, other_numbers::columns::value>` to implement `AppearsOnTable<RowsFrom<(FunctionCall<view, _>,)>>`
+   = note: required for `RowsFromField<numbers::view, other_numbers::columns::value>` to implement `SelectableExpression<RowsFrom<(_,)>>`
+   = note: required for `SelectStatement<FromClause<RowsFrom<(_,)>>>` to implement `SelectDsl<RowsFromField<view, value>>`
+
+   
+error[E0277]: the trait bound `RowsFrom<(FunctionCall<view, _>, _)>: SelectDsl<_>` is not satisfied
+   --> tests/fail/table_function_rows_from_fields.rs:29:18
+    |
+ LL |     let _ = rows.select(field);
+    |                  ^^^^^^ the trait `SelectDsl<_>` is not implemented for `RowsFrom<(FunctionCall<view, _>, _)>`
+    |
+help: the trait `SelectDsl<Argument>` is conditionally implemented for `RowsFrom<Members, OrdinalityMode>`
+   --> ROOT/diesel/src/query_source/rows_from.rs
+    |
+LL | /         impl<Members, OrdinalityMode, Argument: Expression>
+LL | |             crate::query_dsl::methods::$trait_name<Argument> for RowsFrom<Members, Ordinal...
+LL | |         where
+LL | |             Self: AsQuery,
+    | |                   ------- unsatisfied requirement introduced here: `RowsFrom<(FunctionCall<view, _>, _)>: AsQuery`
+LL | |             <Self as AsQuery>::Query: crate::query_dsl::methods::$trait_name<Argument>,
+    | |_______________________________________________________________________________________^
+...
+LL |   delegate_method!(SelectDsl, select, selection);
+    |   ---------------------------------------------- in this macro invocation
+ 
+        = note: this error originates in the macro `delegate_method` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<RowsFrom<_> as AppearsInFromClause<view>>::Count == Once`
+    --> tests/fail/table_function_rows_from_fields.rs:35:81
+     |
+  LL | ...elect(field).load::<Option<i32>>(connection);
+     |                 ----                ^^^^^^^^^^ expected `Once`, found `Never`
+     |                 |
+     |                 required by a bound introduced by this call
+     |
+note: required for `numbers::columns::value` to implement `AppearsOnTable<RowsFrom<(FunctionCall<view, _>,)>>`
+    --> tests/fail/table_function_rows_from_fields.rs:8:27
+     |
+   LL | diesel::view! { numbers { value -> Integer, } }
+     |                           ^^^^^
+     = note: associated types for the current `impl` cannot be restricted in `where` clauses
+     = note: 2 redundant requirements hidden
+     = note: required for `Grouped<Eq<value, Bound<Integer, i32>>>` to implement `AppearsOnTable<RowsFrom<(FunctionCall<view, _>,)>>`
+     = note: required for `WhereClause<Grouped<Eq<value, Bound<_, i32>>>>` to implement `ValidWhereClause<FromClause<RowsFrom<(_,)>>>`
+     = note: required for `SelectStatement<FromClause<RowsFrom<_>>, _, _, _>` to implement `Query`
+     = note: required for `SelectStatement<FromClause<RowsFrom<_>>, _, _, _>` to implement `LoadQuery<'_, _, Option<i32>>`
+note: required by a bound in `load`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn load<'query, U>(self, conn: &mut Conn) -> QueryResult<Vec<U>>
+LL |     where
+LL |         Self: LoadQuery<'query, Conn, U>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::load`
+  
+          = note: this error originates in the macro `diesel::view` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<Join<_, _, Inner> as AppearsInFromClause<view>>::Count == Never`
+  --> tests/fail/table_function_rows_from_fields.rs:41:10
+   |
+LL | ...   .inner_join(rows.on(true.into_sql::<diesel::sql_types::Bool>()))
+   |        ^^^^^^^^^^ expected `Never`, found `Once`
+   |
+   = note: required for `RowsFromField<numbers::view, numbers::columns::value>` to implement `AppearsOnTable<Join<_, _, Inner>>`
+   = note: 3 redundant requirements hidden
+   = note: required for `((value,), ((RowsFromField<view, value>,),))` to implement `AppearsOnTable<Join<_, _, Inner>>`
+   = note: required for `Join<FunctionCall<view, _>, _, Inner>` to implement `QuerySource`
+   = note: 1 redundant requirement hidden
+   = note: required for `JoinOn<Join<FunctionCall<view, _>, _, Inner>, _>` to implement `QuerySource`
+   = note: required for `SelectStatement<FromClause<FunctionCall<view, _>>>` to implement `InternalJoinDsl<RowsFrom<(_,)>, Inner, _>`
+
+   
+error[E0599]: no method named `select` found for struct `SelectStatement<From, Select, Distinct, Where, Order, LimitOffset, GroupBy, Having, Locking>` in the current scope
+  --> tests/fail/table_function_rows_from_fields.rs:42:10
+   |
+LL |     let _ = unnest::<numbers::view, Array<Integer>, _>(vec![2])
+   |             --------------------------------------------------- method `select` is available on `FunctionCall<numbers::view, diesel::pg::table_functions::unnest_utils::unnest<numbers::view, diesel::sql_types::Array<diesel::sql_types::Integer>, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Array<diesel::sql_types::Integer>, Vec<{integer}>>>>`
+LL |         .inner_join(rows.on(true.into_sql::<diesel::sql_types::Bool>()))
+LL |         .select(diesel::dsl::count_star())
+   |          ^^^^^^ private field, not a method
+   |
+
+   
+error[E0271]: type mismatch resolving `<FunctionCall<view, _> as TableFunctionColumnCount<_>>::Count == Once`
+  --> tests/fail/table_function_rows_from_fields.rs:49:65
+   |
+LL |     let _ = unnest::<numbers::view, Array<Integer>, _>(vec![2]).select(field);
+   |                                                                 ^^^^^^ expected `Once`, found `Never`
+   |
+   = note: required for `RowsFromField<numbers::view, numbers::columns::value>` to implement `AppearsOnTable<FunctionCall<view, _>>`
+   = note: required for `RowsFromField<numbers::view, numbers::columns::value>` to implement `SelectableExpression<FunctionCall<view, _>>`
+   = note: required for `SelectStatement<FromClause<FunctionCall<view, _>>>` to implement `SelectDsl<RowsFromField<numbers::view, numbers::columns::value>>`
+
+   
+error[E0271]: type mismatch resolving `<FunctionCall<view, _> as AppearsInFromClause<view>>::Count == Never`
+  --> tests/fail/table_function_rows_from_fields.rs:49:65
+   |
+LL |     let _ = unnest::<numbers::view, Array<Integer>, _>(vec![2]).select(field);
+   |                                                                 ^^^^^^ expected `Never`, found `Once`
+   |
+   = note: required for `RowsFromField<numbers::view, numbers::columns::value>` to implement `AppearsOnTable<FunctionCall<view, _>>`
+   = note: required for `RowsFromField<numbers::view, numbers::columns::value>` to implement `SelectableExpression<FunctionCall<view, _>>`
+   = note: required for `SelectStatement<FromClause<FunctionCall<view, _>>>` to implement `SelectDsl<RowsFromField<numbers::view, numbers::columns::value>>`

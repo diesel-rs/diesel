@@ -892,3 +892,17 @@ fn test_with_ordinality() -> _ {
     let ordinal = call.ordinality();
     call.select((series::value, ordinal))
 }
+
+#[cfg(feature = "postgres")]
+#[auto_type]
+fn test_rows_from() -> _ {
+    rows_from((generate_series(1_i32, 2_i32),)).with_ordinality()
+}
+
+#[cfg(feature = "postgres")]
+#[auto_type]
+fn test_rows_from_member() -> _ {
+    let rows = rows_from((generate_series(1_i32, 2_i32),));
+    let value = rows.member(series::value);
+    rows.select(value)
+}

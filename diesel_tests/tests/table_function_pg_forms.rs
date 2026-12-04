@@ -4,6 +4,7 @@ use diesel::dsl::sql;
 use diesel::pg::Pg;
 use diesel::pg::table_functions::*;
 use diesel::prelude::*;
+use diesel::query_source::rows_from;
 use diesel::sql_types::*;
 use std::ops::Bound;
 
@@ -28,6 +29,18 @@ diesel::view! {
         character -> CChar,
         mood -> Mood,
         named -> NamedInteger,
+    }
+}
+diesel::view! {
+    long_names {
+        #[sql_name = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyza"]
+        value -> Integer,
+    }
+}
+diesel::view! {
+    max_names {
+        #[sql_name = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyza"]
+        value -> Integer,
     }
 }
 diesel::allow_tables_to_appear_in_same_query!(records, numbers, other_numbers);
@@ -203,6 +216,113 @@ fn left_joined_ordinality_is_nullable() {
 }
 
 #[diesel_test_helper::test]
+fn record_ordinality_uses_rows_from() {
+    let connection = &mut connection();
+    let call = jsonb_to_recordset::<records::view, _, _>(sql::<Jsonb>(
+        r#"'[{"number":7},{"number":9}]'::jsonb"#,
+    ))
+    .with_ordinality();
+    let ordinal = call.ordinality();
+    let query = call.select((records::number, ordinal)).order(ordinal);
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("ROWS FROM (jsonb_to_recordset("),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains(
+            "AS (\"number\" \"int4\", \"label\" \"text\")) WITH ORDINALITY AS \"records\""
+        ),
+        "{rendered}"
+    );
+    assert_eq!(
+        query.load::<(i32, i64)>(connection).unwrap(),
+        [(7, 1), (9, 2)]
+    );
+}
+
+#[diesel_test_helper::test]
+fn rows_from_pads_record_and_base_members() {
+    let connection = &mut connection();
+    let rows = rows_from((
+        unnest::<numbers::view, Array<Integer>, _>(vec![10, 20]),
+        jsonb_to_recordset::<records::view, _, _>(sql::<Jsonb>(r#"'[{"number":7}]'::jsonb"#)),
+    ));
+    let selection = (
+        rows.member(numbers::value),
+        rows.member(records::number),
+        rows.member(records::label),
+    );
+    let query = rows.select(selection).order(selection.0);
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("ROWS FROM (unnest($1), jsonb_to_recordset("),
+        "{rendered}"
+    );
+    assert!(
+        rendered
+            .contains("AS \"numbers\"(\"numbers.value\", \"records.number\", \"records.label\")"),
+        "{rendered}"
+    );
+    assert_eq!(
+        query
+            .load::<(Option<i32>, Option<i32>, Option<String>)>(connection)
+            .unwrap(),
+        [(Some(10), Some(7), None), (Some(20), None, None)]
+    );
+
+    let rows = rows_from((
+        unnest::<numbers::view, Array<Integer>, _>(vec![10]),
+        jsonb_to_recordset::<records::view, _, _>(sql::<Jsonb>(
+            r#"'[{"number":7},{"number":8}]'::jsonb"#,
+        )),
+    ))
+    .with_ordinality();
+    let ordinal = rows.ordinality();
+    let selection = (
+        rows.member(numbers::value),
+        rows.member(records::number),
+        ordinal,
+    );
+    let query = rows.select(selection).order(ordinal);
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("WITH ORDINALITY AS \"numbers\""),
+        "{rendered}"
+    );
+    assert_eq!(
+        query
+            .load::<(Option<i32>, Option<i32>, i64)>(connection)
+            .unwrap(),
+        [(Some(10), Some(7), 1), (None, Some(8), 2)]
+    );
+}
+
+#[diesel_test_helper::test]
+fn rows_from_rejects_names_longer_than_63_bytes() {
+    let connection = &mut connection();
+    let rows = rows_from((unnest::<max_names::view, Array<Integer>, _>(vec![1]),));
+    let field = rows.member(max_names::value);
+    assert_eq!(
+        rows.select(field).load::<Option<i32>>(connection).unwrap(),
+        [Some(1)]
+    );
+    let rows = rows_from((unnest::<long_names::view, Array<Integer>, _>(vec![1]),));
+    let field = rows.member(long_names::value);
+    let error = rows
+        .select(field)
+        .load::<Option<i32>>(connection)
+        .unwrap_err();
+    assert_matches!(error, diesel::result::Error::QueryBuilderError(_));
+    assert!(
+        error
+            .to_string()
+            .contains("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyza"),
+        "{error}"
+    );
+}
+
+#[diesel_test_helper::test]
 fn named_output_calls_expose_ordinality() {
     use diesel::pg::table_functions::jsonb_each_text;
 
@@ -237,6 +357,17 @@ fn function_fields_group_by_themselves() {
         query.load::<(i64, i64)>(connection).unwrap(),
         [(1, 1), (2, 1)]
     );
+
+    let rows = rows_from((generate_series::<numbers::view, _, _, _>(1, 2),));
+    let field = rows.member(numbers::value);
+    let query = rows
+        .group_by(field)
+        .select((field, diesel::dsl::count_star()))
+        .order(field);
+    assert_eq!(
+        query.load::<(Option<i32>, i64)>(connection).unwrap(),
+        [(Some(1), 1), (Some(2), 1)]
+    );
 }
 
 #[diesel_test_helper::test]
@@ -259,4 +390,15 @@ fn record_functions_accept_nullable_lateral_documents() {
         query.load::<Option<i32>>(connection).unwrap(),
         [Some(7), None]
     );
+}
+
+#[diesel_test_helper::test]
+fn rows_from_members_filter_a_subselect() {
+    let connection = &mut connection();
+    let rows = rows_from((generate_series::<numbers::view, _, _, _>(1, 2),));
+    let field = rows.member(numbers::value);
+    let query = generate_series::<other_numbers::view, _, _, _>(1, 2)
+        .filter(diesel::dsl::exists(rows.filter(field.eq(1))))
+        .select(other_numbers::value);
+    assert_eq!(query.load::<i32>(connection).unwrap(), [1, 2]);
 }
