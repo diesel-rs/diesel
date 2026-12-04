@@ -84,7 +84,7 @@ fn connection() -> (Runtime, Connection) {
     let conn = runtime.block_on(async {
         let mut conn = sqlx::PgConnection::connect(&connection_url).await.unwrap();
         for query in consts::postgres::CLEANUP_QUERIES {
-            sqlx::query(query).execute(&mut conn).await.unwrap();
+            sqlx::query(*query).execute(&mut conn).await.unwrap();
         }
         conn
     });
@@ -111,7 +111,7 @@ fn connection() -> (Runtime, Connection) {
             .await
             .unwrap();
         for query in consts::mysql::CLEANUP_QUERIES {
-            sqlx::query(query).execute(&mut conn).await.unwrap();
+            sqlx::query(*query).execute(&mut conn).await.unwrap();
         }
         conn
     });
@@ -134,7 +134,7 @@ fn connection() -> (Runtime, Connection) {
             .unwrap();
 
         for migration in super::SQLITE_MIGRATION_SQL {
-            let query = sqlx::query(migration);
+            let query = sqlx::query(*migration);
             query.execute(&mut conn).await.unwrap();
         }
 
@@ -176,7 +176,7 @@ async fn insert_users(
     };
 
     let params = consts::build_insert_users_params(size, hair_color_init);
-    let mut query = sqlx::query(&query_string);
+    let mut query = sqlx::query(AssertSqlSafe(query_string));
     for (name, hair_color) in &params {
         query = query.bind(name).bind(hair_color);
     }
@@ -279,11 +279,12 @@ pub fn bench_medium_complex_query_from_row(b: &mut Bencher, size: usize) {
         "SELECT u.id as myuser_id, u.name, u.hair_color, p.id as post_id, p.user_id , p.title, p.body \
          FROM users as u LEFT JOIN posts as p on u.id = p.user_id WHERE u.hair_color = {bind}"
     );
-    let query = &query;
+    // Convert the query once; cloning a `SqlStr` only bumps a reference count.
+    let query = AssertSqlSafe(query).into_sql_str();
 
     b.iter(move || {
         rt.block_on(async {
-            let res = sqlx::query_as::<_, UserWithPost>(query)
+            let res = sqlx::query_as::<_, UserWithPost>(query.clone())
                 .bind("black")
                 .persistent(true)
                 .fetch_all(&mut conn)
@@ -376,7 +377,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             }
         }
 
-        let mut insert_query = sqlx::query(&insert_query);
+        let mut insert_query = sqlx::query(AssertSqlSafe(insert_query));
 
         for (title, user_id, body) in data {
             insert_query = insert_query.bind(title).bind(user_id).bind(body);
@@ -434,7 +435,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             }
         }
 
-        let mut insert_query = sqlx::query(&insert_query);
+        let mut insert_query = sqlx::query(AssertSqlSafe(insert_query));
 
         for (title, post_id) in data {
             insert_query = insert_query.bind(title).bind(post_id);
@@ -483,7 +484,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
 
             posts_query += ")";
 
-            let mut posts_query = sqlx::query(&posts_query);
+            let mut posts_query = sqlx::query(AssertSqlSafe(posts_query));
 
             for user in &users {
                 posts_query = posts_query.bind(user.id);
@@ -510,7 +511,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
 
             comments_query += ")";
 
-            let mut comments_query = sqlx::query(&comments_query);
+            let mut comments_query = sqlx::query(AssertSqlSafe(comments_query));
 
             for post in &posts {
                 comments_query = comments_query.bind(post.id);

@@ -14,8 +14,9 @@ criterion = { version = "0.6", default-features = false, features = [
     "csv_output",
     "cargo_bench_support",
 ] }
-sqlx = { version = "0.8.6", features = [
-    "runtime-tokio-rustls",
+sqlx = { version = "0.9.1", features = [
+    "runtime-tokio",
+    "tls-rustls",
 ], optional = true }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread"] }
 rusqlite = { version = "0.32", optional = true }
@@ -26,7 +27,7 @@ rust_mysql = { version = "26.0", optional = true, package = "mysql" }
 rustorm = { version = "0.20", optional = true }
 rustorm_dao = { version = "0.20", optional = true }
 serde = { version = "1", optional = true, features = ["derive"] }
-sea-orm = { version = "1.1.0", optional = true, features = [
+sea-orm = { version = "2.0.4", optional = true, features = [
     "runtime-tokio-rustls",
 ] }
 futures = { version = "0.3", optional = true }
@@ -76,7 +77,7 @@ postgres = ["diesel/postgres"]
 sqlite = ["diesel/sqlite"]
 mysql = ["diesel/mysql"]
 mariadb = ["diesel/mariadb"]
-sqlx-bench = ["sqlx", "tokio", "sqlx/runtime-tokio-rustls"]
+sqlx-bench = ["sqlx", "tokio", "sqlx/runtime-tokio", "sqlx/tls-rustls"]
 instruction_count = ["criterion-perf-events", "perfcnt"]
 fast_run = []
 zero-mysql = ["dep:zero-mysql", "tokio"]
