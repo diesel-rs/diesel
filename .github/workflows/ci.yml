@@ -781,8 +781,9 @@ jobs:
           persist-credentials: false
       - name: Show API rate limit
         run: gh api rate_limit --jq '.resources.core'
-      - run: gh extension install github/gh-actions-lock --pin v0.4.1
-      - run: gh actions-lock --verify
+      - uses: github/gh-actions-lock@verify/v0.5.1
+        with:
+          args: --verify-local
       - name: Install zizmor
         uses: taiki-e/install-action@v2.87.13
         with:

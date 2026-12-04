@@ -1527,6 +1527,13 @@ fn generate_querybuilder(
         }
     });
 
+    let push_bind_param_value_only_impl = connection_types.iter().map(|c| {
+        let ident = c.name;
+        quote::quote! {
+            Self::#ident(q) => q.push_bind_param_value_only()
+        }
+    });
+
     let finish_impl = connection_types.iter().map(|c| {
         let ident = c.name;
         quote::quote! {
@@ -1686,6 +1693,12 @@ fn generate_querybuilder(
             fn push_bind_param(&mut self) {
                 match self {
                     #(#push_bind_param_impl,)*
+                }
+            }
+
+            fn push_bind_param_value_only(&mut self) {
+                match self {
+                    #(#push_bind_param_value_only_impl,)*
                 }
             }
 

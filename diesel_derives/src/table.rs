@@ -415,7 +415,7 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         .column_defs
         .iter()
         .map(|c| expand_column_def(c, &query_source_ident, kind));
-    let valid_grouping_for_table_columns = generate_valid_grouping_for_table_columns(&input);
+    let valid_grouping_for_table_columns = generate_valid_grouping_for_table_columns(&input, kind);
 
     let sql_name = &input.view.sql_name;
     let static_query_fragment_impl_for_table = if let Some(schema) = input.view.schema {
@@ -861,7 +861,10 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
     }
 }
 
-fn generate_valid_grouping_for_table_columns(table: &TableDecl) -> Vec<TokenStream> {
+fn generate_valid_grouping_for_table_columns(
+    table: &TableDecl,
+    kind: QuerySourceMacroKind,
+) -> Vec<TokenStream> {
     let mut ret = Vec::with_capacity(table.view.column_defs.len() * table.view.column_defs.len());
 
     let primary_key = if let Some(ref pk) = table.primary_keys {
@@ -870,8 +873,10 @@ fn generate_valid_grouping_for_table_columns(table: &TableDecl) -> Vec<TokenStre
         } else {
             None
         }
-    } else {
+    } else if matches!(kind, QuerySourceMacroKind::Table) {
         Some(DEFAULT_PRIMARY_KEY_NAME.into())
+    } else {
+        None
     };
 
     for (id, right_col_def) in table.view.column_defs.iter().enumerate() {
