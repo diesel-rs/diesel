@@ -10,10 +10,14 @@ fn main() {
             println!("Mysql is found");
         }
         Ok(_) | Err(_) => {
-            //Could be changed to a panic if build fails between dependencies
-            println!(
-                "cargo::warning=Cannot determine libmariadb/libmysql version, default to Mysql. Please update to a newer mysqlclient-sys version."
-            )
+            if std::env::var("CARGO_FEATURE_MYSQL").is_ok()
+                || std::env::var("CARGO_FEATURE_MARIADB").is_ok()
+            {
+                //Could be changed to a panic if build fails between dependencies
+                println!(
+                    "cargo::warning=Cannot determine libmariadb/libmysql version, default to Mysql. Please update to a newer mysqlclient-sys version."
+                )
+            }
         }
     }
 }
