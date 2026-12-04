@@ -48,6 +48,7 @@ zero-postgres = { optional = true, version = "=0.8.0", features = [
     "tokio",
     "derive",
 ] }
+laravel-rust = { optional = true, version = "=0.1.5", default-features = false }
 
 [dependencies.diesel-async]
 path = "../diesel_async"
@@ -83,15 +84,10 @@ fast_run = []
 zero-mysql = ["dep:zero-mysql", "tokio"]
 zero-postgres = ["dep:zero-postgres", "tokio"]
 tokio_postgres = ["dep:tokio_postgres", "tokio", "futures-util"]
+# Enable together with `laravel-rust/database-$backend`
+laravel-rust = ["dep:laravel-rust", "tokio", "criterion/async_tokio"]
 
 [profile.release]
 lto = true
 debug = true
 codegen-units = 1
-
-[patch.crates-io]
-diesel-async = { git = "https://github.com/diesel-rs/diesel_async", branch = "main" }
-diesel = { path = "../diesel" }
-
-[patch.'https://github.com/diesel-rs/diesel']
-diesel = { path = "../diesel" }

@@ -442,7 +442,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
 
     let runtime = runtime();
 
-    let mut conn = runtime.block_on(async {
+    let (mut conn, user_count, post_count, comment_count) = runtime.block_on(async {
         // SETUP A TON OF DATA
         let mut conn = connection().await;
 
@@ -452,6 +452,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
         .await;
 
         let all_users = users::table.load::<User>(&mut conn).await.unwrap();
+        assert_eq!(all_users.len(), USER_NUMBER);
         let data: Vec<_> = all_users
             .iter()
             .flat_map(|user| {
@@ -462,6 +463,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 })
             })
             .collect();
+        assert_eq!(data.len(), USER_NUMBER * 10);
         #[cfg(feature = "sqlite")]
         for data in data {
             insert_into(posts::table)
@@ -477,6 +479,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .await
             .unwrap();
         let all_posts = posts::table.load::<Post>(&mut conn).await.unwrap();
+        assert_eq!(all_posts.len(), USER_NUMBER * 10);
         let data: Vec<_> = all_posts
             .iter()
             .flat_map(|post| {
@@ -491,6 +494,9 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .iter()
             .map(|&(ref title, post_id)| NewComment(post_id, &title))
             .collect();
+        assert_eq!(comment_data.len(), all_posts.len() * 10);
+        assert_eq!(comment_data.len(), USER_NUMBER * 10 * 10);
+        let comment_count = comment_data.len();
         #[cfg(feature = "sqlite")]
         for data in comment_data {
             insert_into(comments::table)
@@ -505,22 +511,25 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .execute(&mut conn)
             .await
             .unwrap();
-        conn
+        (conn, all_users.len(), all_posts.len(), comment_count)
     });
 
     // ACTUAL BENCHMARK
     b.iter(|| {
         runtime.block_on(async {
             let users = users::table.load::<User>(&mut conn).await.unwrap();
+            assert_eq!(users.len(), user_count);
             let posts = Post::belonging_to(&users)
                 .load::<Post>(&mut conn)
                 .await
                 .unwrap();
+            assert_eq!(posts.len(), post_count);
             let comments = Comment::belonging_to(&posts)
                 .load::<Comment>(&mut conn)
                 .await
-                .unwrap()
-                .grouped_by(&posts);
+                .unwrap();
+            assert_eq!(comments.len(), comment_count);
+            let comments = comments.grouped_by(&posts);
             let posts_and_comments = posts.into_iter().zip(comments).grouped_by(&users);
             users
                 .into_iter()

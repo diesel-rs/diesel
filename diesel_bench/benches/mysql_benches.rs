@@ -184,6 +184,8 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             row.take(0).unwrap()
         })
         .unwrap();
+    assert_eq!(user_ids.len(), 100);
+    let user_count = user_ids.len();
 
     let data = user_ids
         .iter()
@@ -191,6 +193,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             (0..10).map(move |i| (format!("Post {} by user {}", i, user_id), user_id, None))
         })
         .collect::<Vec<_>>();
+    assert_eq!(data.len(), 100 * 10);
 
     let mut insert_query = String::from("INSERT INTO posts(title, user_id, body) VALUES");
 
@@ -214,6 +217,8 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             row.take(0).unwrap()
         })
         .unwrap();
+    assert_eq!(all_posts.len(), 100 * 10);
+    let post_count = all_posts.len();
 
     let data = all_posts
         .iter()
@@ -221,6 +226,9 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             (0..10).map(move |i| (format!("Comment {} on post {}", i, post_id), post_id))
         })
         .collect::<Vec<_>>();
+    assert_eq!(data.len(), all_posts.len() * 10);
+    assert_eq!(data.len(), 100 * 10 * 10);
+    let comment_count = data.len();
 
     let mut insert_query = String::from("INSERT INTO comments(text, post_id) VALUES");
 
@@ -249,6 +257,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 hair_color: row.take("hair_color").unwrap(),
             })
             .unwrap();
+        assert_eq!(users.len(), user_count);
 
         let mut posts_query =
             String::from("SELECT id, title, user_id, body FROM posts WHERE user_id IN(");
@@ -276,6 +285,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 },
             )
             .unwrap();
+        assert_eq!(posts.len(), post_count);
 
         let mut comments_query =
             String::from("SELECT id, post_id, text FROM comments WHERE post_id IN(");
@@ -302,6 +312,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 },
             )
             .unwrap();
+        assert_eq!(comments.len(), comment_count);
 
         let mut posts = posts
             .into_iter()

@@ -179,7 +179,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
     // SETUP A TON OF DATA
     let (pool, conn, rt) = connection();
 
-    rt.block_on(async {
+    let (user_count, post_count, comment_count) = rt.block_on(async {
         insert_users(USER_NUMBER, &conn, |i| {
             Some(if i % 2 == 0 {
                 "black".to_owned()
@@ -190,6 +190,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
         .await;
 
         let all_users = User::find().all(&conn).await.unwrap();
+        assert_eq!(all_users.len(), USER_NUMBER);
         let data: Vec<_> = all_users
             .iter()
             .flat_map(|user| {
@@ -205,8 +206,10 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 })
             })
             .collect();
+        assert_eq!(data.len(), USER_NUMBER * 10);
         Post::insert_many(data).exec(&conn).await.unwrap();
         let all_posts = Post::find().all(&conn).await.unwrap();
+        assert_eq!(all_posts.len(), USER_NUMBER * 10);
         let data: Vec<_> = all_posts
             .iter()
             .flat_map(|post| {
@@ -221,7 +224,12 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 })
             })
             .collect();
+        assert_eq!(data.len(), all_posts.len() * 10);
+        assert_eq!(data.len(), USER_NUMBER * 10 * 10);
+        let comment_count = data.len();
         Comment::insert_many(data).exec(&conn).await.unwrap();
+
+        (all_users.len(), all_posts.len(), comment_count)
     });
 
     // ACTUAL BENCHMARK
@@ -233,17 +241,20 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .all(&conn)
             .await
             .unwrap();
+        assert_eq!(res.len(), user_count);
 
         let post_ids = res
             .iter()
             .flat_map(|(_, posts)| posts.iter().map(|post| post.id))
             .collect::<Vec<_>>();
+        assert_eq!(post_ids.len(), post_count);
 
         let comments = Comment::find()
             .filter(self::comments::Column::PostId.is_in(post_ids))
             .all(&conn)
             .await
             .unwrap();
+        assert_eq!(comments.len(), comment_count);
 
         let mut lookup = HashMap::new();
 

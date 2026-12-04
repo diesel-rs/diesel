@@ -346,6 +346,8 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .await
             .unwrap()
     });
+    assert_eq!(user_ids.len(), USER_NUMBER);
+    let user_count = user_ids.len();
 
     if cfg!(any(feature = "postgres", feature = "mysql")) {
         let data = user_ids
@@ -360,6 +362,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 })
             })
             .collect::<Vec<_>>();
+        assert_eq!(data.len(), USER_NUMBER * 10);
 
         let mut insert_query = String::from("INSERT INTO posts(title, user_id, body) VALUES");
 
@@ -411,6 +414,10 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .await
             .unwrap()
     });
+    assert_eq!(all_posts.len(), USER_NUMBER * 10);
+    let post_count = all_posts.len();
+    // every post gets 10 comments
+    let comment_count = post_count * 10;
 
     if cfg!(any(feature = "postgres", feature = "mysql")) {
         let data = all_posts
@@ -419,6 +426,8 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 (0..10).map(move |i| (format!("Comment {} on post {}", i, post_id), post_id))
             })
             .collect::<Vec<_>>();
+        assert_eq!(data.len(), post_count * 10);
+        assert_eq!(data.len(), USER_NUMBER * 10 * 10);
 
         let mut insert_query = String::from("INSERT INTO comments(text, post_id) VALUES");
 
@@ -470,6 +479,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 .fetch_all(&mut conn)
                 .await
                 .unwrap();
+            assert_eq!(users.len(), user_count);
 
             let mut posts_query =
                 String::from("SELECT id, title, user_id, body FROM posts WHERE user_id IN(");
@@ -497,6 +507,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 .into_iter()
                 .map(|row| Post::from_row(&row).unwrap())
                 .collect::<Vec<_>>();
+            assert_eq!(posts.len(), post_count);
 
             let mut comments_query =
                 String::from("SELECT id, post_id, text FROM comments WHERE post_id IN(");
@@ -524,6 +535,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 .into_iter()
                 .map(|row| Comment::from_row(&row).unwrap())
                 .collect::<Vec<_>>();
+            assert_eq!(comments.len(), comment_count);
 
             let mut posts = posts
                 .into_iter()
