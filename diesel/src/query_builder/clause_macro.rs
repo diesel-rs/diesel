@@ -52,6 +52,9 @@ macro_rules! simple_clause {
         {
             fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()>
             {
+                if self.0.is_noop(out.backend())? {
+                    return Ok(());
+                }
                 out.push_sql($sql);
                 self.0.walk_ast(out.reborrow())?;
                 Ok(())
