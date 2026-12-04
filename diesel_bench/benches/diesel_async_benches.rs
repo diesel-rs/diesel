@@ -10,6 +10,18 @@ use diesel_async::AsyncConnection;
 use diesel_async::RunQueryDsl;
 use tokio::runtime::Runtime;
 
+/// A single threaded runtime, like the other async benchmarks use.
+///
+/// With a multi threaded runtime the background connection task (tokio-postgres for
+/// `AsyncPgConnection`) runs on a worker thread, so every query pays for several
+/// cross thread wake ups.
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("Failed to create runtime")
+}
+
 #[cfg(feature = "postgres")]
 type TestConnection = diesel_async::AsyncPgConnection;
 
@@ -237,7 +249,7 @@ async fn insert_users<F: Fn(usize) -> Option<&'static str> + Send + Sync, const 
 }
 
 pub fn bench_trivial_query(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let mut conn = runtime.block_on(async {
         let mut conn = connection().await;
         match size {
@@ -255,7 +267,7 @@ pub fn bench_trivial_query(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_trivial_query_boxed(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let mut conn = runtime.block_on(async {
         let mut conn = connection().await;
 
@@ -281,7 +293,7 @@ pub fn bench_trivial_query_boxed(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_trivial_query_raw(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let mut conn = runtime.block_on(async {
         let mut conn = connection().await;
         match size {
@@ -305,7 +317,7 @@ pub fn bench_trivial_query_raw(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_medium_complex_query(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let mut conn = runtime.block_on(async {
         let mut conn = connection().await;
         let hair_color_callback = |i| Some(if i % 2 == 0 { "black" } else { "brown" });
@@ -335,7 +347,7 @@ pub fn bench_medium_complex_query(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_medium_complex_query_boxed(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let mut conn = runtime.block_on(async {
         let mut conn = connection().await;
         let hair_color_callback = |i| Some(if i % 2 == 0 { "black" } else { "brown" });
@@ -366,7 +378,7 @@ pub fn bench_medium_complex_query_boxed(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_medium_complex_query_queryable_by_name(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let mut conn = runtime.block_on(async {
         let mut conn = connection().await;
 
@@ -403,7 +415,7 @@ pub fn bench_medium_complex_query_queryable_by_name(b: &mut Bencher, size: usize
 }
 
 pub fn bench_insert(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let mut conn = runtime.block_on(connection());
 
     #[inline(always)]
@@ -428,7 +440,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
     #[cfg(not(feature = "sqlite"))]
     const USER_NUMBER: usize = 100;
 
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
 
     let mut conn = runtime.block_on(async {
         // SETUP A TON OF DATA

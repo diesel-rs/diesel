@@ -11,6 +11,17 @@ use tokio_postgres::{types::ToSql, Client, NoTls};
 
 const NO_PARAMS: Vec<&dyn ToSql> = Vec::new();
 
+/// A single threaded runtime, like the other async benchmarks use.
+///
+/// With a multi threaded runtime the connection task of tokio-postgres runs on a
+/// worker thread, so every query pays for several cross thread wake ups.
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("Failed to create runtime")
+}
+
 pub struct User {
     pub id: i32,
     pub name: String,
@@ -71,7 +82,7 @@ async fn insert_users(
 }
 
 pub fn bench_trivial_query_by_id(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(size, &client, |_| None).await;
@@ -103,7 +114,7 @@ pub fn bench_trivial_query_by_id(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_trivial_query_by_name(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(size, &client, |_| None).await;
@@ -136,7 +147,7 @@ pub fn bench_trivial_query_by_name(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_medium_complex_query_by_id(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(size, &client, |i| {
@@ -180,7 +191,7 @@ pub fn bench_medium_complex_query_by_id(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_medium_complex_query_by_name(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(size, &client, |i| {
@@ -224,7 +235,7 @@ pub fn bench_medium_complex_query_by_name(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_insert(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let client = runtime.block_on(async {
         let client = connection().await;
         client
@@ -238,7 +249,7 @@ pub fn bench_insert(b: &mut Bencher, size: usize) {
 }
 
 pub fn loading_associations_sequentially(b: &mut Bencher) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, user_query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(100, &client, |i| {
