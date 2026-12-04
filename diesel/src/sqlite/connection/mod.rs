@@ -1700,6 +1700,74 @@ mod tests {
         assert_eq!(conn.last_insert_rowid(), NonZeroI64::new(1));
     }
 
+    // Reads the statement status through the native library.
+    #[cfg(not(miri))] // ffi call
+    #[diesel_test_helper::test]
+    #[allow(unsafe_code)]
+    fn cached_statement_with_limit_bind_is_not_reprepared() {
+        diesel::table! {
+            reprepare_test (id) {
+                id -> Integer,
+                value -> Integer,
+            }
+        }
+
+        // SQLite 3.48.0 to 3.54.0 prepare a statement again each time a new
+        // value is bound to `LIMIT ?`. Diesel cannot prevent that.
+        // SAFETY: `sqlite3_libversion_number` has no preconditions.
+        let version = unsafe { ffi::sqlite3_libversion_number() };
+        if (3_048_000..3_054_001).contains(&version) {
+            return;
+        }
+
+        let conn = &mut connection();
+        conn.batch_execute(
+            "CREATE TABLE reprepare_test (id INTEGER PRIMARY KEY, value INTEGER NOT NULL);
+             INSERT INTO reprepare_test VALUES (1, 10), (2, 20), (3, 30);",
+        )
+        .unwrap();
+
+        // `first()` binds the limit as a parameter: `... WHERE id = ? LIMIT ?`
+        let run_first = |conn: &mut SqliteConnection| {
+            let row: (i32, i32) = reprepare_test::table.find(2).first(conn).unwrap();
+            assert_eq!(row, (2, 20));
+        };
+        // Sums the reprepare counters of all statements of the connection.
+        // If `reset` is true, it also sets the counters to zero.
+        let reprepares = |conn: &mut SqliteConnection, reset: bool| {
+            let db = conn.raw_connection.internal_connection.as_ptr();
+            let mut count = 0;
+            // SAFETY: `db` is a live connection. `sqlite3_next_stmt` returns
+            // the statements of that connection, which stay alive while `conn` does.
+            unsafe {
+                let mut stmt = ffi::sqlite3_next_stmt(db, core::ptr::null_mut());
+                while !stmt.is_null() {
+                    count += ffi::sqlite3_stmt_status(
+                        stmt,
+                        ffi::SQLITE_STMTSTATUS_REPREPARE,
+                        reset.into(),
+                    );
+                    stmt = ffi::sqlite3_next_stmt(db, stmt);
+                }
+            }
+            count
+        };
+
+        // The first execution prepares and caches the statement. SQLite can
+        // prepare it again when the first values are bound.
+        run_first(conn);
+        reprepares(conn, true);
+
+        for _ in 0..10 {
+            run_first(conn);
+        }
+        assert_eq!(
+            reprepares(conn, false),
+            0,
+            "the cached statement was prepared again"
+        );
+    }
+
     #[diesel_test_helper::test]
     fn test_injection() {
         diesel::table! {
