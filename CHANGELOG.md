@@ -33,6 +33,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
 * `SqliteConnection` no longer prepares a cached statement again on each execution if the statement binds a value that the SQLite query planner uses, such as the `LIMIT` of `first()` and `limit()`. This was a performance regression in 2.4.0, visible with SQLite 3.54.1 and newer
+* Fixed undefined behaviour (an abort in debug builds) when SQLite built with `SQLITE_ENABLE_STAT4`, such as the `bundled` build of `libsqlite3-sys`, evaluates a deterministic custom SQL function without arguments while planning a query
 
 ### Changed
 
