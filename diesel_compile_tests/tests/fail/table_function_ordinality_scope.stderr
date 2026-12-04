@@ -8,7 +8,7 @@ LL | ...umbers::view, _, _, _>(1, 2).select(ordinal);
    = note: `Ordinality<numbers::view>` is no valid selection for `FunctionCall<view, generate_series<view, _, _, _>>`
    = help: `Ordinality<Relation>` implements trait `SelectableExpression<QS>`:
              SelectableExpression<FunctionCall<NamingRelation, Call, LateralMode, _>>
-             SelectableExpression<RowsFrom<Members, OrdinalityMode>>
+             SelectableExpression<RowsFrom<Members, LateralScope, OrdinalityMode>>
              SelectableExpression<Join<Left, Right, Inner>>
              SelectableExpression<Join<Left, Right, LeftOuter>>
              SelectableExpression<JoinOn<Source, Predicate>>
@@ -60,7 +60,7 @@ LL |         .select(ordinal);
    = note: `Ordinality<numbers::view>` is no valid selection for `FunctionCall<view, generate_series<view, _, _, _>>`
    = help: `Ordinality<Relation>` implements trait `SelectableExpression<QS>`:
              SelectableExpression<FunctionCall<NamingRelation, Call, LateralMode, _>>
-             SelectableExpression<RowsFrom<Members, OrdinalityMode>>
+             SelectableExpression<RowsFrom<Members, LateralScope, OrdinalityMode>>
              SelectableExpression<Join<Left, Right, Inner>>
              SelectableExpression<Join<Left, Right, LeftOuter>>
              SelectableExpression<JoinOn<Source, Predicate>>

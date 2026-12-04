@@ -27,6 +27,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Added `#[query_source(relation, column_definitions)]` for PostgreSQL functions returning `record`, with the built-ins `json_to_record`, `jsonb_to_record`, `json_to_recordset` and `jsonb_to_recordset`, and an optional `name` beside `oid` and `array_oid` in `#[diesel(postgres_type(..))]` for types used in its column definitions
 * Added `FunctionCall::with_ordinality` and `FunctionCall::ordinality` for PostgreSQL non-record table functions
 * Added `diesel::dsl::rows_from` for PostgreSQL `ROWS FROM` and `FunctionCall::with_ordinality` for record calls
+* Added aliases, lateral joins and correlated subselects for PostgreSQL `ROWS FROM`
 
 ### Fixed
 

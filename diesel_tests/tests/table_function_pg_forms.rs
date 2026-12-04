@@ -299,6 +299,35 @@ fn rows_from_pads_record_and_base_members() {
 }
 
 #[diesel_test_helper::test]
+fn aliased_rows_from_preserves_member_names() {
+    let connection = &mut connection();
+    let alias = diesel::alias!(numbers as zipped);
+    let rows = rows_from((
+        unnest::<numbers::view, Array<Integer>, _>(vec![10]),
+        jsonb_to_recordset::<records::view, _, _>(sql::<Jsonb>(r#"'[{"number":7}]'::jsonb"#)),
+    ))
+    .aliased(alias)
+    .with_ordinality();
+    let selection = (
+        rows.member(numbers::value),
+        rows.member(records::number),
+        rows.ordinality(),
+    );
+    let query = rows.select(selection);
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("\"zipped\".\"records.number\""),
+        "{rendered}"
+    );
+    assert_eq!(
+        query
+            .load::<(Option<i32>, Option<i32>, i64)>(connection)
+            .unwrap(),
+        [(Some(10), Some(7), 1)]
+    );
+}
+
+#[diesel_test_helper::test]
 fn rows_from_rejects_names_longer_than_63_bytes() {
     let connection = &mut connection();
     let rows = rows_from((unnest::<max_names::view, Array<Integer>, _>(vec![1]),));
@@ -320,6 +349,41 @@ fn rows_from_rejects_names_longer_than_63_bytes() {
             .contains("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyza"),
         "{error}"
     );
+}
+
+#[diesel_test_helper::test]
+fn rows_from_supports_lateral_and_correlated_arguments() {
+    let connection = &mut connection();
+    let rows = rows_from((
+        generate_series::<other_numbers::view, _, _, _>(1, numbers::value),
+        jsonb_to_recordset::<records::view, _, _>(sql::<Jsonb>("'[]'::jsonb")),
+    ))
+    .with_ordinality();
+    let field = rows.member(other_numbers::value);
+    let ordinal = rows.ordinality();
+    let query = generate_series::<numbers::view, _, _, _>(1, 2)
+        .inner_join_lateral(rows.on(true.into_sql::<Bool>()))
+        .select((numbers::value, field, ordinal))
+        .order((numbers::value, ordinal));
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("ROWS FROM (generate_series($3, \"numbers\".\"value\")"),
+        "{rendered}"
+    );
+    assert_eq!(
+        query.load::<(i32, Option<i32>, i64)>(connection).unwrap(),
+        [(1, Some(1), 1), (2, Some(1), 1), (2, Some(2), 2)]
+    );
+
+    let rows = rows_from((generate_series::<other_numbers::view, _, _, _>(
+        1,
+        numbers::value,
+    ),));
+    let field = rows.member(other_numbers::value);
+    let query = generate_series::<numbers::view, _, _, _>(0, 2)
+        .filter(diesel::dsl::exists(rows.correlated().filter(field.eq(2))))
+        .select(numbers::value);
+    assert_eq!(query.load::<i32>(connection).unwrap(), [2]);
 }
 
 #[diesel_test_helper::test]

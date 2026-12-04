@@ -17,11 +17,17 @@ extern "SQL" {
 fn main() {
     users::table.inner_join_lateral(json_each(posts::title).on(json_each::value.eq(users::name)));
     //~^ ERROR: type mismatch resolving `<table as AppearsInFromClause<table>>::Count == Once`
+}
+
+fn argument_to_the_right() {
 
     users::table
         .inner_join_lateral(json_each(posts::title).on(json_each::value.eq(users::name)))
         //~^ ERROR: type mismatch resolving `<table as AppearsInFromClause<table>>::Count == Once`
         .inner_join(posts::table.on(posts::id.eq(users::id)));
+}
+
+fn argument_outside_parenthesized_join() {
 
     users::table.inner_join(
         posts::table

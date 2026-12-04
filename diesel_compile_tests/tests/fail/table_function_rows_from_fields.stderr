@@ -68,17 +68,29 @@ LL |     let _ = rows.select(field);
    = note: required for `SelectStatement<FromClause<RowsFrom<(_,)>>>` to implement `SelectDsl<RowsFromField<view, value>>`
 
    
+error[E0271]: type mismatch resolving `<RowsFrom<_> as TableFunctionColumnCount<_>>::Count == Once`
+  --> tests/fail/table_function_rows_from_fields.rs:28:25
+   |
+LL |     let _ = second_rows.select(field);
+   |                         ^^^^^^ expected `Once`, found `Never`
+   |
+   = note: required for `RowsFromField<Alias<first>, numbers::columns::value>` to implement `AppearsOnTable<RowsFrom<_>>`
+   = note: required for `RowsFromField<Alias<first>, numbers::columns::value>` to implement `SelectableExpression<RowsFrom<_>>`
+   = note: required for `SelectStatement<FromClause<RowsFrom<_>>>` to implement `SelectDsl<RowsFromField<Alias<first>, numbers::columns::value>>`
+
+   
 error[E0277]: the trait bound `RowsFrom<(FunctionCall<view, _>, _)>: SelectDsl<_>` is not satisfied
-   --> tests/fail/table_function_rows_from_fields.rs:29:18
+   --> tests/fail/table_function_rows_from_fields.rs:35:18
     |
  LL |     let _ = rows.select(field);
     |                  ^^^^^^ the trait `SelectDsl<_>` is not implemented for `RowsFrom<(FunctionCall<view, _>, _)>`
     |
-help: the trait `SelectDsl<Argument>` is conditionally implemented for `RowsFrom<Members, OrdinalityMode>`
+help: the trait `SelectDsl<Argument>` is conditionally implemented for `RowsFrom<Members, LateralScope, OrdinalityMode>`
    --> ROOT/diesel/src/query_source/rows_from.rs
     |
-LL | /         impl<Members, OrdinalityMode, Argument: Expression>
-LL | |             crate::query_dsl::methods::$trait_name<Argument> for RowsFrom<Members, Ordinal...
+LL | /         impl<Members, LateralScope, OrdinalityMode, Argument: Expression>
+LL | |             crate::query_dsl::methods::$trait_name<Argument>
+LL | |             for RowsFrom<Members, LateralScope, OrdinalityMode>
 LL | |         where
 LL | |             Self: AsQuery,
     | |                   ------- unsatisfied requirement introduced here: `RowsFrom<(FunctionCall<view, _>, _)>: AsQuery`
@@ -91,7 +103,7 @@ LL |   delegate_method!(SelectDsl, select, selection);
         = note: this error originates in the macro `delegate_method` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<RowsFrom<_> as AppearsInFromClause<view>>::Count == Once`
-    --> tests/fail/table_function_rows_from_fields.rs:35:81
+    --> tests/fail/table_function_rows_from_fields.rs:41:81
      |
   LL | ...elect(field).load::<Option<i32>>(connection);
      |                 ----                ^^^^^^^^^^ expected `Once`, found `Never`
@@ -122,7 +134,7 @@ LL |         Self: LoadQuery<'query, Conn, U>,
           = note: this error originates in the macro `diesel::view` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Join<_, _, Inner> as AppearsInFromClause<view>>::Count == Never`
-  --> tests/fail/table_function_rows_from_fields.rs:41:10
+  --> tests/fail/table_function_rows_from_fields.rs:47:10
    |
 LL | ...   .inner_join(rows.on(true.into_sql::<diesel::sql_types::Bool>()))
    |        ^^^^^^^^^^ expected `Never`, found `Once`
@@ -137,7 +149,7 @@ LL | ...   .inner_join(rows.on(true.into_sql::<diesel::sql_types::Bool>()))
 
    
 error[E0599]: no method named `select` found for struct `SelectStatement<From, Select, Distinct, Where, Order, LimitOffset, GroupBy, Having, Locking>` in the current scope
-  --> tests/fail/table_function_rows_from_fields.rs:42:10
+  --> tests/fail/table_function_rows_from_fields.rs:48:10
    |
 LL |     let _ = unnest::<numbers::view, Array<Integer>, _>(vec![2])
    |             --------------------------------------------------- method `select` is available on `FunctionCall<numbers::view, diesel::pg::table_functions::unnest_utils::unnest<numbers::view, diesel::sql_types::Array<diesel::sql_types::Integer>, diesel::internal::derives::as_expression::Bound<diesel::sql_types::Array<diesel::sql_types::Integer>, Vec<{integer}>>>>`
@@ -148,7 +160,7 @@ LL |         .select(diesel::dsl::count_star())
 
    
 error[E0271]: type mismatch resolving `<FunctionCall<view, _> as TableFunctionColumnCount<_>>::Count == Once`
-  --> tests/fail/table_function_rows_from_fields.rs:49:65
+  --> tests/fail/table_function_rows_from_fields.rs:55:65
    |
 LL |     let _ = unnest::<numbers::view, Array<Integer>, _>(vec![2]).select(field);
    |                                                                 ^^^^^^ expected `Once`, found `Never`
@@ -159,7 +171,7 @@ LL |     let _ = unnest::<numbers::view, Array<Integer>, _>(vec![2]).select(fiel
 
    
 error[E0271]: type mismatch resolving `<FunctionCall<view, _> as AppearsInFromClause<view>>::Count == Never`
-  --> tests/fail/table_function_rows_from_fields.rs:49:65
+  --> tests/fail/table_function_rows_from_fields.rs:55:65
    |
 LL |     let _ = unnest::<numbers::view, Array<Integer>, _>(vec![2]).select(field);
    |                                                                 ^^^^^^ expected `Never`, found `Once`
