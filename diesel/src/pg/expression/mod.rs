@@ -11,6 +11,7 @@ pub(crate) mod expression_methods;
 pub mod extensions;
 pub mod functions;
 pub(crate) mod helper_types;
+pub(crate) mod null_of;
 pub(crate) mod operators;
 
 mod date_and_time;
@@ -38,6 +39,9 @@ pub mod dsl {
 
     #[doc(inline)]
     pub use super::array::{IntoArrayExpression, array};
+
+    #[doc(inline)]
+    pub use super::null_of::null_of;
 
     #[doc(inline)]
     pub use super::extensions::*;
