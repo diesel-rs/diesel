@@ -34,10 +34,12 @@ pub type Ne<Lhs, Rhs> = NotEq<Lhs, Rhs>;
 
 /// The return type of
 /// [`lhs.eq_any(rhs)`](crate::expression_methods::ExpressionMethods::eq_any())
+/// and [`(lhs_0, lhs_1).eq_any(rhs)`](crate::expression_methods::TupleExpressionMethods::eq_any())
 pub type EqAny<Lhs, Rhs> = Grouped<In<Lhs, <Rhs as AsInExpression<SqlTypeOf<Lhs>>>::InExpression>>;
 
 /// The return type of
 /// [`lhs.ne_all(rhs)`](crate::expression_methods::ExpressionMethods::ne_all())
+/// and [`(lhs_0, lhs_1).ne_all(rhs)`](crate::expression_methods::TupleExpressionMethods::ne_all())
 pub type NeAny<Lhs, Rhs> =
     Grouped<NotIn<Lhs, <Rhs as AsInExpression<SqlTypeOf<Lhs>>>::InExpression>>;
 

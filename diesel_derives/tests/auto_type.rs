@@ -161,6 +161,14 @@ fn test_expression_methods() -> _ {
 }
 
 #[auto_type]
+fn test_tuple_expression_methods() -> _ {
+    let v: &'static [(i32, &'static str)] = &[(42, "Sean")];
+    (users::id, users::name)
+        .eq_any(v)
+        .and((users::id, users::name).ne_all(v))
+}
+
+#[auto_type]
 fn test_boolean_expression_methods() -> _ {
     let v = 42_i32;
     users::id.eq(v).and(users::id.eq(v)).or(users::id.eq(v))

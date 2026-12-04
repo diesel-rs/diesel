@@ -4,10 +4,13 @@ use crate::deserialize::{
     self, CompatibleTupleElement, FromSqlRow, FromStaticSqlRow, Queryable, SqlTypeLikeMarker,
     StaticallySizedRow,
 };
+use crate::expression::array_comparison::{AsInExpression, IntoRowExpression, ManyRows};
+use crate::expression::grouped::Grouped;
 use crate::expression::{
-    AppearsOnTable, Expression, IsContainedInGroupBy, MixedAggregates, QueryMetadata, Selectable,
-    SelectableExpression, TypedExpressionType, ValidGrouping, is_contained_in_group_by,
+    AppearsOnTable, AsExpression, Expression, IsContainedInGroupBy, MixedAggregates, QueryMetadata,
+    Selectable, SelectableExpression, TypedExpressionType, ValidGrouping, is_contained_in_group_by,
 };
+use crate::expression_methods::TupleExpressionMethods;
 use crate::insertable::{CanInsertInSingleQuery, InsertValues, Insertable, InsertableOptionHelper};
 #[cfg(any(
     feature = "__sqlite-shared",
@@ -21,7 +24,7 @@ use crate::query_dsl::load_dsl::CompatibleType;
 use crate::query_source::*;
 use crate::result::QueryResult;
 use crate::row::*;
-use crate::sql_types::{HasSqlType, IntoNullable, Nullable, OneIsNullable, SqlType};
+use crate::sql_types::{HasSqlType, IntoNullable, Nullable, OneIsNullable, SingleValue, SqlType};
 use crate::util::{TupleAppend, TupleSize};
 use alloc::vec::Vec;
 
@@ -395,6 +398,57 @@ macro_rules! tuple_impls {
                 }
             }
 
+            fake_variadic! {
+                $Tuple ->
+                impl<$($T,)+ $($ST,)+> IntoRowExpression<($($ST,)+)> for ($($T,)+)
+                where
+                    $($T: AsExpression<$ST>,)+
+                    $($ST: SqlType + TypedExpressionType,)+
+                {
+                    type Expression = Grouped<($(<$T as AsExpression<$ST>>::Expression,)+)>;
+
+                    fn into_row_expression(self) -> Self::Expression {
+                        Grouped(($(<$T as AsExpression<$ST>>::as_expression(self.$idx),)+))
+                    }
+                }
+            }
+
+            impl<'a, $($T,)+ $($ST,)+> IntoRowExpression<($($ST,)+)> for &'a ($($T,)+)
+            where
+                $(&'a $T: AsExpression<$ST>,)+
+                $($ST: SqlType + TypedExpressionType,)+
+            {
+                type Expression = Grouped<($(<&'a $T as AsExpression<$ST>>::Expression,)+)>;
+
+                fn into_row_expression(self) -> Self::Expression {
+                    Grouped(($(<&'a $T as AsExpression<$ST>>::as_expression(&self.$idx),)+))
+                }
+            }
+
+            impl<__I, __R, $($ST,)+> AsInExpression<($($ST,)+)> for __I
+            where
+                __I: IntoIterator<Item = __R>,
+                __R: IntoRowExpression<($($ST,)+)>,
+                ($($ST,)+): SqlType + TypedExpressionType,
+            {
+                type InExpression = ManyRows<($($ST,)+), __R::Expression>;
+
+                fn as_in_expression(self) -> Self::InExpression {
+                    ManyRows::new(self.into_iter().map(IntoRowExpression::into_row_expression).collect())
+                }
+            }
+
+            fake_variadic! {
+                $Tuple ->
+                impl<$($T,)+> TupleExpressionMethods for ($($T,)+)
+                where
+                    $($T: Expression,)+
+                    $(<$T as Expression>::SqlType: SingleValue,)+
+                    ($($T,)+): Expression,
+                {
+                }
+            }
+
             impl_sql_type!($($T,)*);
 
             fake_variadic! {
@@ -671,6 +725,8 @@ macro_rules! impl_sql_type {
             $T1::IsNull: OneIsNullable<$($is_null)*>,
         {
             type IsNull = <$T1::IsNull as OneIsNullable<$($is_null)*>>::Out;
+
+            const IS_ROW: bool = true;
         }
 
     };
@@ -704,6 +760,8 @@ macro_rules! impl_sql_type {
         where $T1: SqlType,
         {
             type IsNull = $T1::IsNull;
+
+            const IS_ROW: bool = true;
         }
     }
 }
