@@ -20,6 +20,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Fixed
 
+* Fixed `SqliteConnection::remove_wal_hook` leaving SQLite WAL automatic checkpointing disabled; it now restores the default threshold of 1000 pages
 * `#[derive(QueryableByName)]` now respects `#[sql_name]` on table columns
 * Fix SSL mode for MariaDB feature.
 * `AsyncPgConnection` now maps the PostgreSQL connection exception codes that `PgConnection` reports as `DatabaseErrorKind::ClosedConnection` to the same kind
