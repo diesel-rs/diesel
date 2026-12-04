@@ -20,6 +20,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 ### Fixed
 
 * `SqliteConnection`, also wrapped in diesel-async's `SyncConnectionWrapper`, and `PgConnection` are now considered broken by connection pools when the database has a transaction open that Diesel's transaction manager does not track, for example one opened by executing `BEGIN` as SQL text
+* `DebugQuery`'s `Display` and `Debug` implementations no longer return a formatting error for a query that cannot be built, for example an update with an empty changeset. They render the build error instead, so an instrumentation that formats `StartQuery` no longer panics and the call returns the original error such as `EmptyChangeset`
 
 ### Changed
 
