@@ -1,0 +1,22 @@
+error[E0119]: conflicting implementations of trait `TableNotEqual<diesel::pg::table_functions::json_each::view>` for type `users::table`
+  --> tests/fail/table_function_builtin_pair_conflicts.rs:11:1
+   |
+LL | diesel::allow_tables_to_appear_in_same_query!(users, json_each);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: conflicting implementation in crate `diesel`:
+           - impl<T> TableNotEqual<diesel::pg::table_functions::json_each::view> for T
+             where T: diesel::internal::table_macro::UserQuerySource;
+   = note: this error originates in the macro `diesel::allow_tables_to_appear_in_same_query` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0119]: conflicting implementations of trait `TableNotEqual<users::table>` for type `diesel::pg::table_functions::json_each::view`
+  --> tests/fail/table_function_builtin_pair_conflicts.rs:11:1
+   |
+LL | diesel::allow_tables_to_appear_in_same_query!(users, json_each);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: conflicting implementation in crate `diesel`:
+           - impl<T> TableNotEqual<T> for diesel::pg::table_functions::json_each::view
+             where T: diesel::internal::table_macro::UserQuerySource;
+   = note: this error originates in the macro `diesel::allow_tables_to_appear_in_same_query` (in Nightly builds, run with -Z macro-backtrace for more info)
+For more information about this error, try `rustc --explain E0119`.

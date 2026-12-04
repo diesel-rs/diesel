@@ -14,6 +14,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Added
 
+* Added built-in table-valued functions in `diesel::pg::table_functions` that join user tables and views without `allow_tables_to_appear_in_same_query!` declarations
 * Added the PostgreSQL `Jsonpath` SQL type with `String` and `str` support and `diesel print-schema` mapping
 * `diesel print-schema` now generates `diesel::view!` definitions for PostgreSQL materialized views when `include_views` is enabled
 * Added `DatabaseErrorInformation::native_code`, the backend's own error code (MySQL and MariaDB error number, SQLite result code)

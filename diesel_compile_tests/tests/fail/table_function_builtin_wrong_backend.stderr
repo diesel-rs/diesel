@@ -1,0 +1,33 @@
+error[E0277]: `table_functions::pg_get_keywords_utils::pg_get_keywords` is no valid SQL fragment for the `Sqlite` backend
+    --> tests/fail/table_function_builtin_wrong_backend.rs:10:25
+     |
+  LL |         .load::<String>(sqlite_connection)
+     |          ----           ^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |          |
+     |          required by a bound introduced by this call
+     |
+     = note: this usually means that the `Sqlite` database system does not support 
+             this SQL syntax
+help: the trait `QueryFragment<Sqlite, NotSpecialized>` is not implemented for `table_functions::pg_get_keywords_utils::pg_get_keywords`
+      but trait `QueryFragment<Pg, NotSpecialized>` is implemented for it
+    --> ROOT/diesel/src/pg/table_functions.rs
+     |
+ LL | #[crate::declare_sql_function(generate_return_type_helpers = true)]
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = help: for that trait implementation, expected `Pg`, found `Sqlite`
+     = note: required for `FunctionCall<view, pg_get_keywords>` to implement `QueryFragment<Sqlite, SqliteLikeTableFunctions>`
+     = note: 4 redundant requirements hidden
+     = note: required for `SelectStatement<FromClause<_>, _>` to implement `QueryFragment<Sqlite>`
+     = note: required for `SelectStatement<FromClause<_>, _>` to implement `LoadQuery<'_, diesel::SqliteConnection, std::string::String>`
+note: required by a bound in `load`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn load<'query, U>(self, conn: &mut Conn) -> QueryResult<Vec<U>>
+LL |     where
+LL |         Self: LoadQuery<'query, Conn, U>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::load`
+  
+          = note: this error originates in the attribute macro `crate::declare_sql_function` (in Nightly builds, run with -Z macro-backtrace for more info)
+For more information about this error, try `rustc --explain E0277`.

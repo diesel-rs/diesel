@@ -105,6 +105,7 @@ pub mod users {
         }
     }
     impl diesel::internal::table_macro::PlainQuerySource for table {}
+    impl diesel::internal::table_macro::UserQuerySource for table {}
     impl<DB> diesel::query_builder::QueryFragment<DB> for table
     where
         DB: diesel::backend::Backend,

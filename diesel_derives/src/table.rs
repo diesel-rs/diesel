@@ -325,7 +325,16 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         Try enabling a crate level feature to support more columns",
         input.view.table_name
     );
-    let meta = &input.view.meta;
+    let builtin_view = input
+        .view
+        .meta
+        .iter()
+        .any(|attribute| attribute.path().is_ident("__diesel_builtin_view"));
+    let meta = input
+        .view
+        .meta
+        .iter()
+        .filter(|attribute| !attribute.path().is_ident("__diesel_builtin_view"));
     let table_name = &input.view.table_name;
     let imports = if input.view.use_statements.is_empty() {
         vec![parse_quote!(
@@ -409,6 +418,11 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         QuerySourceMacroKind::Table => syn::Ident::new("table", input.view.table_name.span()),
         QuerySourceMacroKind::View => syn::Ident::new("view", input.view.table_name.span()),
     };
+    let user_query_source = (!builtin_view).then(|| {
+        quote::quote! {
+            impl diesel::internal::table_macro::UserQuerySource for #query_source_ident {}
+        }
+    });
 
     let column_defs = input
         .view
@@ -648,6 +662,7 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
             }
 
             impl diesel::internal::table_macro::PlainQuerySource for #query_source_ident {}
+            #user_query_source
 
             impl<DB> diesel::query_builder::QueryFragment<DB> for #query_source_ident where
                 DB: diesel::backend::Backend,
