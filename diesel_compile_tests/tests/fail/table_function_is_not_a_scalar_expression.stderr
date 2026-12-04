@@ -33,11 +33,11 @@ LL |         .select(json_each("[]"))
              AliasedField<S, C>
              baredesc
              barelabel
+             builtin
              catcode
              catdesc
-             diesel::mariadb::returning::old_impl::OldValue<C>
-             diesel::pg::returning::old_impl::Old<C>
-             diesel::pg::table_functions::generate_subscripts::value
+             coll
+             compile_options
            and N others
    = note: required for `SelectStatement<FromClause<table>>` to implement `SelectDsl<FunctionCall<view, json_each<_>>>`
 
@@ -92,11 +92,11 @@ error[E0277]: the trait bound `FunctionCall<view, _>: ValidGrouping<()>` is not 
                AliasedField<S, C>
                baredesc
                barelabel
+               builtin
                catcode
                catdesc
-               diesel::mariadb::returning::old_impl::OldValue<C>
-               diesel::pg::returning::old_impl::Old<C>
-               diesel::pg::table_functions::generate_subscripts::value
+               coll
+               compile_options
              and N others
      = note: required for `SelectStatement<FromClause<table>, _>` to implement `Query`
      = note: required for `SelectStatement<FromClause<table>, _>` to implement `LoadQuery<'_, _, std::string::String>`

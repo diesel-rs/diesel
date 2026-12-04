@@ -30,11 +30,11 @@ LL |     int_primary_key::table.find("1");
              AliasedField<S, C>
              baredesc
              barelabel
+             builtin
              catcode
              catdesc
-             diesel::mariadb::returning::old_impl::OldValue<C>
-             diesel::pg::returning::old_impl::Old<C>
-             diesel::pg::table_functions::generate_subscripts::value
+             coll
+             compile_options
            and N others
    = note: required for `&str` to implement `ValidGrouping<()>`
    = note: 1 redundant requirement hidden
@@ -73,11 +73,11 @@ LL |     string_primary_key::table.find(1);
              AliasedField<S, C>
              baredesc
              barelabel
+             builtin
              catcode
              catdesc
-             diesel::mariadb::returning::old_impl::OldValue<C>
-             diesel::pg::returning::old_impl::Old<C>
-             diesel::pg::table_functions::generate_subscripts::value
+             coll
+             compile_options
            and N others
    = note: required for `Eq<id, {integer}>` to implement `ValidGrouping<()>`
    = note: required for `Grouped<Eq<id, {integer}>>` to implement `NonAggregate`
