@@ -7,7 +7,8 @@ use sqlite_wasm_rs as ffi;
 
 use crate::result::{DatabaseErrorKind, Error, QueryResult};
 use alloc::boxed::Box;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
+use core::ffi as libc;
 use core::ops::Deref;
 use core::ptr::NonNull;
 
@@ -25,6 +26,8 @@ enum State {
     Empty,
     /// SQLite failed to allocate the output buffer.
     AllocationFailed,
+    /// SQLite failed to read the database, for example because it is locked.
+    Failed { code: libc::c_int, message: String },
 }
 
 impl SerializedDatabase {
@@ -51,23 +54,33 @@ impl SerializedDatabase {
         }
     }
 
+    /// Creates a `SerializedDatabase` that reports the SQLite error with the
+    /// given extended result code and message when accessed.
+    pub(crate) fn failed(code: libc::c_int, message: String) -> Self {
+        Self {
+            state: State::Failed { code, message },
+        }
+    }
+
     /// Returns a slice of the serialized database.
     ///
     /// # Panics
     ///
-    /// Panics if SQLite failed to allocate the buffer holding the serialized database, or if it reported a size this platform cannot address.
+    /// Panics if SQLite failed to read the database (for example because another connection locks it), if it failed to allocate the buffer holding the serialized database, or if it reported a size this platform cannot address.
     #[deprecated(note = "Use `SerializedDatabase::try_as_slice` instead")]
     #[cfg(all(feature = "with-deprecated", not(feature = "without-deprecated")))]
     pub fn as_slice(&self) -> &[u8] {
         self.expect_slice()
     }
 
-    /// Returns a slice of the serialized database, the out of memory error if
-    /// SQLite failed to allocate the buffer holding it, or a conversion error
-    /// if SQLite reported a size this platform cannot address.
+    /// Returns a slice of the serialized database, the SQLite error if SQLite
+    /// failed to read the database (for example because another connection
+    /// locks it), the out of memory error if SQLite failed to allocate the
+    /// buffer holding it, or a conversion error if SQLite reported a size this
+    /// platform cannot address.
     pub fn try_as_slice(&self) -> QueryResult<&[u8]> {
-        match self.state {
-            State::Owned { data, len } => {
+        match &self.state {
+            &State::Owned { data, len } => {
                 // `from_raw_parts` requires a length no larger than `isize::MAX`.
                 let len = isize::try_from(len).map_err(Error::IntegerConversion)?;
                 let len = usize::try_from(len).map_err(Error::IntegerConversion)?;
@@ -79,6 +92,9 @@ impl SerializedDatabase {
                 DatabaseErrorKind::Unknown,
                 Box::new("out of memory".to_string()),
             )),
+            State::Failed { code, message } => {
+                Err(super::stmt::sqlite_error(*code, message.clone()))
+            }
         }
     }
 
@@ -95,9 +111,11 @@ impl Deref for SerializedDatabase {
 
     /// Returns a slice of the serialized database.
     ///
-    /// Panics if SQLite failed to allocate the buffer holding the serialized
-    /// database or reported a size this platform cannot address, use
-    /// [`try_as_slice`](Self::try_as_slice) to handle those failures instead.
+    /// Panics if SQLite failed to read the database (for example because
+    /// another connection locks it), failed to allocate the buffer holding
+    /// the serialized database or reported a size this platform cannot
+    /// address, use [`try_as_slice`](Self::try_as_slice) to handle those
+    /// failures instead.
     fn deref(&self) -> &Self::Target {
         self.expect_slice()
     }

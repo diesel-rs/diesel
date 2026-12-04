@@ -584,8 +584,9 @@ impl SqliteConnection {
     /// # Returns
     ///
     /// This function returns a [`SerializedDatabase`] wrapping the serialized
-    /// bytes. If SQLite fails to allocate the buffer holding them, the failure
-    /// is reported by [`SerializedDatabase::try_as_slice`].
+    /// bytes. If SQLite fails to read the database (for example because another
+    /// connection locks it) or to allocate the buffer holding the bytes, the
+    /// failure is reported by [`SerializedDatabase::try_as_slice`].
     pub fn serialize_database_to_buffer(&mut self) -> SerializedDatabase {
         self.raw_connection.serialize()
     }
@@ -1283,6 +1284,46 @@ mod tests {
 
         assert!(serialized.is_empty());
         assert!(serialized.try_as_slice().unwrap().is_empty());
+    }
+
+    #[cfg(not(any(all(target_family = "wasm", target_os = "unknown"), miri)))]
+    #[diesel_test_helper::test]
+    fn database_serialize_reports_a_locked_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("serialize.db");
+        let path = path.to_str().unwrap();
+        let conn = &mut SqliteConnection::establish(path).unwrap();
+        conn.batch_execute("CREATE TABLE serialize_notes (id INTEGER PRIMARY KEY)")
+            .unwrap();
+
+        // A second connection holds an exclusive lock (rollback journal mode).
+        let other = &mut SqliteConnection::establish(path).unwrap();
+        other.batch_execute("BEGIN EXCLUSIVE").unwrap();
+
+        let serialized = conn.serialize_database_to_buffer();
+        let error = serialized.try_as_slice().unwrap_err();
+
+        assert_eq!(format_error(&error), "database is locked");
+        let crate::result::Error::DatabaseError(_, info) = &error else {
+            panic!("expected a database error, got {error:?}");
+        };
+        assert_eq!(info.native_code(), Some(ffi::SQLITE_BUSY));
+
+        #[cfg(feature = "std")]
+        {
+            let payload = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+                core::hint::black_box(serialized.len());
+            }))
+            .expect_err("accessing a failed serialization did not panic");
+            let message = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .unwrap_or_default();
+            assert_eq!(
+                message,
+                "Cannot access the serialized database: database is locked"
+            );
+        }
     }
 
     #[cfg(all(

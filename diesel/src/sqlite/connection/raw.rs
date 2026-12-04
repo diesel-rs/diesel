@@ -308,11 +308,26 @@ impl RawConnection {
             )
         };
         // SQLite returns null with size zero for a valid empty deserialized
-        // database and null with a nonzero size when the output allocation
-        // fails. `SerializedDatabase` reports the failure when accessed.
+        // database and null with a positive size when the output allocation
+        // fails. It returns null with size -1 when it cannot read the size of
+        // the database, for example when another connection holds a lock.
+        // Only that path records an error on the connection, so the error is
+        // read only for a negative size. `SerializedDatabase` reports the
+        // failure when accessed.
         let data = match core::ptr::NonNull::new(data_ptr) {
             Some(data) => data,
             None if size == 0 => return SerializedDatabase::empty(),
+            None if size < 0 => {
+                let raw_connection = self.internal_connection.as_ptr();
+                let code = super::stmt::last_error_code(raw_connection);
+                // SQLite does not record a failed allocation of the PRAGMA
+                // statement text, so no error means that it ran out of memory.
+                if code == ffi::SQLITE_OK {
+                    return SerializedDatabase::allocation_failed();
+                }
+                let message = super::stmt::last_error_message(raw_connection);
+                return SerializedDatabase::failed(code, message);
+            }
             None => return SerializedDatabase::allocation_failed(),
         };
         // SAFETY: SQLite transferred an exclusive allocation holding `size` initialized bytes.
