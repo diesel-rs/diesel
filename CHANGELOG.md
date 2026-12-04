@@ -20,6 +20,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Fixed
 
+* Batch SQLite inserts with default values and `RETURNING` now skip rows ignored by `ON CONFLICT DO NOTHING` or `INSERT OR IGNORE` instead of returning `NotFound` and rolling back the batch
 * `#[derive(QueryableByName)]` now respects `#[sql_name]` on table columns
 * Fix SSL mode for MariaDB feature.
 * `AsyncPgConnection` now maps the PostgreSQL connection exception codes that `PgConnection` reports as `DatabaseErrorKind::ClosedConnection` to the same kind
