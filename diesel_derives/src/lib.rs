@@ -1053,6 +1053,7 @@ fn derive_selectable_inner(input: proc_macro2::TokenStream) -> proc_macro2::Toke
 /// * `#[diesel(postgres_type(oid = 42, array_oid = 142))]`, specifies support for a
 ///   postgresql type with the given `oid` and `array_oid`. This variant
 ///   should only be used with types that have a stable OID.
+///   Add `name = "TypeName"` to use this type in a table function's PostgreSQL column definitions.
 /// * `#[diesel(sqlite_type(name = "TypeName"))]`, specifies support for a sqlite type
 ///   with the given name. `TypeName` needs to be one of the possible values
 ///   in `SqliteType`
@@ -2251,7 +2252,7 @@ const AUTO_TYPE_DEFAULT_FUNCTION_TYPE_CASE: dsl_auto_type::Case = dsl_auto_type:
 /// - `#[named_parameters = true/false]`
 ///   - Allows overriding the block-level `named_parameters` setting. Useful to opt individual
 ///     functions in or out of passing parameters to the SQL function by name.
-/// - `#[query_source(relation)]` or `#[query_source(relation, base_type)]`
+/// - `#[query_source(relation)]`, `#[query_source(relation, base_type)]` or `#[query_source(relation, column_definitions)]`
 ///   - Indicates that the function returns a set of rows and is called in the
 ///     `FROM` clause. See [Functions in the `FROM` clause](#functions-in-the-from-clause).
 ///
@@ -2317,6 +2318,8 @@ const AUTO_TYPE_DEFAULT_FUNCTION_TYPE_CASE: dsl_auto_type::Case = dsl_auto_type:
 /// `#[query_source(relation, base_type)]` with a relation of exactly one column.
 /// On PostgreSQL the call then renders that column's name as a column alias,
 /// `generate_series($1, $2) AS "series"("value")`.
+///
+/// Functions returning PostgreSQL `record` use `#[query_source(relation, column_definitions)]`, which renders the view's column names and PostgreSQL type names in declaration order.
 ///
 /// A polymorphic declaration may name a generic parameter with `#[query_source(R)]` and return `R::SqlType`.
 /// Bound `R` by `diesel::query_source::TableFunctionRelation`, or by `diesel::query_source::SingleColumnRelation<ColumnSqlType = ST>` for a single-column result linked to an argument's SQL type `ST`.

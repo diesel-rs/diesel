@@ -36,7 +36,7 @@ impl Parse for Attr {
 }
 
 pub enum PostgresType {
-    Fixed(LitInt, LitInt),
+    Fixed(LitInt, LitInt, Option<LitStr>),
     Lookup(LitStr, Option<LitStr>),
 }
 
@@ -72,16 +72,31 @@ impl PostgresType {
             "the correct format looks like either `#[diesel({POSTGRES_TYPE_NOTE})]` or `#[diesel({POSTGRES_TYPE_NOTE_ID})]`"
         );
 
-        if let Some((_, name)) = name {
-            if let Some((oid, _)) = oid {
-                Err(syn::Error::new(
-                    oid.span(),
-                    format!("unexpected `oid` when `name` is present\nhelp: {help}"),
-                ))
-            } else if let Some((array_oid, _)) = array_oid {
+        if let Some((_, oid)) = oid {
+            if let Some((schema, _)) = schema {
+                return Err(syn::Error::new(
+                    schema.span(),
+                    format!("unexpected `schema` when `oid` is present\nhelp: {help}"),
+                ));
+            }
+            let Some((_, array_oid)) = array_oid else {
+                return Err(syn::Error::new(
+                    input.span(),
+                    format!(
+                        "expected `oid` and `array_oid` attribute or `name` attribute\nhelp: {help}"
+                    ),
+                ));
+            };
+            Ok(PostgresType::Fixed(
+                oid,
+                array_oid,
+                name.map(|(_, name)| name),
+            ))
+        } else if let Some((_, name)) = name {
+            if let Some((array_oid, _)) = array_oid {
                 Err(syn::Error::new(
                     array_oid.span(),
-                    format!("unexpected `array_oid` when `name` is present\nhelp: {help}"),
+                    format!("expected `oid` beside `array_oid`\nhelp: {help}"),
                 ))
             } else {
                 Ok(PostgresType::Lookup(name, schema.map(|s| s.1)))
@@ -95,8 +110,6 @@ impl PostgresType {
                     lit.value()
                 ),
             ))
-        } else if let (Some((_, oid)), Some((_, array_oid))) = (oid, array_oid) {
-            Ok(PostgresType::Fixed(oid, array_oid))
         } else {
             Err(syn::Error::new(
                 input.span(),
@@ -104,6 +117,53 @@ impl PostgresType {
                     "expected `oid` and `array_oid` attribute or `name` attribute\nhelp: {help}"
                 ),
             ))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PostgresType;
+
+    #[test]
+    fn fixed_type_preserves_its_name_and_oids() {
+        let parsed =
+            syn::parse_str::<PostgresType>(r#"name = "char", oid = 18, array_oid = 1002"#).unwrap();
+        let PostgresType::Fixed(oid, array_oid, Some(name)) = parsed else {
+            panic!("expected fixed metadata");
+        };
+        assert_eq!(oid.base10_parse::<u32>().unwrap(), 18);
+        assert_eq!(array_oid.base10_parse::<u32>().unwrap(), 1002);
+        assert_eq!(name.value(), "char");
+    }
+
+    #[test]
+    fn fixed_type_without_name_remains_supported() {
+        assert!(matches!(
+            syn::parse_str::<PostgresType>("oid = 18, array_oid = 1002").unwrap(),
+            PostgresType::Fixed(_, _, None)
+        ));
+    }
+
+    #[test]
+    fn named_type_preserves_its_schema() {
+        let parsed =
+            syn::parse_str::<PostgresType>(r#"name = "custom", schema = "types""#).unwrap();
+        let PostgresType::Lookup(name, Some(schema)) = parsed else {
+            panic!("expected metadata lookup");
+        };
+        assert_eq!(name.value(), "custom");
+        assert_eq!(schema.value(), "types");
+    }
+
+    #[test]
+    fn fixed_type_requires_both_oids_and_rejects_schema() {
+        for attributes in [
+            r#"name = "char", oid = 18"#,
+            r#"name = "char", array_oid = 1002"#,
+            r#"name = "char", oid = 18, array_oid = 1002, schema = "types""#,
+        ] {
+            assert!(syn::parse_str::<PostgresType>(attributes).is_err());
         }
     }
 }

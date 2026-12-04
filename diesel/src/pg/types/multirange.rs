@@ -12,21 +12,29 @@ use std::io::Write;
 
 // from `SELECT oid, typname FROM pg_catalog.pg_type where typname LIKE '%multirange'`;
 macro_rules! multirange_has_sql_type {
-    ($ty:ty, $oid:expr_2021, $array_oid:expr_2021) => {
+    ($ty:ty, $oid:expr_2021, $array_oid:expr_2021, $name:literal) => {
         #[cfg(feature = "postgres_backend")]
         impl HasSqlType<$ty> for Pg {
             fn metadata(_: &mut Self::MetadataLookup) -> PgTypeMetadata {
                 PgTypeMetadata::new($oid, $array_oid)
             }
         }
+
+        impl PgTypeName for $ty {
+            fn walk_type_name<DB: crate::backend::Backend>(
+                mut output: crate::query_builder::AstPass<'_, '_, DB>,
+            ) -> crate::QueryResult<()> {
+                output.push_identifier($name)
+            }
+        }
     };
 }
-multirange_has_sql_type!(Datemultirange, 4535, 6155);
-multirange_has_sql_type!(Int4multirange, 4451, 6150);
-multirange_has_sql_type!(Int8multirange, 4536, 6157);
-multirange_has_sql_type!(Nummultirange, 4532, 6151);
-multirange_has_sql_type!(Tsmultirange, 4533, 6152);
-multirange_has_sql_type!(Tstzmultirange, 4534, 6153);
+multirange_has_sql_type!(Datemultirange, 4535, 6155, "datemultirange");
+multirange_has_sql_type!(Int4multirange, 4451, 6150, "int4multirange");
+multirange_has_sql_type!(Int8multirange, 4536, 6157, "int8multirange");
+multirange_has_sql_type!(Nummultirange, 4532, 6151, "nummultirange");
+multirange_has_sql_type!(Tsmultirange, 4533, 6152, "tsmultirange");
+multirange_has_sql_type!(Tstzmultirange, 4534, 6153, "tstzmultirange");
 
 macro_rules! multirange_as_expression {
     ($ty:ty, $sql_type:ty) => {

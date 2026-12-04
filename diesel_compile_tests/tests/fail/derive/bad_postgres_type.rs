@@ -33,13 +33,8 @@ struct Type5;
 struct Type6;
 
 #[derive(SqlType)]
-#[diesel(postgres_type(name = "foo", oid = 2, array_oid = 3))]
-//~^ ERROR: unexpected `oid` when `name` is present
-struct Type7;
-
-#[derive(SqlType)]
 #[diesel(postgres_type(name = "foo", array_oid = 3))]
-//~^ ERROR: unexpected `array_oid` when `name` is present
+//~^ ERROR: expected `oid` beside `array_oid`
 struct Type8;
 
 #[derive(SqlType)]

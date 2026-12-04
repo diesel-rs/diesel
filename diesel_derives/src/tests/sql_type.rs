@@ -80,3 +80,81 @@ pub(crate) fn sql_type_enum() {
         name,
     );
 }
+
+#[test]
+fn sql_type_fixed_name_keeps_fixed_metadata() {
+    let output = crate::sql_type::derive(syn::parse_quote! {
+        #[diesel(postgres_type(oid = 18, array_oid = 1002, name = "char"))]
+        struct Character;
+    })
+    .unwrap()
+    .to_string();
+
+    assert!(
+        output.contains(
+            &quote::quote! {
+                impl diesel::sql_types::PgTypeName for Character
+            }
+            .to_string()
+        )
+    );
+    assert!(
+        output.contains(
+            &quote::quote! {
+                output.push_identifier("char")
+            }
+            .to_string()
+        )
+    );
+    assert!(
+        output.contains(
+            &quote::quote! {
+                diesel::pg::PgTypeMetadata::new(18, 1002)
+            }
+            .to_string()
+        )
+    );
+    assert!(!output.contains("lookup_type"));
+}
+
+#[test]
+fn sql_type_lookup_name_quotes_schema_separately() {
+    let output = crate::sql_type::derive(syn::parse_quote! {
+        #[diesel(postgres_type(name = "custom", schema = "types"))]
+        struct Custom;
+    })
+    .unwrap()
+    .to_string();
+
+    assert!(
+        output.contains(
+            &quote::quote! {
+                output.push_identifier("types")?;
+                output.push_sql(".");
+                output.push_identifier("custom")
+            }
+            .to_string()
+        )
+    );
+    assert!(
+        output.contains(
+            &quote::quote! {
+                lookup.lookup_type("custom", Some("types"))
+            }
+            .to_string()
+        )
+    );
+}
+
+#[test]
+fn sql_type_oid_only_has_no_type_name() {
+    let output = crate::sql_type::derive(syn::parse_quote! {
+        #[diesel(postgres_type(oid = 18, array_oid = 1002))]
+        struct Character;
+    })
+    .unwrap()
+    .to_string();
+
+    assert!(!output.contains("PgTypeName"));
+    assert!(output.contains("PgTypeMetadata"));
+}

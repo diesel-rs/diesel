@@ -1,0 +1,32 @@
+error[E0599]: the method `to_string` exists for struct `DebugQuery<'_, SelectStatement<_, _>, Sqlite>`, but its trait bounds were not satisfied
+  --> tests/fail/table_function_pg_forms_wrong_backend.rs:22:70
+   |
+LL |     let _ = diesel::debug_query::<diesel::sqlite::Sqlite, _>(&query).to_string();
+   |                                                                      ^^^^^^^^^ method cannot be called on `DebugQuery<'_, SelectStatement<_, _>, Sqlite>` due to unsatisfied trait bounds
+   |
+  ::: ROOT/diesel/src/query_builder/debug_query.rs
+   |
+LL | pub struct DebugQuery<'a, T: 'a, DB> {
+   | ------------------------------------ doesn't satisfy `_: Display` or `_: ToString`
+   |
+   = note: the following trait bounds were not satisfied:
+           `diesel::query_builder::DebugQuery<'_, diesel::internal::table_macro::SelectStatement<diesel::internal::table_macro::FromClause<FunctionCall<records::view, record_rows<SqlLiteral<diesel::sql_types::Text>>>>, diesel::query_builder::select_clause::SelectClause<records::columns::number>>, Sqlite>: std::fmt::Display`
+           which is required by `diesel::query_builder::DebugQuery<'_, diesel::internal::table_macro::SelectStatement<diesel::internal::table_macro::FromClause<FunctionCall<records::view, record_rows<SqlLiteral<diesel::sql_types::Text>>>>, diesel::query_builder::select_clause::SelectClause<records::columns::number>>, Sqlite>: ToString`
+
+   
+error[E0599]: the method `to_string` exists for struct `DebugQuery<'_, SelectStatement<_, _>, Mysql>`, but its trait bounds were not satisfied
+  --> tests/fail/table_function_pg_forms_wrong_backend.rs:26:68
+   |
+LL |     let _ = diesel::debug_query::<diesel::mysql::Mysql, _>(&query).to_string();
+   |                                                                    ^^^^^^^^^ method cannot be called on `DebugQuery<'_, SelectStatement<_, _>, Mysql>` due to unsatisfied trait bounds
+   |
+  ::: ROOT/diesel/src/query_builder/debug_query.rs
+   |
+LL | pub struct DebugQuery<'a, T: 'a, DB> {
+   | ------------------------------------ doesn't satisfy `_: Display` or `_: ToString`
+   |
+   = note: the following trait bounds were not satisfied:
+           `diesel::query_builder::DebugQuery<'_, diesel::internal::table_macro::SelectStatement<diesel::internal::table_macro::FromClause<FunctionCall<records::view, record_rows<SqlLiteral<diesel::sql_types::Text>>>>, diesel::query_builder::select_clause::SelectClause<records::columns::number>>, Mysql>: std::fmt::Display`
+           which is required by `diesel::query_builder::DebugQuery<'_, diesel::internal::table_macro::SelectStatement<diesel::internal::table_macro::FromClause<FunctionCall<records::view, record_rows<SqlLiteral<diesel::sql_types::Text>>>>, diesel::query_builder::select_clause::SelectClause<records::columns::number>>, Mysql>: ToString`
+
+   For more information about this error, try `rustc --explain E0599`.

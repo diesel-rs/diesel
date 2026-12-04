@@ -77,11 +77,11 @@ struct ExpandedSqlFunction {
     return_type_helper_module_path: Option<Path>,
 }
 
-/// `#[query_source(relation)]` or `#[query_source(relation, base_type)]`
+/// A relation and its optional column naming mode.
 struct QuerySourceDecl {
     span: Span,
     relation: Path,
-    base_type: Option<Ident>,
+    column_mode: Option<Ident>,
 }
 
 fn expand_one(
@@ -439,11 +439,11 @@ fn expand_nonvariadic(
         SqlFunctionAttribute::QuerySource {
             ident,
             relation,
-            base_type,
+            column_mode,
         } => Some(QuerySourceDecl {
             span: ident.span(),
             relation: relation.clone(),
-            base_type: base_type.clone(),
+            column_mode: column_mode.clone(),
         }),
         _ => None,
     });
@@ -848,11 +848,14 @@ fn expand_nonvariadic(
     let query_source_impls = query_source.as_ref().map(|query_source| {
         let QuerySourceDecl {
             relation,
-            base_type,
+            column_mode,
             ..
         } = query_source;
-        let column_aliases = match base_type {
-            Some(base_type) => quote::quote_spanned! {base_type.span()=>
+        let column_aliases = match column_mode {
+            Some(mode) if mode == "column_definitions" => quote::quote_spanned! {mode.span()=>
+                type ColumnAliases = diesel::internal::table_functions::ColumnDefinitions;
+            },
+            Some(mode) => quote::quote_spanned! {mode.span()=>
                 type ColumnAliases = diesel::internal::table_functions::BaseTypeColumnAlias;
             },
             None => quote! {
@@ -867,6 +870,13 @@ fn expand_nonvariadic(
         let typed_return = generic_relation.as_ref().map(|_| {
             quote!(#return_type: diesel::expression::TypedExpressionType,)
         });
+        let single_column_check = column_mode.as_ref().filter(|mode| *mode == "base_type").map(|mode| {
+            quote::quote_spanned! {mode.span()=>
+                let _: ::core::marker::PhantomData<
+                    <#relation_type as diesel::query_source::SingleColumnRelation>::ColumnSqlType,
+                > = ::core::marker::PhantomData;
+            }
+        });
         let (declared_impl_generics, _, declared_where_clause) = declared_generics.split_for_impl();
         let return_type_check = quote::quote_spanned! {return_type.span()=>
             const _: () = {
@@ -874,6 +884,7 @@ fn expand_nonvariadic(
                 fn __diesel_the_return_type_is_the_sql_type_of_the_relation #declared_impl_generics ()
                 #declared_where_clause
                 {
+                    #single_column_check
                     let _: ::core::marker::PhantomData<
                         <#relation_type as diesel::query_builder::AsQuery>::SqlType,
                     > = ::core::marker::PhantomData::<#return_type>;
@@ -2151,7 +2162,7 @@ enum SqlFunctionAttribute {
     QuerySource {
         ident: Ident,
         relation: Path,
-        base_type: Option<Ident>,
+        column_mode: Option<Ident>,
     },
     Other(Attribute),
 }
@@ -2293,15 +2304,16 @@ impl SqlFunctionAttribute {
                 })?,
                 "query_source" => {
                     let relation = input.parse::<Path>()?;
-                    let base_type = if input.is_empty() {
+                    let column_mode = if input.is_empty() {
                         None
                     } else {
                         let _ = input.parse::<Token![,]>()?;
                         let key = input.parse::<Ident>()?;
-                        if key != "base_type" || !input.is_empty() {
+                        if (key != "base_type" && key != "column_definitions") || !input.is_empty()
+                        {
                             return Err(syn::Error::new(
                                 key.span(),
-                                "the correct format is `#[query_source(relation)]` or `#[query_source(relation, base_type)]`",
+                                "expected `#[query_source(relation)]`, `#[query_source(relation, base_type)]` or `#[query_source(relation, column_definitions)]`",
                             ));
                         }
                         Some(key)
@@ -2309,7 +2321,7 @@ impl SqlFunctionAttribute {
                     Self::QuerySource {
                         ident: name,
                         relation,
-                        base_type,
+                        column_mode,
                     }
                 }
                 "backends" => BackendRestriction::parse_backends(input, name)
