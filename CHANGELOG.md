@@ -27,6 +27,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `diesel print-schema` no longer treats a user-defined PostgreSQL type as a type provided by Diesel if it has the same name as one, like an enum named `range`, `money` or `interval`, or a domain named `longtext` that is selected by `pg_domains_as_custom_types`. Such types now get a definition in the `sql_types` module like any other custom type
 * Correctly validate the connection in the `mobc` connection handler in diesel-async
 * `SqliteConnection` now reports the error in `InstrumentationEvent::FinishQuery` when stepping through loaded rows fails, and emits `FinishQuery` with the error when binding the query parameters fails
+* Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
 
 ### Changed
