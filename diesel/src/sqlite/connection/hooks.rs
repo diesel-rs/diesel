@@ -220,7 +220,12 @@ impl SqliteConnection {
     /// Registering this hook disables SQLite's automatic checkpointing, which
     /// is itself implemented as a WAL hook. Until
     /// [`remove_wal_hook`](Self::remove_wal_hook) is called, the callback is
-    /// responsible for checkpointing the WAL itself.
+    /// responsible for checkpointing the WAL itself. For example, once
+    /// `n_pages` reaches 1000, call
+    /// [`wal_checkpoint`](SqliteConnection::wal_checkpoint) with
+    /// [`WalCheckpointMode::Passive`](crate::sqlite::WalCheckpointMode::Passive)
+    /// as shown below. Passive checkpoints do not wait for readers, matching
+    /// SQLite's default auto-checkpoint behavior.
     /// `PRAGMA wal_autocheckpoint` installs its own WAL hook and overwrites
     /// this one. A panic in the callback aborts the process.
     ///
@@ -238,13 +243,13 @@ impl SqliteConnection {
     /// # conn.batch_execute("PRAGMA journal_mode = WAL;").unwrap();
     /// conn.on_wal(|conn, db_name, n_pages| {
     ///     println!("WAL for {db_name}: {n_pages} pages");
-    ///     if n_pages > 1000 {
-    ///         // The connection may be used here, e.g. to force a checkpoint.
+    ///     if n_pages >= 1000 {
+    ///         // Match SQLite's default auto-checkpoint behavior.
     ///         unsafe {
     ///             // SAFETY: This is safe as long as we don't move or replace out the
     ///             // inner SqliteConnection. None of the functions defined on SqliteConnection
     ///             // do that
-    ///             let _ = conn.inner_mut().wal_checkpoint(None, WalCheckpointMode::Truncate);
+    ///             let _ = conn.inner_mut().wal_checkpoint(None, WalCheckpointMode::Passive);
     ///         }
     ///     }
     /// });

@@ -729,6 +729,9 @@ impl RawConnection {
         }
 
         unsafe {
+            // 1000 is SQLite's default auto-checkpoint threshold
+            // (`SQLITE_DEFAULT_WAL_AUTOCHECKPOINT`).
+            // https://sqlite.org/c3ref/wal_autocheckpoint.html
             ffi::sqlite3_wal_autocheckpoint(self.internal_connection.as_ptr(), 1000);
         }
         self.hooks.wal_hook = None;
