@@ -1,8 +1,9 @@
 use crate::backend::{Backend, DieselReserveSpecialization, SqlDialect, sql_dialect};
 use crate::expression::grouped::Grouped;
 use crate::expression::{AppearsOnTable, Expression};
+use crate::query_builder::insert_statement::{DefaultValues, InsertFromSelect};
 use crate::query_builder::{
-    AstPass, BatchInsert, InsertStatement, NoFromClause, QueryFragment, QueryId,
+    AstPass, BatchInsert, InsertStatement, NoFromClause, QueryFragment, QueryId, SingleQueryBatch,
     UndecoratedInsertRecord, ValuesClause,
 };
 use crate::query_source::{Column, Table};
@@ -113,6 +114,233 @@ where
 {
     fn rows_to_insert(&self) -> Option<usize> {
         Some(1)
+    }
+}
+
+/// Marker: the values contain a defaultable (default-valued) column.
+///
+/// Moved here from `insert_with_default_for_sqlite` so backend-generic
+/// construction (`Insertable::values`) can decide, at the type level,
+/// whether a batch goes through the single-statement path
+/// (`SingleQueryBatch`) or stays a plain `BatchInsert` (split per-row
+/// via the SQLite dispatch). The `Out` projection is the decision:
+/// `No` wraps, `Yes` does not.
+#[allow(missing_debug_implementations, missing_copy_implementations)]
+pub struct Yes;
+
+impl Default for Yes {
+    fn default() -> Self {
+        Yes
+    }
+}
+
+/// Marker: the values contain no defaultable column.
+#[allow(missing_debug_implementations, missing_copy_implementations)]
+pub struct No;
+
+impl Default for No {
+    fn default() -> Self {
+        No
+    }
+}
+
+// These markers and traits are `pub` because they appear in bounds of the
+// `pub` `Insertable` impls below; `pub(crate)` would trip `private_bounds`.
+// They are not intended for downstream use.
+pub trait Any<Rhs> {
+    /// The combined marker: `No` only when both sides are `No`.
+    type Out: Any<Yes> + Any<No>;
+}
+
+impl Any<No> for No {
+    type Out = No;
+}
+
+impl Any<Yes> for No {
+    type Out = Yes;
+}
+
+impl Any<No> for Yes {
+    type Out = Yes;
+}
+
+impl Any<Yes> for Yes {
+    type Out = Yes;
+}
+
+/// Whether a set of insert values contains a defaultable (default-valued)
+/// column, as the `Out` marker: `No` when it does not, `Yes` when it does.
+pub trait ContainsDefaultableValue {
+    type Out: Any<Yes> + Any<No>;
+}
+
+impl<C, B> ContainsDefaultableValue for ColumnInsertValue<C, B> {
+    type Out = No;
+}
+
+impl<I> ContainsDefaultableValue for DefaultableColumnInsertValue<I> {
+    type Out = Yes;
+}
+
+impl<I, const SIZE: usize> ContainsDefaultableValue for [I; SIZE]
+where
+    I: ContainsDefaultableValue,
+{
+    type Out = I::Out;
+}
+
+impl<I, T> ContainsDefaultableValue for ValuesClause<I, T>
+where
+    I: ContainsDefaultableValue,
+{
+    type Out = I::Out;
+}
+
+impl<T> ContainsDefaultableValue for &T
+where
+    T: ContainsDefaultableValue,
+{
+    type Out = T::Out;
+}
+
+// A SELECT supplies every column; nothing in it is defaultable.
+impl<S, C> ContainsDefaultableValue for InsertFromSelect<S, C> {
+    type Out = No;
+}
+
+// `DEFAULT VALUES` is all-defaults, so it stays a plain `BatchInsert`
+// (the `Yes` path) — exactly the container it had before this change.
+impl ContainsDefaultableValue for DefaultValues {
+    type Out = Yes;
+}
+
+macro_rules! tuple_impls {
+        ($(
+            $Tuple:tt {
+                $(($idx:tt) -> $T:ident, $ST:ident, $TT:ident,)+
+            }
+        )+) => {
+            $(
+                impl_contains_defaultable_value!($($T,)*);
+            )*
+        }
+    }
+
+macro_rules! impl_contains_defaultable_value {
+      (
+        @build
+        start_ts = [$($ST: ident,)*],
+        ts = [$T1: ident,],
+        bounds = [$($bounds: tt)*],
+        out = [$($out: tt)*],
+    )=> {
+        impl<$($ST,)*> ContainsDefaultableValue for ($($ST,)*)
+        where
+            $($ST: ContainsDefaultableValue,)*
+            $($bounds)*
+            $T1::Out: Any<$($out)*>,
+        {
+            type Out = <$T1::Out as Any<$($out)*>>::Out;
+        }
+
+    };
+    (
+        @build
+        start_ts = [$($ST: ident,)*],
+        ts = [$T1: ident, $($T: ident,)+],
+        bounds = [$($bounds: tt)*],
+        out = [$($out: tt)*],
+    )=> {
+        impl_contains_defaultable_value! {
+            @build
+            start_ts = [$($ST,)*],
+            ts = [$($T,)*],
+            bounds = [$($bounds)* $T1::Out: Any<$($out)*>,],
+            out = [<$T1::Out as Any<$($out)*>>::Out],
+        }
+    };
+    ($T1: ident, $($T: ident,)+) => {
+        impl_contains_defaultable_value! {
+            @build
+            start_ts = [$T1, $($T,)*],
+            ts = [$($T,)*],
+            bounds = [],
+            out = [$T1::Out],
+        }
+    };
+    ($T1: ident,) => {
+        impl<$T1> ContainsDefaultableValue for ($T1,)
+        where $T1: ContainsDefaultableValue,
+        {
+            type Out = <$T1 as ContainsDefaultableValue>::Out;
+        }
+    }
+}
+
+crate::for_each_tuple!(tuple_impls);
+
+/// Selects the batch-insert container for a set of values based on
+/// whether they contain a defaultable (default-valued) column.
+///
+/// Implemented for the `No`/`Yes` markers — distinct concrete types,
+/// so the two impls never overlap: `No` values are wrapped in
+/// `SingleQueryBatch` (single-statement path on SQLite); `Yes`
+/// values stay a plain `BatchInsert` (split per-row via the SQLite
+/// dispatch). The decision is the `ContainsDefaultableValue::Out`
+/// projection of the element type, taken at construction.
+pub trait WrapBatchInsert<Tab, V, QId, const STABLE_QUERY_ID: bool> {
+    /// The batch container: `SingleQueryBatch` for `No`, plain
+    /// `BatchInsert` for `Yes`.
+    type Output;
+    /// Wraps the values in the container selected by the marker.
+    fn wrap(values: V) -> Self::Output;
+}
+
+impl<Tab, V, QId, const STABLE_QUERY_ID: bool> WrapBatchInsert<Tab, V, QId, STABLE_QUERY_ID>
+    for No
+{
+    type Output = SingleQueryBatch<V, Tab, QId, STABLE_QUERY_ID>;
+    fn wrap(values: V) -> Self::Output {
+        SingleQueryBatch::new(BatchInsert::new(values))
+    }
+}
+
+impl<Tab, V, QId, const STABLE_QUERY_ID: bool> WrapBatchInsert<Tab, V, QId, STABLE_QUERY_ID>
+    for Yes
+{
+    type Output = BatchInsert<V, Tab, QId, STABLE_QUERY_ID>;
+    fn wrap(values: V) -> Self::Output {
+        BatchInsert::new(values)
+    }
+}
+
+/// For one row's values type `Self`, the batch container holding
+/// `Vec<Self>`: `SingleQueryBatch` when `Self` contains no
+/// defaultable value, plain `BatchInsert` when it does. A single
+/// impl, generic over the marker `O` — the compiler infers `O` from
+/// `Self: ContainsDefaultableValue<Out = O>` at each use site (the
+/// same inference the SQLite `ExecuteDsl` dispatch uses), and the
+/// `No`/`Yes` branch lives in `WrapBatchInsert`, implemented only
+/// for the concrete markers. An abstract `Out` projection alone
+/// cannot select an impl, which is why the marker must travel as
+/// the inferred generic `O` rather than as a projection.
+pub trait BatchValues<Tab, QId, const STABLE_QUERY_ID: bool> {
+    /// The batch container for `Vec<Self>`.
+    type Output;
+    /// Wraps the collected values in the container selected by the marker.
+    fn wrap(values: Vec<Self>) -> Self::Output
+    where
+        Self: Sized;
+}
+
+impl<T, Tab, QId, const STABLE_QUERY_ID: bool, O> BatchValues<Tab, QId, STABLE_QUERY_ID> for T
+where
+    T: ContainsDefaultableValue<Out = O>,
+    O: WrapBatchInsert<Tab, Vec<T>, QId, STABLE_QUERY_ID>,
+{
+    type Output = <O as WrapBatchInsert<Tab, Vec<T>, QId, STABLE_QUERY_ID>>::Output;
+    fn wrap(values: Vec<Self>) -> Self::Output {
+        <O as WrapBatchInsert<Tab, Vec<T>, QId, STABLE_QUERY_ID>>::wrap(values)
     }
 }
 
@@ -245,15 +473,20 @@ where
     }
 }
 
+// The `Out: WrapBatchInsert` bound is load-bearing: see `BatchValues`.
+// It must be repeated verbatim at all seven sites.
 impl<'a, T, Tab> Insertable<Tab> for &'a [T]
 where
     &'a T: UndecoratedInsertRecord<Tab> + Insertable<Tab>,
+    <&'a T as Insertable<Tab>>::Values: ContainsDefaultableValue,
+    <<&'a T as Insertable<Tab>>::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<<&'a T as Insertable<Tab>>::Values>, (), false>,
 {
-    type Values = BatchInsert<Vec<<&'a T as Insertable<Tab>>::Values>, Tab, (), false>;
+    type Values = <<&'a T as Insertable<Tab>>::Values as BatchValues<Tab, (), false>>::Output;
 
     fn values(self) -> Self::Values {
         let values = self.iter().map(Insertable::values).collect::<Vec<_>>();
-        BatchInsert::new(values)
+        <<&'a T as Insertable<Tab>>::Values as BatchValues<Tab, (), false>>::wrap(values)
     }
 }
 
@@ -271,24 +504,29 @@ where
 impl<T, Tab> Insertable<Tab> for Vec<T>
 where
     T: Insertable<Tab> + UndecoratedInsertRecord<Tab>,
+    T::Values: ContainsDefaultableValue,
+    <T::Values as ContainsDefaultableValue>::Out: WrapBatchInsert<Tab, Vec<T::Values>, (), false>,
 {
-    type Values = BatchInsert<Vec<T::Values>, Tab, (), false>;
+    type Values = <T::Values as BatchValues<Tab, (), false>>::Output;
 
     fn values(self) -> Self::Values {
         let values = self.into_iter().map(Insertable::values).collect::<Vec<_>>();
-        BatchInsert::new(values)
+        <T::Values as BatchValues<Tab, (), false>>::wrap(values)
     }
 }
 
 impl<T, Tab, const N: usize> Insertable<Tab> for [T; N]
 where
     T: Insertable<Tab>,
+    T::Values: ContainsDefaultableValue,
+    <T::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<T::Values>, [T::Values; N], true>,
 {
-    type Values = BatchInsert<Vec<T::Values>, Tab, [T::Values; N], true>;
+    type Values = <T::Values as BatchValues<Tab, [T::Values; N], true>>::Output;
 
     fn values(self) -> Self::Values {
         let values = self.into_iter().map(Insertable::values).collect::<Vec<_>>();
-        BatchInsert::new(values)
+        <T::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(values)
     }
 }
 
@@ -296,61 +534,90 @@ impl<'a, T, Tab, const N: usize> Insertable<Tab> for &'a [T; N]
 where
     T: Insertable<Tab>,
     &'a T: Insertable<Tab>,
+    <&'a T as Insertable<Tab>>::Values: ContainsDefaultableValue,
+    <<&'a T as Insertable<Tab>>::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<<&'a T as Insertable<Tab>>::Values>, [T::Values; N], true>,
 {
     // We can reuse the query id for [T; N] here as this
     // compiles down to the same query
-    type Values = BatchInsert<Vec<<&'a T as Insertable<Tab>>::Values>, Tab, [T::Values; N], true>;
+    type Values =
+        <<&'a T as Insertable<Tab>>::Values as BatchValues<Tab, [T::Values; N], true>>::Output;
 
     fn values(self) -> Self::Values {
         let values = self.iter().map(Insertable::values).collect();
-        BatchInsert::new(values)
+        <<&'a T as Insertable<Tab>>::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(values)
     }
 }
 
 impl<T, Tab, const N: usize> Insertable<Tab> for Box<[T; N]>
 where
     T: Insertable<Tab>,
+    T::Values: ContainsDefaultableValue,
+    <T::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<T::Values>, [T::Values; N], true>,
 {
     // We can reuse the query id for [T; N] here as this
     // compiles down to the same query
-    type Values = BatchInsert<Vec<T::Values>, Tab, [T::Values; N], true>;
+    type Values = <T::Values as BatchValues<Tab, [T::Values; N], true>>::Output;
 
     fn values(self) -> Self::Values {
         let v = Vec::from(self as Box<[T]>);
         let values = v.into_iter().map(Insertable::values).collect::<Vec<_>>();
-        BatchInsert::new(values)
+        <T::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(values)
     }
+}
+
+/// Shared `Insertable::values` body for the `Rc<[T; N]>` and
+/// `Arc<[T; N]>` impls below: both hold the array behind shared
+/// ownership, so the elements cannot be moved out and are cloned
+/// before being wrapped as a batch.
+fn batch_values_from_shared_array<T, Tab, const N: usize>(
+    values: &[T],
+) -> <T::Values as BatchValues<Tab, [T::Values; N], true>>::Output
+where
+    T: Insertable<Tab> + Clone,
+    T::Values: ContainsDefaultableValue,
+    <T::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<T::Values>, [T::Values; N], true>,
+{
+    let values = values
+        .iter()
+        .map(|value| Insertable::values(value.clone()))
+        .collect::<Vec<_>>();
+    <T::Values as BatchValues<Tab, [T::Values; N], true>>::wrap(values)
 }
 
 impl<T, Tab, const N: usize> Insertable<Tab> for alloc::rc::Rc<[T; N]>
 where
     T: Insertable<Tab> + core::clone::Clone,
+    T::Values: ContainsDefaultableValue,
+    <T::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<T::Values>, [T::Values; N], true>,
 {
     // We can reuse the query id for [T; N] here as this compiles down to the
     // same query. `T: Clone` is required because shared ownership of `Rc`
     // prevents moving the array elements out; we clone via `<[T]>::to_vec()`.
     // The `Box<[T; N]>` impl above does not need this bound because it owns
     // the array exclusively and can move elements out via `Vec::from`.
-    type Values = BatchInsert<Vec<T::Values>, Tab, [T::Values; N], true>;
+    type Values = <T::Values as BatchValues<Tab, [T::Values; N], true>>::Output;
 
     fn values(self) -> Self::Values {
-        let v = self.to_vec();
-        let values = v.into_iter().map(Insertable::values).collect::<Vec<_>>();
-        BatchInsert::new(values)
+        batch_values_from_shared_array(&self[..])
     }
 }
 
 impl<T, Tab, const N: usize> Insertable<Tab> for alloc::sync::Arc<[T; N]>
 where
     T: Insertable<Tab> + core::clone::Clone,
+    T::Values: ContainsDefaultableValue,
+    <T::Values as ContainsDefaultableValue>::Out:
+        WrapBatchInsert<Tab, Vec<T::Values>, [T::Values; N], true>,
 {
     // See the `Rc<[T; N]>` impl above for the `T: Clone` rationale.
-    type Values = BatchInsert<Vec<T::Values>, Tab, [T::Values; N], true>;
+    type Values = <T::Values as BatchValues<Tab, [T::Values; N], true>>::Output;
 
     fn values(self) -> Self::Values {
-        let v = self.to_vec();
-        let values = v.into_iter().map(Insertable::values).collect::<Vec<_>>();
-        BatchInsert::new(values)
+        batch_values_from_shared_array(&self[..])
     }
 }
 

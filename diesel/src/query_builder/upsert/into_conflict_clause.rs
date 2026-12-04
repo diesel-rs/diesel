@@ -1,3 +1,4 @@
+use crate::query_builder::SingleQueryBatch;
 use crate::query_builder::insert_statement::{BatchInsert, InsertFromSelect};
 use crate::query_builder::{BoxedSelectStatement, Query, SelectStatement, ValuesClause};
 
@@ -43,6 +44,25 @@ impl<V, Tab, QId, const STATIC_QUERY_ID: bool> sealed::Sealed
 }
 impl<V, Tab, QId, const STATIC_QUERY_ID: bool> IntoConflictValueClause
     for BatchInsert<V, Tab, QId, STATIC_QUERY_ID>
+{
+    type ValueClause = Self;
+
+    fn into_value_clause(self) -> Self::ValueClause {
+        self
+    }
+}
+
+// A wrapped (No) batch converts to an `ON CONFLICT` value clause exactly
+// like the plain `BatchInsert` it wraps — the wrapper is transparent here;
+// the `OnConflictValues<SingleQueryBatch, …>` execution path is covered by
+// the generic `OnConflictValues` impls (QueryFragment / CanInsert /
+// InsertStmtKind over the inner type).
+impl<V, Tab, QId, const STATIC_QUERY_ID: bool> sealed::Sealed
+    for SingleQueryBatch<V, Tab, QId, STATIC_QUERY_ID>
+{
+}
+impl<V, Tab, QId, const STATIC_QUERY_ID: bool> IntoConflictValueClause
+    for SingleQueryBatch<V, Tab, QId, STATIC_QUERY_ID>
 {
     type ValueClause = Self;
 
