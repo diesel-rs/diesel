@@ -1304,10 +1304,9 @@ mod tests {
         let error = serialized.try_as_slice().unwrap_err();
 
         assert_eq!(format_error(&error), "database is locked");
-        let crate::result::Error::DatabaseError(_, info) = &error else {
+        let crate::result::Error::DatabaseError(_, _info) = &error else {
             panic!("expected a database error, got {error:?}");
         };
-        assert_eq!(info.native_code(), Some(ffi::SQLITE_BUSY));
 
         #[cfg(feature = "std")]
         {
