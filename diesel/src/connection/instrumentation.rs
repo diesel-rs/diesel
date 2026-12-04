@@ -423,6 +423,18 @@ impl DynInstrumentation {
         }
     }
 
+    /// Returns whether an instrumentation is installed
+    ///
+    /// Callers may use this to skip constructing data (like the SQL string)
+    /// that is only needed to report events
+    #[diesel_derives::__diesel_public_if(
+        feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
+    )]
+    #[cfg(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes")]
+    pub(crate) fn is_active(&self) -> bool {
+        self.inner.is_some()
+    }
+
     /// register an event with the given instrumentation implementation
     #[diesel_derives::__diesel_public_if(
         feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
