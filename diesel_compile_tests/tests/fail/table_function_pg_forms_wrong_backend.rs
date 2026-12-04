@@ -18,10 +18,16 @@ extern "SQL" {
 }
 
 fn main() {
+    let query = plain_rows(1).with_ordinality().select(numbers::value);
+    let _ = diesel::debug_query::<diesel::sqlite::Sqlite, _>(&query).to_string();
+    //~^ ERROR: the method `to_string` exists
     let query = record_rows(sql::<Text>("'[]'")).select(records::number);
     let _ = diesel::debug_query::<diesel::sqlite::Sqlite, _>(&query).to_string();
     //~^ ERROR: the method `to_string` exists
 
+    let query = plain_rows(1).with_ordinality().select(numbers::value);
+    let _ = diesel::debug_query::<diesel::mysql::Mysql, _>(&query).to_string();
+    //~^ ERROR: the method `to_string` exists
     let query = record_rows(sql::<Text>("'[]'")).select(records::number);
     let _ = diesel::debug_query::<diesel::mysql::Mysql, _>(&query).to_string();
     //~^ ERROR: the method `to_string` exists

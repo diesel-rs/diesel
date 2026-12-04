@@ -16,6 +16,8 @@ pub struct Mood;
 pub struct NamedInteger;
 
 diesel::view! { records { number -> Integer, label -> Nullable<Text>, } }
+diesel::view! { numbers { value -> Integer, } }
+diesel::view! { other_numbers { value -> Integer, } }
 diesel::view! {
     use diesel::sql_types::*;
     use super::{Mood, NamedInteger};
@@ -28,6 +30,7 @@ diesel::view! {
         named -> NamedInteger,
     }
 }
+diesel::allow_tables_to_appear_in_same_query!(records, numbers, other_numbers);
 
 #[diesel_test_helper::test]
 fn record_functions_load_all_four_forms() {
@@ -111,6 +114,128 @@ fn record_definitions_preserve_postgres_type_names() {
             true,
             true
         )]
+    );
+}
+
+#[diesel_test_helper::test]
+fn plain_and_aliased_calls_expose_ordinality() {
+    let connection = &mut connection();
+    let call = generate_series::<numbers::view, _, _, _>(4, 5).with_ordinality();
+    let ordinal = call.ordinality();
+    let query = call.select((numbers::value, ordinal)).order(ordinal);
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("WITH ORDINALITY AS \"numbers\""),
+        "{rendered}"
+    );
+    assert_eq!(
+        query.load::<(i32, i64)>(connection).unwrap(),
+        [(4, 1), (5, 2)]
+    );
+    let alias = diesel::alias!(numbers as renamed);
+    let call = generate_series::<numbers::view, _, _, _>(4, 5)
+        .with_ordinality()
+        .aliased(alias);
+    let ordinal = call.ordinality();
+    let query = call
+        .select((alias.field(numbers::value), ordinal))
+        .order(ordinal);
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("\"renamed\".\"ordinality\""),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("WITH ORDINALITY AS \"renamed\""),
+        "{rendered}"
+    );
+    assert_eq!(
+        query.load::<(i32, i64)>(connection).unwrap(),
+        [(4, 1), (5, 2)]
+    );
+}
+
+#[diesel_test_helper::test]
+fn lateral_calls_keep_both_ordinalities() {
+    let connection = &mut connection();
+    let (first, second) = diesel::alias!(numbers as first, numbers as second);
+    let left = generate_series::<numbers::view, _, _, _>(1, 2)
+        .aliased(first)
+        .with_ordinality();
+    let left_ordinal = left.ordinality();
+    let right = generate_series::<numbers::view, _, _, _>(1, first.field(numbers::value))
+        .aliased(second)
+        .with_ordinality();
+    let right_ordinal = right.ordinality();
+    let query = left
+        .inner_join_lateral(right.on(true.into_sql::<Bool>()))
+        .select((
+            first.field(numbers::value),
+            left_ordinal,
+            second.field(numbers::value),
+            right_ordinal,
+        ))
+        .order((left_ordinal, right_ordinal));
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert_eq!(rendered.matches("WITH ORDINALITY").count(), 2);
+    assert!(rendered.contains("\"first\".\"ordinality\""), "{rendered}");
+    assert!(rendered.contains("\"second\".\"ordinality\""), "{rendered}");
+    assert_eq!(
+        query.load::<(i32, i64, i32, i64)>(connection).unwrap(),
+        [(1, 1, 1, 1), (2, 2, 1, 1), (2, 2, 2, 2)]
+    );
+}
+
+#[diesel_test_helper::test]
+fn left_joined_ordinality_is_nullable() {
+    let connection = &mut connection();
+    let right =
+        generate_series::<other_numbers::view, _, _, _>(1, numbers::value).with_ordinality();
+    let ordinal = right.ordinality();
+    let query = generate_series::<numbers::view, _, _, _>(0, 1)
+        .left_join_lateral(right.on(true.into_sql::<Bool>()))
+        .select((numbers::value, ordinal.nullable()))
+        .order(numbers::value);
+    assert_eq!(
+        query.load::<(i32, Option<i64>)>(connection).unwrap(),
+        [(0, None), (1, Some(1))]
+    );
+}
+
+#[diesel_test_helper::test]
+fn named_output_calls_expose_ordinality() {
+    use diesel::pg::table_functions::jsonb_each_text;
+
+    let connection = &mut connection();
+    let call =
+        jsonb_each_text::<Jsonb, _>(sql::<Jsonb>(r#"'{"key":"value"}'::jsonb"#)).with_ordinality();
+    let ordinal = call.ordinality();
+    let query = call.select((jsonb_each_text::key, jsonb_each_text::value, ordinal));
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("WITH ORDINALITY AS \"jsonb_each_text\""),
+        "{rendered}"
+    );
+    assert_eq!(
+        query
+            .load::<(String, Option<String>, i64)>(connection)
+            .unwrap(),
+        [("key".to_owned(), Some("value".to_owned()), 1)],
+    );
+}
+
+#[diesel_test_helper::test]
+fn function_fields_group_by_themselves() {
+    let connection = &mut connection();
+    let call = generate_series::<numbers::view, _, _, _>(1, 2).with_ordinality();
+    let ordinal = call.ordinality();
+    let query = call
+        .group_by(ordinal)
+        .select((ordinal, diesel::dsl::count_star()))
+        .order(ordinal);
+    assert_eq!(
+        query.load::<(i64, i64)>(connection).unwrap(),
+        [(1, 1), (2, 1)]
     );
 }
 
