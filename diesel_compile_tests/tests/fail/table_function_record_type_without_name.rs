@@ -1,7 +1,7 @@
 extern crate diesel;
 
-use diesel::dsl::sql;
-use diesel::pg::table_functions::jsonb_to_recordset;
+use diesel::dsl::{null_of, sql};
+use diesel::pg::table_functions::{jsonb_populate_recordset, jsonb_to_recordset};
 use diesel::prelude::*;
 use diesel::sql_types::Jsonb;
 
@@ -20,6 +20,13 @@ fn unnamed_type(connection: &mut PgConnection) {
     let query = jsonb_to_recordset::<records::view, _, _>(sql::<Jsonb>("'[]'::jsonb"))
         .select(records::number);
     let _ = query.execute(connection); //~ ERROR: has no PostgreSQL type name
+}
+
+fn unnamed_base() {
+    let _ = jsonb_populate_recordset::<records::view, _, _, _, _>(
+        null_of::<UnnamedInteger>(), //~ ERROR: has no PostgreSQL type name
+        sql::<Jsonb>("'[]'::jsonb"),
+    );
 }
 
 fn main() {}

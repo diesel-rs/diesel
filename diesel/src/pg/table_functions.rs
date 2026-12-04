@@ -456,6 +456,46 @@ extern "SQL" {
     >(
         json: Document,
     ) -> Relation::SqlType;
+    /// Expands a JSON object into one row of the composite type of `base`, usually a [`null_of`](crate::dsl::null_of()), read through a caller-declared relation over any subset of its fields.
+    #[query_source(Relation)]
+    fn json_populate_record<
+        Relation: crate::query_source::TableFunctionRelation,
+        Base: SingleValue,
+        Document: JsonOrNullableJson + SingleValue,
+    >(
+        base: Base,
+        from_json: Document,
+    ) -> Relation::SqlType;
+    /// Expands a binary JSON object into one row of the composite type of `base`, read as in [`json_populate_record()`].
+    #[query_source(Relation)]
+    fn jsonb_populate_record<
+        Relation: crate::query_source::TableFunctionRelation,
+        Base: SingleValue,
+        Document: JsonbOrNullableJsonb + SingleValue,
+    >(
+        base: Base,
+        from_json: Document,
+    ) -> Relation::SqlType;
+    /// Expands a JSON array into rows of the composite type of `base`, read as in [`json_populate_record()`].
+    #[query_source(Relation)]
+    fn json_populate_recordset<
+        Relation: crate::query_source::TableFunctionRelation,
+        Base: SingleValue,
+        Document: JsonOrNullableJson + SingleValue,
+    >(
+        base: Base,
+        from_json: Document,
+    ) -> Relation::SqlType;
+    /// Expands a binary JSON array into rows of the composite type of `base`, read as in [`json_populate_record()`].
+    #[query_source(Relation)]
+    fn jsonb_populate_recordset<
+        Relation: crate::query_source::TableFunctionRelation,
+        Base: SingleValue,
+        Document: JsonbOrNullableJsonb + SingleValue,
+    >(
+        base: Base,
+        from_json: Document,
+    ) -> Relation::SqlType;
 }
 
 /// Return types of PostgreSQL table-valued functions.

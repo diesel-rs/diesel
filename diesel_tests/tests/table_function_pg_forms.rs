@@ -466,3 +466,133 @@ fn rows_from_members_filter_a_subselect() {
         .select(other_numbers::value);
     assert_eq!(query.load::<i32>(connection).unwrap(), [1, 2]);
 }
+
+#[derive(Clone, diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+#[diesel(postgres_type(name = "person\"row"))]
+pub struct Person;
+
+#[derive(Clone, diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+#[diesel(postgres_type(name = "person\"row", schema = "pg_temp"))]
+pub struct QualifiedPerson;
+
+diesel::view! { people { name -> Nullable<Text>, age -> Nullable<Integer>, } }
+
+fn create_person_type(connection: &mut PgConnection) {
+    connection
+        .batch_execute(
+            "CREATE TYPE pg_temp.\"person\"\"row\" AS (name text, age int4, nickname text)",
+        )
+        .unwrap();
+}
+
+#[diesel_test_helper::test]
+fn populate_functions_load_all_four_forms() {
+    use diesel::dsl::null_of;
+
+    let connection = &mut connection();
+    create_person_type(connection);
+    let object = r#"'{"name":"Ada","age":36,"nickname":"A"}'"#;
+    let array = r#"'[{"name":"Ada","age":36,"nickname":"A"},{"name":"Bob"}]'"#;
+    let one = vec![(Some("Ada".to_owned()), Some(36))];
+    let both = vec![
+        (Some("Ada".to_owned()), Some(36)),
+        (Some("Bob".to_owned()), None),
+    ];
+    assert_eq!(
+        json_populate_record::<people::view, _, _, _, _>(
+            null_of::<Person>(),
+            sql::<Json>(&format!("{object}::json")),
+        )
+        .load::<(Option<String>, Option<i32>)>(connection)
+        .unwrap(),
+        one
+    );
+    assert_eq!(
+        jsonb_populate_record::<people::view, _, _, _, _>(
+            null_of::<QualifiedPerson>(),
+            sql::<Jsonb>(&format!("{object}::jsonb")),
+        )
+        .load::<(Option<String>, Option<i32>)>(connection)
+        .unwrap(),
+        one
+    );
+    let query = json_populate_recordset::<people::view, _, _, _, _>(
+        null_of::<Person>(),
+        sql::<Json>(&format!("{array}::json")),
+    )
+    .select((people::name, people::age));
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("json_populate_recordset(NULL::\"person\"\"row\", '[")
+            && rendered.contains("AS \"people\""),
+        "{rendered}"
+    );
+    assert_eq!(
+        query
+            .load::<(Option<String>, Option<i32>)>(connection)
+            .unwrap(),
+        both
+    );
+    let query = jsonb_populate_recordset::<people::view, _, _, _, _>(
+        null_of::<QualifiedPerson>(),
+        sql::<Jsonb>(&format!("{array}::jsonb")),
+    )
+    .select((people::name, people::age));
+    let rendered = diesel::debug_query::<Pg, _>(&query).to_string();
+    assert!(
+        rendered.contains("jsonb_populate_recordset(NULL::\"pg_temp\".\"person\"\"row\", '["),
+        "{rendered}"
+    );
+    assert_eq!(
+        query
+            .load::<(Option<String>, Option<i32>)>(connection)
+            .unwrap(),
+        both
+    );
+}
+
+#[diesel_test_helper::test]
+fn populate_functions_accept_nullable_lateral_documents() {
+    use diesel::dsl::null_of;
+
+    diesel::view! { documents { document -> Nullable<Jsonb>, } }
+    diesel::allow_tables_to_appear_in_same_query!(documents, people);
+
+    let connection = &mut connection();
+    create_person_type(connection);
+    let documents = jsonb_to_recordset::<documents::view, _, _>(sql::<Jsonb>(
+        r#"'[{"document":[{"name":"Ada"},{"name":"Bob"}]},{"document":null}]'::jsonb"#,
+    ));
+    let query = documents
+        .left_join_lateral(
+            jsonb_populate_recordset::<people::view, _, _, _, _>(
+                null_of::<Person>(),
+                documents::document,
+            )
+            .on(true.into_sql::<Bool>()),
+        )
+        .select(people::name.nullable())
+        .order(people::name.nullable());
+    assert_eq!(
+        query.load::<Option<String>>(connection).unwrap(),
+        [Some("Ada".to_owned()), Some("Bob".to_owned()), None]
+    );
+
+    let documents = jsonb_to_recordset::<documents::view, _, _>(sql::<Jsonb>(
+        r#"'[{"document":{"name":"Ada"}},{"document":null}]'::jsonb"#,
+    ));
+    let query = documents
+        .inner_join_lateral(
+            jsonb_populate_record::<people::view, _, _, _, _>(
+                null_of::<Person>(),
+                documents::document,
+            )
+            .on(true.into_sql::<Bool>()),
+        )
+        .select(people::name)
+        .order(people::name);
+    assert_eq!(
+        query.load::<Option<String>>(connection).unwrap(),
+        [Some("Ada".to_owned()), None]
+    );
+}

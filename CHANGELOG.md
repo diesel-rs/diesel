@@ -28,6 +28,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Added `FunctionCall::with_ordinality` and `FunctionCall::ordinality` for PostgreSQL non-record table functions
 * Added `diesel::dsl::rows_from` for PostgreSQL `ROWS FROM` and `FunctionCall::with_ordinality` for record calls
 * Added aliases, lateral joins and correlated subselects for PostgreSQL `ROWS FROM`
+* Added `diesel::dsl::null_of` and the PostgreSQL table functions `json_populate_record`, `jsonb_populate_record`, `json_populate_recordset` and `jsonb_populate_recordset`, which read the composite type of their `base` argument
 
 ### Fixed
 

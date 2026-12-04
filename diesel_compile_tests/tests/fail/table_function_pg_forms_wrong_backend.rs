@@ -1,9 +1,9 @@
 extern crate diesel;
 
-use diesel::dsl::sql;
+use diesel::dsl::{null_of, sql};
 use diesel::prelude::*;
 use diesel::query_source::rows_from;
-use diesel::sql_types::{Integer, Text};
+use diesel::sql_types::{Integer, Jsonb, Text};
 
 diesel::view! { numbers { value -> Integer, } }
 diesel::view! { records { number -> Integer, } }
@@ -40,6 +40,17 @@ fn main() {
     let rows = rows_from((base_rows(1),));
     let field = rows.member(numbers::value);
     let query = rows.select(field);
+    let _ = diesel::debug_query::<diesel::mysql::Mysql, _>(&query).to_string();
+    //~^ ERROR: the method `to_string` exists
+
+    use diesel::pg::table_functions::jsonb_populate_recordset;
+    let query = jsonb_populate_recordset::<records::view, _, _, _, _>(
+        null_of::<Integer>(),
+        sql::<Jsonb>("'[]'::jsonb"),
+    )
+    .select(records::number);
+    let _ = diesel::debug_query::<diesel::sqlite::Sqlite, _>(&query).to_string();
+    //~^ ERROR: the method `to_string` exists
     let _ = diesel::debug_query::<diesel::mysql::Mysql, _>(&query).to_string();
     //~^ ERROR: the method `to_string` exists
 }
