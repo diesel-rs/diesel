@@ -40,6 +40,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `SerializedDatabase::try_as_slice` now returns the SQLite error (for example `database is locked`) instead of "out of memory" when `SqliteConnection::serialize_database_to_buffer` cannot read the database, and the `Deref` panic shows that error
 * Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
+* `SqliteConnection` no longer prepares a cached statement again on each execution if the statement binds a value that the SQLite query planner uses, such as the `LIMIT` of `first()` and `limit()`. This was a performance regression in 2.4.0, visible with SQLite 3.54.1 and newer
 
 ## [2.4.0] 2026-11-13
 
