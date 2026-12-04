@@ -13,7 +13,11 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 ## Unreleased
 
 ### Added
+
+* Added `DatabaseErrorInformation::native_code`, the backend's own error code (MySQL and MariaDB error number, SQLite result code)
+
 ### Fixed
+
 ### Changed
 
 ## [2.4.1] 2026-12-04
