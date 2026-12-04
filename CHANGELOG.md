@@ -29,6 +29,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Correctly validate the connection in the `mobc` connection handler in diesel-async
 * `SqliteConnection` now reports the error in `InstrumentationEvent::FinishQuery` when stepping through loaded rows fails, and emits `FinishQuery` with the error when binding the query parameters fails
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
+* `SqliteConnection`, also wrapped in diesel-async's `SyncConnectionWrapper`, is now considered broken by connection pools when SQLite has a transaction open that Diesel's transaction manager does not track, for example one opened by executing `BEGIN` as SQL text
 
 ### Changed
 

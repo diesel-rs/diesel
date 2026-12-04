@@ -305,6 +305,10 @@ impl Connection for SqliteConnection {
         &mut self.transaction_state
     }
 
+    fn has_open_database_transaction(&self) -> bool {
+        self.in_transaction()
+    }
+
     fn instrumentation(&mut self) -> &mut dyn Instrumentation {
         &mut *self.instrumentation
     }
@@ -1040,6 +1044,31 @@ mod tests {
         });
         assert_eq!(result, Err(Error::RollbackTransaction));
         assert!(!connection.in_transaction());
+    }
+
+    #[diesel_test_helper::test]
+    fn is_broken_with_an_open_transaction_unless_it_is_a_test_transaction() {
+        fn is_broken(connection: &mut SqliteConnection) -> bool {
+            AnsiTransactionManager::is_broken_transaction_manager(connection)
+        }
+
+        let connection = &mut connection();
+        assert!(!is_broken(connection));
+
+        connection.batch_execute("BEGIN").unwrap();
+        assert!(is_broken(connection));
+        connection.batch_execute("COMMIT").unwrap();
+        assert!(!is_broken(connection));
+
+        connection.batch_execute("SAVEPOINT outer_sp").unwrap();
+        assert!(is_broken(connection));
+        connection.batch_execute("RELEASE outer_sp").unwrap();
+        assert!(!is_broken(connection));
+
+        connection.begin_test_transaction().unwrap();
+        assert!(!is_broken(connection));
+        connection.batch_execute("SAVEPOINT inner_sp").unwrap();
+        assert!(!is_broken(connection));
     }
 
     #[diesel_test_helper::test]
