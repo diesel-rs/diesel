@@ -352,6 +352,12 @@ mod multi_connection_impl {
                     Self::Sqlite(q) => q.push_bind_param(),
                 }
             }
+            fn push_bind_param_value_only(&mut self) {
+                match self {
+                    Self::Pg(q) => q.push_bind_param_value_only(),
+                    Self::Sqlite(q) => q.push_bind_param_value_only(),
+                }
+            }
             fn finish(self) -> String {
                 match self {
                     Self::Pg(q) => q.finish(),
