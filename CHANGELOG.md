@@ -14,8 +14,17 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Added
 
-* `diesel print-schema` now generates `diesel::view!` definitions for PostgreSQL materialized views when `include_views` is enabled
 * Added `DatabaseErrorInformation::native_code`, the backend's own error code (MySQL and MariaDB error number, SQLite result code)
+
+### Fixed
+
+### Changed
+
+## [2.4.1] 2026-12-04
+
+### Added
+
+* `diesel print-schema` now generates `diesel::view!` definitions for PostgreSQL materialized views when `include_views` is enabled
 * Added support for the `jiff` crate behind a new `jiff` feature, which is also part of `extras`. `jiff::civil::Date`, `jiff::civil::Time` and `jiff::civil::DateTime` map to the `Date`, `Time` and `Timestamp` SQL types on all backends (and `jiff::civil::DateTime` additionally to `Datetime` on MySQL and MariaDB), `jiff::Timestamp` maps to `Timestamptz` on PostgreSQL, and `#[derive(MultiConnection)]` supports the civil types
 
 ### Fixed
@@ -33,9 +42,6 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
 * `SqliteConnection` no longer prepares a cached statement again on each execution if the statement binds a value that the SQLite query planner uses, such as the `LIMIT` of `first()` and `limit()`. This was a performance regression in 2.4.0, visible with SQLite 3.54.1 and newer
-
-### Changed
-
 
 ## [2.4.0] 2026-11-13
 
@@ -2534,4 +2540,5 @@ queries or set `PIPES_AS_CONCAT` manually.
 [2.3.12]: https://github.com/diesel-rs/diesel/compare/v2.3.11...v2.3.12
 [2.3.13]: https://github.com/diesel-rs/diesel/compare/v2.3.12...v2.3.13
 [2.3.14]: https://github.com/diesel-rs/diesel/compare/v2.3.13...v2.3.14
-[2.4.0]: https://github.com/diesel-rs/diesel/compare/v2.3.0..v2.4.0
+[2.4.0]: https://github.com/diesel-rs/diesel/compare/v2.3.0...v2.4.0
+[2.4.1]: https://github.com/diesel-rs/diesel/compare/v2.4.0...v2.4.1

@@ -251,6 +251,7 @@ impl RawConnection {
 
     fn set_ssl_mode(&self, ssl_mode: mysqlclient_sys::mysql_ssl_mode) {
         #[cfg(mariadbbuild)]
+        #[allow(clippy::cast_sign_loss, reason = "these constants are not unsigned")]
         {
             use mysqlclient_sys::mysql_ssl_mode::{
                 SSL_MODE_PREFERRED, SSL_MODE_REQUIRED, SSL_MODE_VERIFY_CA, SSL_MODE_VERIFY_IDENTITY,
