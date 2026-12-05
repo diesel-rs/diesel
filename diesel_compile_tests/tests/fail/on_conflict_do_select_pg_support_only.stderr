@@ -1,0 +1,147 @@
+error[E0277]: `DoSelect<table>` is no valid SQL fragment for the `Sqlite` backend
+    --> tests/fail/on_conflict_do_select_pg_support_only.rs:29:18
+     |
+  LL |         .execute(&mut connection);
+     |          ------- ^^^^^^^^^^^^^^^ the trait `QueryFragment<Sqlite>` is not implemented for `DoSelect<table>`
+     |          |
+     |          required by a bound introduced by this call
+     |
+     = note: this usually means that the `Sqlite` database system does not support 
+             this SQL syntax
+help: `diesel::query_builder::upsert::on_conflict_actions::DoSelect<T>` implements trait `QueryFragment<DB, SP>`
+    --> ROOT/diesel/src/query_builder/upsert/on_conflict_actions.rs
+     |
+  LL | / impl<DB, T> QueryFragment<DB> for DoSelect<T>
+  LL | | where
+  LL | |     DB: Backend,
+  LL | |     Self: QueryFragment<DB, DB::OnConflictClause>,
+     | |__________________________________________________^ `QueryFragment<DB>`
+...
+ LL | / impl<DB, T, SD> QueryFragment<DB, SD> for DoSelect<T>
+ LL | | where
+ LL | |     DB: Backend<OnConflictClause = SD>,
+ LL | |     SD: on_conflict_clause::SupportsOnConflictDoSelect,
+     | |_______________________________________________________^ `QueryFragment<DB, SD>`
+     = note: required for `OnConflictValues<ValuesClause<_, table>, _, _>` to implement `QueryFragment<Sqlite, sqlite::backend::SqliteOnConflictClause>`
+     = note: 2 redundant requirements hidden
+     = note: required for `InsertStatement<table, OnConflictValues<_, _, _>>` to implement `QueryFragment<Sqlite>`
+     = note: required for `InsertStatement<table, OnConflictValues<_, _, _>>` to implement `ExecuteDsl<diesel::SqliteConnection, Sqlite>`
+note: required by a bound in `diesel::RunQueryDsl::execute`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn execute(self, conn: &mut Conn) -> QueryResult<usize>
+...
+LL |         Self: methods::ExecuteDsl<Conn>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::execute`
+  
+     
+error[E0277]: `OnConflictValues<ValuesClause<_, table>, _, _>` is no valid SQL fragment for the `Mysql` backend
+    --> tests/fail/on_conflict_do_select_pg_support_only.rs:37:18
+     |
+  LL |         .execute(&mut connection);
+     |          ------- ^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |          |
+     |          required by a bound introduced by this call
+     |
+     = help: the trait `QueryFragment<Mysql, mysql_like::query_fragments::MysqlOnConflictClause>` is not implemented for `OnConflictValues<ValuesClause<_, table>, _, _>`
+     = note: this usually means that the `Mysql` database system does not support 
+             this SQL syntax
+help: the following other types implement trait `QueryFragment<DB, SP>`
+    --> ROOT/diesel/src/query_builder/upsert/on_conflict_clause.rs
+     |
+  LL | / impl<DB, Values, Target, Action> QueryFragment<DB>
+  LL | |     for OnConflictValues<Values, Target, Action, NoWhereClause>
+  LL | | where
+  LL | |     DB: Backend,
+  LL | |     DB::OnConflictClause: sql_dialect::on_conflict_clause::SupportsOnConflictClause,
+  LL | |     Self: QueryFragment<DB, DB::OnConflictClause>,
+     | |__________________________________________________^ `OnConflictValues<Values, Target, Action>` implements `QueryFragment<DB>`
+...
+  LL | / impl<DB, Values, Target, Action, SD> QueryFragment<DB, SD>
+  LL | |     for OnConflictValues<Values, Target, Action, NoWhereClause>
+  LL | | where
+  LL | |     DB: Backend<OnConflictClause = SD>,
+...    |
+  LL | |     Target: QueryFragment<DB>,
+  LL | |     Action: QueryFragment<DB>,
+     | |______________________________^ `OnConflictValues<Values, Target, Action>` implements `QueryFragment<DB, SD>`
+...
+ LL | / impl<DB, Values, Target, Action, Expr> QueryFragment<DB>
+ LL | |     for OnConflictValues<Values, Target, Action, WhereClause<Expr>>
+ LL | | where
+ LL | |     DB: Backend,
+...    |
+ LL | |     Action: QueryFragment<DB>,
+ LL | |     WhereClause<Expr>: QueryFragment<DB>,
+     | |_________________________________________^ `OnConflictValues<Values, Target, Action, _>` implements `QueryFragment<DB>`
+     = note: required for `OnConflictValues<ValuesClause<_, table>, _, _>` to implement `QueryFragment<Mysql>`
+     = note: 1 redundant requirement hidden
+     = note: required for `InsertStatement<table, OnConflictValues<_, _, _>>` to implement `QueryFragment<Mysql>`
+     = note: required for `InsertStatement<table, OnConflictValues<_, _, _>>` to implement `ExecuteDsl<MysqlLikeConnection<Mysql>, Mysql>`
+note: required by a bound in `diesel::RunQueryDsl::execute`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn execute(self, conn: &mut Conn) -> QueryResult<usize>
+...
+LL |         Self: methods::ExecuteDsl<Conn>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::execute`
+  
+     
+error[E0277]: `OnConflictValues<ValuesClause<_, table>, _, _>` is no valid SQL fragment for the `Mariadb` backend
+    --> tests/fail/on_conflict_do_select_pg_support_only.rs:45:18
+     |
+  LL |         .execute(&mut connection);
+     |          ------- ^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |          |
+     |          required by a bound introduced by this call
+     |
+     = help: the trait `QueryFragment<Mariadb, mysql_like::query_fragments::MysqlOnConflictClause>` is not implemented for `OnConflictValues<ValuesClause<_, table>, _, _>`
+     = note: this usually means that the `Mariadb` database system does not support 
+             this SQL syntax
+help: the following other types implement trait `QueryFragment<DB, SP>`
+    --> ROOT/diesel/src/query_builder/upsert/on_conflict_clause.rs
+     |
+  LL | / impl<DB, Values, Target, Action> QueryFragment<DB>
+  LL | |     for OnConflictValues<Values, Target, Action, NoWhereClause>
+  LL | | where
+  LL | |     DB: Backend,
+  LL | |     DB::OnConflictClause: sql_dialect::on_conflict_clause::SupportsOnConflictClause,
+  LL | |     Self: QueryFragment<DB, DB::OnConflictClause>,
+     | |__________________________________________________^ `OnConflictValues<Values, Target, Action>` implements `QueryFragment<DB>`
+...
+  LL | / impl<DB, Values, Target, Action, SD> QueryFragment<DB, SD>
+  LL | |     for OnConflictValues<Values, Target, Action, NoWhereClause>
+  LL | | where
+  LL | |     DB: Backend<OnConflictClause = SD>,
+...    |
+  LL | |     Target: QueryFragment<DB>,
+  LL | |     Action: QueryFragment<DB>,
+     | |______________________________^ `OnConflictValues<Values, Target, Action>` implements `QueryFragment<DB, SD>`
+...
+ LL | / impl<DB, Values, Target, Action, Expr> QueryFragment<DB>
+ LL | |     for OnConflictValues<Values, Target, Action, WhereClause<Expr>>
+ LL | | where
+ LL | |     DB: Backend,
+...    |
+ LL | |     Action: QueryFragment<DB>,
+ LL | |     WhereClause<Expr>: QueryFragment<DB>,
+     | |_________________________________________^ `OnConflictValues<Values, Target, Action, _>` implements `QueryFragment<DB>`
+     = note: required for `OnConflictValues<ValuesClause<_, table>, _, _>` to implement `QueryFragment<Mariadb>`
+     = note: 1 redundant requirement hidden
+     = note: required for `InsertStatement<table, OnConflictValues<_, _, _>>` to implement `QueryFragment<Mariadb>`
+     = note: required for `InsertStatement<table, OnConflictValues<_, _, _>>` to implement `ExecuteDsl<MysqlLikeConnection<Mariadb>, Mariadb>`
+note: required by a bound in `diesel::RunQueryDsl::execute`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn execute(self, conn: &mut Conn) -> QueryResult<usize>
+...
+LL |         Self: methods::ExecuteDsl<Conn>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::execute`
+  
+     For more information about this error, try `rustc --explain E0277`.
