@@ -438,6 +438,28 @@ mod tests {
         assert_eq!(Ok(42), answer);
     }
 
+    // SQLite built with SQLITE_ENABLE_STAT4 (the bundled build) evaluates
+    // deterministic functions while planning and passes a NULL argv for zero arguments
+    #[diesel_test_helper::test]
+    fn deterministic_noarg_function_evaluated_by_stat4_planner() {
+        let connection = &mut connection();
+        answer_utils::register_impl(connection, || 42).unwrap();
+        connection
+            .batch_execute(
+                "CREATE TABLE numbers(n INTEGER); CREATE INDEX numbers_n ON numbers(n);
+                 WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 100)
+                 INSERT INTO numbers SELECT x % 50 FROM c;
+                 ANALYZE;",
+            )
+            .unwrap();
+
+        let count = crate::dsl::sql::<crate::sql_types::BigInt>(
+            "SELECT count(*) FROM numbers WHERE n = answer()",
+        )
+        .get_result::<i64>(connection);
+        assert_eq!(Ok(2), count);
+    }
+
     #[diesel_test_helper::test]
     fn register_nondeterministic_function() {
         let connection = &mut connection();

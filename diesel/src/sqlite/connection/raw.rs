@@ -1055,6 +1055,31 @@ impl From<crate::result::Error> for SqliteCallbackError {
     }
 }
 
+/// Builds the argument slice of a SQLite function callback, which receives a NULL
+/// `value_ptr` for zero arguments when the planner evaluates the function.
+///
+/// # Safety
+///
+/// A non-NULL `value_ptr` must be aligned and point to `num_args` initialised values that nothing else accesses during `'a`.
+unsafe fn function_args<'a>(
+    num_args: libc::c_int,
+    value_ptr: *mut *mut ffi::sqlite3_value,
+) -> Result<&'a mut [*mut ffi::sqlite3_value], SqliteCallbackError> {
+    let len = usize::try_from(num_args).map_err(|_| {
+        SqliteCallbackError::Abort("SQLite passed a negative argument count to a function")
+    })?;
+    if len == 0 {
+        return Ok(&mut []);
+    }
+    if value_ptr.is_null() {
+        return Err(SqliteCallbackError::Abort(
+            "SQLite passed a null argument array to a function",
+        ));
+    }
+    // SAFETY: `value_ptr` is non-NULL, and the caller guarantees it is aligned and points to `len` values nothing else accesses during `'a`
+    Ok(unsafe { slice::from_raw_parts_mut(value_ptr, len) })
+}
+
 struct CustomFunctionUserPtr<F> {
     callback: F,
     function_name: String,
@@ -1107,7 +1132,8 @@ extern "C" fn run_custom_function<F, Ret, RetSqlType>(
 
     let result = crate::util::std_compat::catch_unwind(move || {
         let _ = &callback;
-        let args = unsafe { slice::from_raw_parts_mut(value_ptr, num_args as _) };
+        // SAFETY: SQLite hands this callback an aligned array of `num_args` values in `value_ptr` that live until it returns
+        let args = unsafe { function_args(num_args, value_ptr) }?;
         let res = (callback.0)(&*conn, args)?;
         let value = process_sql_function_result(&res)?;
         // We've checked already that ctx is not null
@@ -1134,7 +1160,8 @@ extern "C" fn run_aggregator_step_function<ArgsSqlType, RetSqlType, Args, Ret, A
     Sqlite: HasSqlType<RetSqlType>,
 {
     let result = crate::util::std_compat::catch_unwind(move || {
-        let args = unsafe { slice::from_raw_parts_mut(value_ptr, num_args as _) };
+        // SAFETY: SQLite hands this callback an aligned array of `num_args` values in `value_ptr` that live until it returns
+        let args = unsafe { function_args(num_args, value_ptr) }?;
         run_aggregator_step::<A, Args, ArgsSqlType>(ctx, args)
     })
     .unwrap_or_else(|e| {
