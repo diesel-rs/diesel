@@ -901,7 +901,10 @@ pub fn output_schema(
 
     // `all_tables` groups views together with tables, so keep all relations
     // from the current schema when deciding whether a group is local.
-    let local_relations: BTreeSet<TableName> = table_names.iter().cloned().collect();
+    let local_relations: BTreeSet<TableName> = table_names
+        .iter()
+        .map(|(_, table_name)| table_name.clone())
+        .collect();
 
     let resolver = SchemaResolverImpl::new(connection, table_names, config, unfiltered_table_names);
     let data = resolver.resolve_query_relations()?;
