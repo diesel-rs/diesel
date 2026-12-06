@@ -986,7 +986,14 @@ impl RawConnection {
                 ffi::sqlite3_progress_handler(db, 0, None, ptr::null_mut());
             }
             if hooks.wal_hook.is_some() {
-                ffi::sqlite3_wal_hook(db, None, ptr::null_mut());
+                // Like `remove_wal_hook`, restoring SQLite's default automatic
+                // checkpointing instead of just clearing the hook: clearing
+                // it would leave auto-checkpointing disabled, so the WAL
+                // would grow without bound until the connection closes.
+                // 1000 is SQLite's default auto-checkpoint threshold
+                // (`SQLITE_DEFAULT_WAL_AUTOCHECKPOINT`).
+                // https://sqlite.org/c3ref/wal_autocheckpoint.html
+                ffi::sqlite3_wal_autocheckpoint(db, 1000);
             }
             if hooks.busy_handler.is_some() {
                 ffi::sqlite3_busy_handler(db, None, ptr::null_mut());

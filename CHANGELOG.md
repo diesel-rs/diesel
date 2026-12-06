@@ -18,6 +18,8 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Fixed
 
+* Fixed SQLite WAL automatic checkpointing staying disabled after a WAL hook registered inside a WAL callback is freed when the callback returns; the hook reset now restores the default threshold of 1000 pages, like `SqliteConnection::remove_wal_hook` does
+
 ### Changed
 
 ## [2.4.1] 2026-12-04
