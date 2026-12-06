@@ -89,6 +89,49 @@ impl From<u32> for OrderColumn {
     }
 }
 
+use self::nested::{NestedIntoPositionalOrderExpr, NestedPositionalOrderExpr};
+
+mod nested {
+    use super::{IntoPositionalOrderExpr, PositionalOrderExpr};
+
+    /// Nested tuple of positional order expressions.
+    pub trait NestedPositionalOrderExpr {}
+
+    impl<H: PositionalOrderExpr> NestedPositionalOrderExpr for (H,) {}
+
+    impl<H: PositionalOrderExpr, T: NestedPositionalOrderExpr> NestedPositionalOrderExpr for (H, T) {}
+
+    /// Nested tuple converting element-wise into positional order expressions.
+    pub trait NestedIntoPositionalOrderExpr {
+        type Output;
+
+        fn nested_into_positional_expr(self) -> Self::Output;
+    }
+
+    impl<H: IntoPositionalOrderExpr> NestedIntoPositionalOrderExpr for (H,) {
+        type Output = (H::Output,);
+
+        fn nested_into_positional_expr(self) -> Self::Output {
+            (self.0.into_positional_expr(),)
+        }
+    }
+
+    impl<H, T> NestedIntoPositionalOrderExpr for (H, T)
+    where
+        H: IntoPositionalOrderExpr,
+        T: NestedIntoPositionalOrderExpr,
+    {
+        type Output = (H::Output, T::Output);
+
+        fn nested_into_positional_expr(self) -> Self::Output {
+            (
+                self.0.into_positional_expr(),
+                self.1.nested_into_positional_expr(),
+            )
+        }
+    }
+}
+
 macro_rules! impl_positional_order_expr_for_all_tuples {
     ($(
         $unused1:tt {
@@ -96,17 +139,25 @@ macro_rules! impl_positional_order_expr_for_all_tuples {
         }
     )+) => {
         $(
-            impl<$($T: PositionalOrderExpr),+> PositionalOrderExpr for ($($T,)+) { }
-
-            impl<$($T, $U,)+> IntoPositionalOrderExpr for ($($T,)+)
+            impl<$($T,)+> PositionalOrderExpr for ($($T,)+)
             where
-                $($T: IntoPositionalOrderExpr<Output = $U>,)+
-                $($U: PositionalOrderExpr,)+
+                tuplities::neplety!($($T),+): NestedPositionalOrderExpr,
+                Self: Expression,
             {
-                type Output = ($($U,)+);
+            }
+
+            impl<$($T,)+> IntoPositionalOrderExpr for ($($T,)+)
+            where
+                tuplities::neplety!($($T),+): NestedIntoPositionalOrderExpr,
+                <tuplities::neplety!($($T),+) as NestedIntoPositionalOrderExpr>::Output:
+                    tuplities::FlattenNestedTuple<Flattened: PositionalOrderExpr>,
+            {
+                type Output = <<tuplities::neplety!($($T),+) as NestedIntoPositionalOrderExpr>::Output as tuplities::FlattenNestedTuple>::Flattened;
 
                 fn into_positional_expr(self) -> Self::Output {
-                    ($(self.$idx.into_positional_expr(),)+)
+                    use tuplities::{FlattenNestedTuple, NestTuple};
+
+                    self.nest().nested_into_positional_expr().flatten()
                 }
             }
         )+

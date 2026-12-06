@@ -16,7 +16,7 @@ LL |     impl MixedAggregates<Yes> for Yes {
 ...
 LL |     impl MixedAggregates<Never> for Yes {
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
-    = note: required for `(CountStar, Grouped<Subselect<_, _>>)` to implement `ValidGrouping<()>`
+    = note: required for `(CountStar, (Grouped<Subselect<_, _>>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
     = note: required for `SelectStatement<FromClause<table>>` to implement `SelectDsl<(CountStar, Grouped<Subselect<_, _>>)>`
  
     
@@ -40,6 +40,7 @@ help: `diesel::expression::is_aggregate::Yes` implements trait `MixedAggregates<
 ...
  LL |     impl MixedAggregates<Never> for Yes {
      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
+     = note: required for `(CountStar, (Grouped<Subselect<_, _>>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
      = note: required for `(CountStar, Grouped<Subselect<_, _>>)` to implement `ValidGrouping<()>`
      = note: required for `SelectStatement<FromClause<table>, _>` to implement `Query`
      = note: required for `SelectStatement<FromClause<table>, _>` to implement `LoadQuery<'_, _, (i64, Option<i64>)>`
@@ -75,8 +76,7 @@ help: `parents::columns::id` implements trait `ValidGrouping<GroupByClause>`
     |         `ValidGrouping<__GB>`
     |         `ValidGrouping<SubselectGroupBy<__GB, __F>>`
     = note: required for `Eq<parent_id, id>` to implement `ValidGrouping<SubselectGroupBy<name, _>>`
-    = note: 1 redundant requirement hidden
-    = note: required for `(name, Grouped<Subselect<_, _>>)` to implement `ValidGrouping<parents::columns::name>`
+    = note: required for `(name, (Grouped<Subselect<_, _>>,))` to implement `NestedValidGrouping<name>`
     = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `SelectDsl<(name, Grouped<Subselect<_, _>>)>`
  
         = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
@@ -102,8 +102,9 @@ help: `parents::columns::id` implements trait `ValidGrouping<GroupByClause>`
     |         `ValidGrouping<__GB>`
     |         `ValidGrouping<SubselectGroupBy<__GB, __F>>`
     = note: required for `Eq<child_id, id>` to implement `ValidGrouping<SubselectGroupBy<_, _>>`
-    = note: 2 redundant requirements hidden
-    = note: required for `(name, Exists<SelectStatement<_, _, _, _>>)` to implement `ValidGrouping<parents::columns::name>`
+    = note: 1 redundant requirement hidden
+    = note: required for `And<Grouped<Eq<parent_id, Bound<_, i32>>>, _>` to implement `ValidGrouping<SubselectGroupBy<name, _>>`
+    = note: required for `(name, (Exists<SelectStatement<_, _, _, _>>,))` to implement `NestedValidGrouping<name>`
     = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `SelectDsl<(name, Exists<_>)>`
  
         = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
@@ -126,7 +127,7 @@ LL |     impl MixedAggregates<Yes> for Yes {
 ...
 LL |     impl MixedAggregates<Never> for Yes {
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
-    = note: required for `(CountStar, Exists<SelectStatement<_, _, _, _>>)` to implement `ValidGrouping<()>`
+    = note: required for `(CountStar, (Exists<_>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
     = note: required for `SelectStatement<FromClause<Alias<p>>>` to implement `SelectDsl<(CountStar, Exists<_>)>`
  
     
@@ -150,6 +151,7 @@ help: `diesel::expression::is_aggregate::Yes` implements trait `MixedAggregates<
 ...
  LL |     impl MixedAggregates<Never> for Yes {
      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
+     = note: required for `(CountStar, (Exists<_>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
      = note: required for `(CountStar, Exists<SelectStatement<_, _, _, _>>)` to implement `ValidGrouping<()>`
      = note: required for `SelectStatement<FromClause<Alias<p>>, _>` to implement `Query`
      = note: required for `SelectStatement<FromClause<Alias<p>>, _>` to implement `LoadQuery<'_, _, (i64, bool)>`
@@ -261,7 +263,7 @@ LL |     impl MixedAggregates<Yes> for Yes {
 ...
 LL |     impl MixedAggregates<Never> for Yes {
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
-    = note: required for `(CountStar, Exists<SelectStatement<_, _, _, _>>)` to implement `ValidGrouping<()>`
+    = note: required for `(CountStar, (Exists<_>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
     = note: required for `SelectStatement<FromClause<table>>` to implement `SelectDsl<(CountStar, Exists<_>)>`
  
     
@@ -285,6 +287,7 @@ help: `diesel::expression::is_aggregate::Yes` implements trait `MixedAggregates<
 ...
  LL |     impl MixedAggregates<Never> for Yes {
      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
+     = note: required for `(CountStar, (Exists<_>,))` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
      = note: required for `(CountStar, Exists<SelectStatement<_, _, _, _>>)` to implement `ValidGrouping<()>`
      = note: required for `SelectStatement<FromClause<table>, _>` to implement `Query`
      = note: required for `SelectStatement<FromClause<table>, _>` to implement `LoadQuery<'_, _, (i64, bool)>`

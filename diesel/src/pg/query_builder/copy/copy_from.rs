@@ -194,6 +194,87 @@ trait CopyFromInsertableHelper {
     fn write_to_buffer(&self, idx: u16, out: &mut Vec<u8>) -> QueryResult<IsNull>;
 }
 
+/// One `COPY FROM` value, bound for a column of table `Tab`.
+trait CopyFromElement<Tab> {
+    type Column;
+
+    fn write_element(&self, out: &mut Vec<u8>) -> QueryResult<IsNull>;
+}
+
+fn write_bound<T, TT: ToSql<T, Pg>>(item: &TT, out: &mut Vec<u8>) -> QueryResult<IsNull> {
+    use crate::query_builder::ByteWrapper;
+    use crate::serialize::Output;
+
+    ToSql::<T, Pg>::to_sql(item, &mut Output::new(ByteWrapper(out), &mut Dummy as _))
+        .map_err(crate::result::Error::SerializationError)
+}
+
+impl<Tab, C, T, TT> CopyFromElement<Tab> for ColumnInsertValue<C, Bound<T, TT>>
+where
+    C: Column<Table = Tab>,
+    TT: ToSql<T, Pg>,
+{
+    type Column = C;
+
+    fn write_element(&self, out: &mut Vec<u8>) -> QueryResult<IsNull> {
+        write_bound::<T, TT>(&self.expr.item, out)
+    }
+}
+
+impl<Tab, C, T, TT> CopyFromElement<Tab> for ColumnInsertValue<C, &Bound<T, TT>>
+where
+    C: Column<Table = Tab>,
+    TT: ToSql<T, Pg>,
+{
+    type Column = C;
+
+    fn write_element(&self, out: &mut Vec<u8>) -> QueryResult<IsNull> {
+        write_bound::<T, TT>(&self.expr.item, out)
+    }
+}
+
+/// Nested tuple of `COPY FROM` values, giving the nested tuple of their columns.
+trait NestedCopyFromColumns<Tab> {
+    type Target;
+}
+
+impl<Tab, H: CopyFromElement<Tab>> NestedCopyFromColumns<Tab> for (H,) {
+    type Target = (H::Column,);
+}
+
+impl<Tab, H: CopyFromElement<Tab>, T: NestedCopyFromColumns<Tab>> NestedCopyFromColumns<Tab>
+    for (H, T)
+{
+    type Target = (H::Column, T::Target);
+}
+
+/// Nested tuple of value references, writing the value at a column index.
+trait NestedCopyFromWrite<'b, Tab> {
+    fn nested_write(self, idx: u16, out: &mut Vec<u8>) -> QueryResult<IsNull>;
+}
+
+impl<'b, Tab, H: CopyFromElement<Tab>> NestedCopyFromWrite<'b, Tab> for (&'b H,) {
+    fn nested_write(self, idx: u16, out: &mut Vec<u8>) -> QueryResult<IsNull> {
+        match idx {
+            0 => self.0.write_element(out),
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl<'b, Tab, H, T> NestedCopyFromWrite<'b, Tab> for (&'b H, T)
+where
+    H: CopyFromElement<Tab>,
+    T: NestedCopyFromWrite<'b, Tab>,
+{
+    fn nested_write(self, idx: u16, out: &mut Vec<u8>) -> QueryResult<IsNull> {
+        match idx {
+            0 => self.0.write_element(out),
+            _ => self.1.nested_write(idx - 1, out),
+        }
+    }
+}
+
 macro_rules! impl_copy_from_insertable_helper_for_values_clause {
     ($(
         $Tuple:tt {
@@ -201,69 +282,22 @@ macro_rules! impl_copy_from_insertable_helper_for_values_clause {
         }
     )+) => {
         $(
-            impl<__T, $($ST,)* $($T,)* $($TT,)*> CopyFromInsertableHelper for ValuesClause<
-                ($(ColumnInsertValue<$ST, Bound<$T, $TT>>,)*),
-            __T>
-                where
+            impl<__T, $($T,)+> CopyFromInsertableHelper for ValuesClause<($($T,)+), __T>
+            where
                 __T: Table,
-                $($ST: Column<Table = __T>,)*
-                ($($ST,)*): CopyTarget,
-                $($TT: ToSql<$T, Pg>,)*
+                tuplities::neplety!($($T),+): NestedCopyFromColumns<__T>,
+                <tuplities::neplety!($($T),+) as NestedCopyFromColumns<__T>>::Target:
+                    tuplities::FlattenNestedTuple<Flattened: CopyTarget>,
+                for<'b> tuplities::neplety!($(&'b $T),+): NestedCopyFromWrite<'b, __T>,
             {
-                type Target = ($($ST,)*);
+                type Target = <<tuplities::neplety!($($T),+) as NestedCopyFromColumns<__T>>::Target as tuplities::FlattenNestedTuple>::Flattened;
 
                 const COLUMN_COUNT: u16 = $Tuple;
 
                 fn write_to_buffer(&self, idx: u16, out: &mut Vec<u8>) -> QueryResult<IsNull> {
-                    use crate::query_builder::ByteWrapper;
-                    use crate::serialize::Output;
+                    use tuplities::NestTupleRef;
 
-                    let values = &self.values;
-                    match idx {
-                        $($idx =>{
-                            let item = &values.$idx.expr.item;
-                            let is_null = ToSql::<$T, Pg>::to_sql(
-                                item,
-                                &mut Output::new( ByteWrapper(out), &mut Dummy as _)
-                            ).map_err(crate::result::Error::SerializationError)?;
-                            return Ok(is_null);
-                        })*
-                        _ => unreachable!(),
-                    }
-                }
-            }
-
-            impl<'a, __T, $($ST,)* $($T,)* $($TT,)*> CopyFromInsertableHelper for ValuesClause<
-                ($(ColumnInsertValue<$ST, &'a Bound<$T, $TT>>,)*),
-            __T>
-                where
-                __T: Table,
-                $($ST: Column<Table = __T>,)*
-                ($($ST,)*): CopyTarget,
-                $($TT: ToSql<$T, Pg>,)*
-            {
-                type Target = ($($ST,)*);
-
-                // statically known to always fit
-                // as we don't support more than 128 columns
-                const COLUMN_COUNT: u16 = $Tuple;
-
-                fn write_to_buffer(&self, idx: u16, out: &mut Vec<u8>) -> QueryResult<IsNull> {
-                    use crate::query_builder::ByteWrapper;
-                    use crate::serialize::Output;
-
-                    let values = &self.values;
-                    match idx {
-                        $($idx =>{
-                            let item = &values.$idx.expr.item;
-                            let is_null = ToSql::<$T, Pg>::to_sql(
-                                item,
-                                &mut Output::new( ByteWrapper(out), &mut Dummy as _)
-                            ).map_err(crate::result::Error::SerializationError)?;
-                            return Ok(is_null);
-                        })*
-                        _ => unreachable!(),
-                    }
+                    self.values.nest_ref().nested_write(idx, out)
                 }
             }
         )*

@@ -23,16 +23,15 @@ LL | |         user_id -> Integer,
    | |_________|_____`diesel::expression::IsContainedInGroupBy<posts::columns::id>`
    |           |     `diesel::expression::IsContainedInGroupBy<posts::columns::title>`
    |           `diesel::expression::IsContainedInGroupBy<posts::columns::user_id>`
-   = note: required for `(posts::columns::user_id,)` to implement `diesel::expression::IsContainedInGroupBy<users::columns::id>`
+   = note: required for `(posts::columns::user_id,)` to implement `NestedIsContainedInGroupBy<id>`
    = note: 1 redundant requirement hidden
-   = note: required for `(users::columns::id, posts::columns::user_id)` to implement `diesel::expression::IsContainedInGroupBy<users::columns::id>`
+   = note: required for `(users::columns::id, (posts::columns::user_id,))` to implement `NestedIsContainedInGroupBy<id>`
 note: required for `users::columns::id` to implement `ValidGrouping<(users::columns::id, posts::columns::user_id)>`
   --> tests/fail/group_by_with_multiple_tables_gives_good_error_message.rs:7:9
    |
  LL |         id -> Integer,
    |         ^^
-   = note: 1 redundant requirement hidden
-   = note: required for `(id, user_id, CountStar)` to implement `ValidGrouping<(users::columns::id, posts::columns::user_id)>`
+   = note: required for `(id, (user_id, (CountStar,)))` to implement `NestedValidGrouping<(id, user_id)>`
    = note: required for `SelectStatement<FromClause<_>, _, _, _, _, _, _>` to implement `SelectDsl<(id, user_id, CountStar)>`
 
       = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
@@ -59,14 +58,15 @@ help: `users::columns::id` implements trait `diesel::expression::IsContainedInGr
    | |_________||
    |           |`diesel::expression::IsContainedInGroupBy<users::columns::name>`
    |           `diesel::expression::IsContainedInGroupBy<users::columns::id>`
-   = note: required for `(users::columns::id, posts::columns::user_id)` to implement `diesel::expression::IsContainedInGroupBy<posts::columns::user_id>`
+   = note: required for `(users::columns::id, (posts::columns::user_id,))` to implement `NestedIsContainedInGroupBy<user_id>`
 note: required for `posts::columns::user_id` to implement `ValidGrouping<(users::columns::id, posts::columns::user_id)>`
   --> tests/fail/group_by_with_multiple_tables_gives_good_error_message.rs:16:9
    |
 LL |         user_id -> Integer,
    |         ^^^^^^^
-   = note: 2 redundant requirements hidden
-   = note: required for `(id, user_id, CountStar)` to implement `ValidGrouping<(users::columns::id, posts::columns::user_id)>`
+   = note: required for `(posts::columns::user_id, (diesel::dsl::CountStar,))` to implement `NestedValidGrouping<(id, user_id)>`
+   = note: 1 redundant requirement hidden
+   = note: required for `(id, (user_id, (CountStar,)))` to implement `NestedValidGrouping<(id, user_id)>`
    = note: required for `SelectStatement<FromClause<_>, _, _, _, _, _, _>` to implement `SelectDsl<(id, user_id, CountStar)>`
 
       = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)

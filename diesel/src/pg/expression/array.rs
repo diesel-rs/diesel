@@ -89,6 +89,39 @@ where
     }
 }
 
+/// Nested tuple whose elements all convert into expressions of `ST`.
+#[doc(hidden)]
+pub trait NestedIntoArrayElements<ST: SqlType + TypedExpressionType> {
+    type Expressions;
+
+    fn nested_as_expressions(self) -> Self::Expressions;
+}
+
+impl<H, ST> NestedIntoArrayElements<ST> for (H,)
+where
+    H: AsExpression<ST>,
+    ST: SqlType + TypedExpressionType,
+{
+    type Expressions = (H::Expression,);
+
+    fn nested_as_expressions(self) -> Self::Expressions {
+        (self.0.as_expression(),)
+    }
+}
+
+impl<H, T, ST> NestedIntoArrayElements<ST> for (H, T)
+where
+    H: AsExpression<ST>,
+    T: NestedIntoArrayElements<ST>,
+    ST: SqlType + TypedExpressionType,
+{
+    type Expressions = (H::Expression, T::Expressions);
+
+    fn nested_as_expressions(self) -> Self::Expressions {
+        (self.0.as_expression(), self.1.nested_as_expressions())
+    }
+}
+
 // This has to be implemented for each tuple directly because an intermediate trait would cause
 // conflicting impls. (Compiler says people could implement AsExpression<CustomSqlType> for
 // SelectStatement<CustomType, ...>)
@@ -102,14 +135,18 @@ macro_rules! tuple_impls {
     )+) => {
         $(
             impl<$($T,)+ ST> IntoArrayExpression<ST> for ($($T,)+) where
-                $($T: AsExpression<ST>,)+
                 ST: SqlType + TypedExpressionType,
+                tuplities::neplety!($($T),+): NestedIntoArrayElements<ST>,
+                <tuplities::neplety!($($T),+) as NestedIntoArrayElements<ST>>::Expressions:
+                    tuplities::FlattenNestedTuple<Flattened: Expression>,
             {
-                type ArrayExpression = ArrayLiteral<($($T::Expression,)+), ST>;
+                type ArrayExpression = ArrayLiteral<<<tuplities::neplety!($($T),+) as NestedIntoArrayElements<ST>>::Expressions as tuplities::FlattenNestedTuple>::Flattened, ST>;
 
                 fn into_array_expression(self) -> Self::ArrayExpression {
+                    use tuplities::{FlattenNestedTuple, NestTuple};
+
                     ArrayLiteral {
-                        elements: ($(self.$idx.as_expression(),)+),
+                        elements: self.nest().nested_as_expressions().flatten(),
                         _marker: PhantomData,
                     }
                 }

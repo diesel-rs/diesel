@@ -79,6 +79,16 @@ impl syn::parse::Parse for ForEachTupleInput {
                         s.span(),
                         format!("Expected `{}` to be a u16 integer value", s.value()),
                     )
+                })
+                .and_then(|max_size| {
+                    if max_size <= 128 {
+                        Ok(max_size)
+                    } else {
+                        Err(syn::Error::new(
+                            s.span(),
+                            format!("Expected `{}` to be at most 128", s.value()),
+                        ))
+                    }
                 })?
         } else {
             input.parse::<syn::LitInt>()?.base10_parse()?

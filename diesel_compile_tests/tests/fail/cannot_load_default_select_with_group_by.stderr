@@ -22,6 +22,7 @@ note: required for `columns::id` to implement `ValidGrouping<columns::name>`
    LL |         id -> Integer,
      |         ^^
      = note: associated types for the current `impl` cannot be restricted in `where` clauses
+     = note: required for `(columns::id, (columns::name,))` to implement `NestedValidGrouping<name>`
      = note: 1 redundant requirement hidden
      = note: required for `(columns::id, columns::name)` to implement `ValidGrouping<columns::name>`
      = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `Query`

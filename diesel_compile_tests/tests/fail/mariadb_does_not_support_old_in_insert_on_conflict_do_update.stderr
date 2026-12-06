@@ -17,6 +17,7 @@ LL | |     C: Column,
 LL | |     Self: AppearsOnTable<ReturningQuerySource<UpdateStmt, C::Table>>,
     | |_____________________________________________________________________^
     = help: for that trait implementation, expected `diesel::internal::table_macro::returning::UpdateStmt`, found `InsertStmtWithOnConflictDoUpdate`
+    = note: required for `(OldValue<name>, (name,))` to implement `NestedSelectableExpression<ReturningQuerySource<_, table>>`
     = note: required for `(OldValue<name>, name)` to implement `SelectableExpression<ReturningQuerySource<_, table>>`
     = note: 1 redundant requirement hidden
     = note: required for `diesel::expression::select_by::SelectBy<UpsertOldNew, _>` to implement `SelectableExpression<ReturningQuerySource<_, table>>`
@@ -51,6 +52,7 @@ help: the trait `SelectableExpression<ReturningQuerySource<diesel::internal::tab
  LL | |     Self: AppearsOnTable<ReturningQuerySource<UpdateStmt, C::Table>>,
      | |_____________________________________________________________________^
      = help: for that trait implementation, expected `diesel::internal::table_macro::returning::UpdateStmt`, found `InsertStmtWithOnConflictDoUpdate`
+     = note: required for `(OldValue<name>, (name,))` to implement `NestedSelectableExpression<ReturningQuerySource<_, table>>`
      = note: required for `(OldValue<name>, name)` to implement `SelectableExpression<ReturningQuerySource<_, table>>`
      = note: 1 redundant requirement hidden
      = note: required for `diesel::expression::select_by::SelectBy<UpsertOldNew, _>` to implement `SelectableExpression<ReturningQuerySource<_, table>>`

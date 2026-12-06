@@ -118,7 +118,7 @@ LL |     impl MixedAggregates<Yes> for Yes {
 ...
 LL |     impl MixedAggregates<Never> for Yes {
     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
-    = note: required for `(Box<_>, _)` to implement `ValidGrouping<()>`
+    = note: required for `(Box<_>, _)` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
     = note: required for `SelectStatement<FromClause<table>>` to implement `SelectDsl<(Box<_>, _)>`
  
     
@@ -142,6 +142,7 @@ help: `diesel::expression::is_aggregate::Yes` implements trait `MixedAggregates<
 ...
  LL |     impl MixedAggregates<Never> for Yes {
      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MixedAggregates<diesel::expression::is_aggregate::Never>`
+     = note: required for `(Box<_>, _)` to implement `diesel::type_impls::tuples::nested::NestedValidGrouping<()>`
      = note: required for `(Box<_>, _)` to implement `ValidGrouping<()>`
      = note: required for `SelectStatement<FromClause<table>, _>` to implement `Query`
      = note: required for `SelectStatement<FromClause<table>, _>` to implement `LoadQuery<'_, _, (Option<i32>, i32)>`

@@ -217,6 +217,41 @@ where
     }
 }
 
+/// Nested tuple of key columns, each reassigned to itself.
+trait NestedDoNothingClauseHelper<DB: MysqlLikeBackend> {
+    fn nested_walk_ast<T>(out: AstPass<'_, '_, DB>) -> QueryResult<()>
+    where
+        T: StaticQueryFragment,
+        T::Component: QueryFragment<DB>;
+}
+
+impl<DB: MysqlLikeBackend, H: Column> NestedDoNothingClauseHelper<DB> for (H,) {
+    fn nested_walk_ast<T>(out: AstPass<'_, '_, DB>) -> QueryResult<()>
+    where
+        T: StaticQueryFragment,
+        T::Component: QueryFragment<DB>,
+    {
+        <H as DoNothingClauseHelper<DB>>::walk_ast::<T>(out)
+    }
+}
+
+impl<DB, H, Tail> NestedDoNothingClauseHelper<DB> for (H, Tail)
+where
+    DB: MysqlLikeBackend,
+    H: Column,
+    Tail: NestedDoNothingClauseHelper<DB>,
+{
+    fn nested_walk_ast<T>(mut out: AstPass<'_, '_, DB>) -> QueryResult<()>
+    where
+        T: StaticQueryFragment,
+        T::Component: QueryFragment<DB>,
+    {
+        <H as DoNothingClauseHelper<DB>>::walk_ast::<T>(out.reborrow())?;
+        out.push_sql(", ");
+        Tail::nested_walk_ast::<T>(out)
+    }
+}
+
 macro_rules! do_nothing_for_composite_keys {
     ($(
         $Tuple:tt {
@@ -224,31 +259,15 @@ macro_rules! do_nothing_for_composite_keys {
         }
     )+) => {
         $(
-            impl<DB: MysqlLikeBackend,$($T,)*> DoNothingClauseHelper<DB> for ($($T,)*)
-            where $($T: Column,)*
+            impl<DB: MysqlLikeBackend, $($T,)+> DoNothingClauseHelper<DB> for ($($T,)+)
+            where tuplities::neplety!($($T),+): NestedDoNothingClauseHelper<DB>,
             {
-                fn walk_ast<Table>(mut out: AstPass<'_, '_, DB>) -> QueryResult<()>
+                fn walk_ast<Table>(out: AstPass<'_, '_, DB>) -> QueryResult<()>
                 where
                     Table: StaticQueryFragment,
                     Table::Component: QueryFragment<DB>,
                 {
-                    let mut first = true;
-                    $(
-                        #[allow(unused_assignments)]
-                        if first {
-                            first = false;
-                        } else {
-                            out.push_sql(", ");
-                        }
-                        Table::STATIC_COMPONENT.walk_ast(out.reborrow())?;
-                        out.push_sql(".");
-                        out.push_identifier($T::NAME)?;
-                        out.push_sql(" = ");
-                        Table::STATIC_COMPONENT.walk_ast(out.reborrow())?;
-                        out.push_sql(".");
-                        out.push_identifier($T::NAME)?;
-                    )*
-                    Ok(())
+                    <tuplities::neplety!($($T),+) as NestedDoNothingClauseHelper<DB>>::nested_walk_ast::<Table>(out)
                 }
             }
         )*
