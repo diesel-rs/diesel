@@ -23,6 +23,7 @@ and the following crates:
 * [Mysql](https://github.com/blackbeam/rust-mysql-simple)
 * [diesel-async](https://github.com/weiznich/diesel_async)
 * [wtx](https://github.com/c410-f3r/wtx)
+* [Laravel for Rust](https://crates.io/crates/laravel-rust) (its ORM: `laravel::model` / `laravel::db`)
 
 By default only diesels own benchmarks are executed. To run the benchmark do the following:
 
@@ -35,13 +36,14 @@ To enable other crates add the following features:
 
 * `SQLx: ` `sqlx-bench sqlx/$backend $backend`
 * `Rustorm`: `rustorm rustorm/with-$backend rustorm_dao $backend`
-* `SeaORM`: `sea-orm sea-orm/sqlx-$backend sqlx tokio criterion/tokio futures $backend`
+* `SeaORM`: `sea-orm sea-orm/sqlx-$backend sqlx tokio criterion/async_tokio futures $backend`
 * `Quaint`: `quaint quaint/$backend tokio quaint/serde-support serde $backend`
 * `Postgres`: `rust_postgres $backend`
 * `Rusqlite`: `rusqlite $backend`
 * `Mysql`: `rust-mysql $backend`
 * `diesel-async`: `diesel-async diesel-async/$backend $backend tokio`
 * `wtx`: `$backend tokio/rt-multi-thread wtx`
+* `Laravel for Rust`: `laravel-rust laravel-rust/database-$backend $backend` (use `laravel-rust/database-mysql` for `mariadb`)
 
 ## Benchmarks
 

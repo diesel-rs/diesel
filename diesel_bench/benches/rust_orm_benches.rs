@@ -234,6 +234,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
     });
 
     let all_users = em.get_all::<for_load::Users>().unwrap();
+    assert_eq!(all_users.len(), USER_NUMBER);
 
     let data: Vec<_> = all_users
         .iter()
@@ -249,6 +250,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             })
         })
         .collect();
+    assert_eq!(data.len(), USER_NUMBER * 10);
 
     let all_posts = if cfg!(not(feature = "mysql")) {
         let data = data.iter().collect::<Vec<_>>();
@@ -279,6 +281,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
 
         em.get_all::<for_load::Posts>().unwrap()
     };
+    assert_eq!(all_posts.len(), USER_NUMBER * 10);
 
     let data: Vec<_> = all_posts
         .iter()
@@ -293,6 +296,9 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             })
         })
         .collect();
+    assert_eq!(data.len(), all_posts.len() * 10);
+    assert_eq!(data.len(), USER_NUMBER * 10 * 10);
+    let comment_count = data.len();
     if cfg!(not(feature = "mysql")) {
         let data = data.iter().collect::<Vec<_>>();
 
@@ -320,8 +326,12 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
         em.db().execute_sql_with_return(&query, &values).unwrap();
     }
 
+    let user_count = all_users.len();
+    let post_count = all_posts.len();
+
     b.iter(|| {
         let users = em.get_all::<for_load::Users>().unwrap();
+        assert_eq!(users.len(), user_count);
 
         let mut params = Vec::with_capacity(users.len());
 
@@ -343,6 +353,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
         let posts = em
             .execute_sql_with_return::<for_load::Posts>(&posts_query, &params)
             .unwrap();
+        assert_eq!(posts.len(), post_count);
 
         let mut comments_query =
             String::from("SELECT id, post_id, text FROM comments WHERE post_id IN(");
@@ -364,6 +375,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
         let comments = em
             .execute_sql_with_return::<for_load::Comments>(&comments_query, &params)
             .unwrap();
+        assert_eq!(comments.len(), comment_count);
 
         let mut posts = posts
             .into_iter()

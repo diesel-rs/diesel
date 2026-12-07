@@ -1,9 +1,10 @@
 #![allow(unsafe_code)] // fii code
 use super::bind_collector::{SqliteBindCollector, SqliteBindValueRef};
+use super::error_information::SqliteErrorInformation;
 use super::raw::RawConnection;
 use super::sqlite_value::OwnedSqliteValue;
-use crate::connection::Instrumentation;
 use crate::connection::statement_cache::{MaybeCached, PrepareForCache, PreparedStatement};
+use crate::connection::{AnsiTransactionManager, Instrumentation};
 use crate::query_builder::{QueryFragment, QueryId};
 use crate::result::Error::DatabaseError;
 use crate::result::*;
@@ -23,6 +24,19 @@ use sqlite_wasm_rs as ffi;
 
 pub(super) struct Statement {
     inner_statement: NonNull<ffi::sqlite3_stmt>,
+    // If this is `false`, no parameter of `inner_statement` holds a pointer
+    // that sqlite reads without a copy (`SQLITE_STATIC`).
+    //
+    // `BoundStatement::bind` sets this to `true` before it binds any value.
+    // Only `BoundStatement::drop` sets it back to `false`, after it bound
+    // `NULL` to each parameter that holds such a pointer.
+    // If a `BoundStatement` is leaked, its `Drop` impl does not run and this
+    // stays `true`. Then the next `BoundStatement::bind` clears all bindings
+    // before it binds new values.
+    //
+    // Only code in this module binds values, so this invariant
+    // can be checked in this module alone.
+    may_hold_static_binds: bool,
 }
 
 // This relies on the invariant that RawConnection or Statement are never
@@ -79,7 +93,10 @@ impl Statement {
         let inner_statement = NonNull::new(stmt).ok_or_else(|| {
             crate::result::Error::QueryBuilderError(Box::new(crate::result::EmptyQuery))
         })?;
-        Ok(Statement { inner_statement })
+        Ok(Statement {
+            inner_statement,
+            may_hold_static_binds: false,
+        })
     }
 
     // The caller of this function has to ensure that:
@@ -227,6 +244,27 @@ impl Statement {
         unsafe { ffi::sqlite3_clear_bindings(self.inner_statement.as_ptr()) };
     }
 
+    // Brings the statement into a state where new values can be bound.
+    //
+    // After this call:
+    // * the statement is reset, even if a leaked `StatementUse` stepped it
+    // * no parameter holds a `SQLITE_STATIC` pointer from an earlier use
+    //
+    // `sqlite3_clear_bindings` expires each statement that binds a value
+    // which the query planner uses (for example `LIMIT ?`), so that
+    // sqlite prepares the statement again on the next step. For this reason
+    // we call it only if an earlier use did not remove its pointers.
+    fn prepare_for_new_binds(&mut self) {
+        self.reset();
+        if self.may_hold_static_binds {
+            self.clear_bindings();
+        }
+        // Set this before any value is bound, so that a leak of the
+        // `BoundStatement` that binds the next values cannot leave
+        // a pointer behind unseen.
+        self.may_hold_static_binds = true;
+    }
+
     fn raw_connection(&self) -> *mut ffi::sqlite3 {
         unsafe { ffi::sqlite3_db_handle(self.inner_statement.as_ptr()) }
     }
@@ -244,8 +282,14 @@ pub(super) fn ensure_sqlite_ok(
 }
 
 fn last_error(raw_connection: *mut ffi::sqlite3) -> Error {
-    let error_message = last_error_message(raw_connection);
-    let error_code = last_error_code(raw_connection);
+    sqlite_error(
+        last_error_code(raw_connection),
+        last_error_message(raw_connection),
+    )
+}
+
+/// Builds the error for an extended result code and the message SQLite gave with it.
+pub(super) fn sqlite_error(error_code: libc::c_int, error_message: String) -> Error {
     let error_kind = match error_code {
         ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY => {
             DatabaseErrorKind::UniqueViolation
@@ -263,16 +307,19 @@ fn last_error(raw_connection: *mut ffi::sqlite3) -> Error {
         ffi::SQLITE_CONSTRAINT_CHECK => DatabaseErrorKind::CheckViolation,
         _ => DatabaseErrorKind::Unknown,
     };
-    let error_information = Box::new(error_message);
+    let error_information = Box::new(SqliteErrorInformation {
+        message: error_message,
+        native_code: error_code,
+    });
     DatabaseError(error_kind, error_information)
 }
 
-fn last_error_message(conn: *mut ffi::sqlite3) -> String {
+pub(super) fn last_error_message(conn: *mut ffi::sqlite3) -> String {
     let c_str = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(conn)) };
     c_str.to_string_lossy().into_owned()
 }
 
-fn last_error_code(conn: *mut ffi::sqlite3) -> libc::c_int {
+pub(super) fn last_error_code(conn: *mut ffi::sqlite3) -> libc::c_int {
     unsafe { ffi::sqlite3_extended_errcode(conn) }
 }
 
@@ -306,6 +353,10 @@ struct BoundStatement<'stmt, 'query> {
     binds_to_free: Vec<(i32, Option<NonNull<[u8]>>)>,
     instrumentation: &'stmt mut dyn Instrumentation,
     has_error: bool,
+    // `true` if `bind_buffers` bound each value without an error. In that
+    // case `binds_to_free` holds each parameter that has a `SQLITE_STATIC`
+    // pointer.
+    binds_complete: bool,
 }
 
 impl<'stmt, 'query> BoundStatement<'stmt, 'query> {
@@ -322,22 +373,10 @@ impl<'stmt, 'query> BoundStatement<'stmt, 'query> {
         // Query is boxed here to make sure it won't move in memory anymore, so any bind
         // it could output would stay valid.
         let query = Box::new(query);
-        // make sure to reset any previously left bindings
-        statement.reset();
-        statement.clear_bindings();
-
-        let mut bind_collector = SqliteBindCollector::new();
-        query.collect_binds(&mut bind_collector, &mut (), &Sqlite)?;
-
-        let SqliteBindCollector { binds } = bind_collector;
-        if statement.parameter_count() != binds.len() as u64 {
-            return Err(
-                crate::connection::statement_cache::invalid_prepared_statement_parameter_count(
-                    statement.parameter_count().try_into().unwrap_or(usize::MAX),
-                    binds.len(),
-                ),
-            );
-        }
+        // A leaked `BoundStatement` (for example a `LoadIter` given to
+        // `mem::forget`) can leave the statement in a stepped state
+        // and with pointers to freed memory bound.
+        statement.prepare_for_new_binds();
 
         let mut ret = BoundStatement {
             statement,
@@ -345,9 +384,22 @@ impl<'stmt, 'query> BoundStatement<'stmt, 'query> {
             binds_to_free: Vec::new(),
             instrumentation,
             has_error: false,
+            binds_complete: false,
         };
 
-        ret.bind_buffers(binds)?;
+        let mut bind_collector = SqliteBindCollector::new();
+        let bound = query
+            .collect_binds(&mut bind_collector, &mut (), &Sqlite)
+            .and_then(|()| ret.bind_buffers(bind_collector.binds));
+        if let Err(e) = bound {
+            ret.instrumentation.on_connection_event(
+                crate::connection::InstrumentationEvent::FinishQuery {
+                    query: &crate::debug_query(&*query),
+                    error: Some(&e),
+                },
+            );
+            return Err(e);
+        }
 
         let query = query as Box<dyn QueryFragment<Sqlite> + 'query>;
         ret.query = NonNull::new(Box::into_raw(query));
@@ -362,6 +414,20 @@ impl<'stmt, 'query> BoundStatement<'stmt, 'query> {
         &mut self,
         binds: Vec<(SqliteBindValueRef<'_>, SqliteType)>,
     ) -> QueryResult<()> {
+        let parameter_count = self
+            .statement
+            .parameter_count()
+            .try_into()
+            .unwrap_or(usize::MAX);
+        if parameter_count != binds.len() {
+            return Err(
+                crate::connection::statement_cache::invalid_prepared_statement_parameter_count(
+                    parameter_count,
+                    binds.len(),
+                ),
+            );
+        }
+
         // It is useful to preallocate `binds_to_free` because it
         // - Guarantees that pushing inside it cannot panic, which guarantees the `Drop`
         //   impl of `BoundStatement` will always re-`bind` as needed
@@ -405,10 +471,11 @@ impl<'stmt, 'query> BoundStatement<'stmt, 'query> {
                 self.binds_to_free.push((bind_idx, None));
             }
         }
+        self.binds_complete = true;
         Ok(())
     }
 
-    fn finish_query_with_error(mut self, e: &Error) {
+    fn finish_query_with_error(&mut self, e: &Error) {
         self.has_error = true;
         if let Some(q) = self.query {
             // it's safe to get a reference from this ptr as it's guaranteed to not be null
@@ -449,6 +516,13 @@ impl Drop for BoundStatement<'_, '_> {
                     core::mem::drop(Box::from_raw(buffer.as_ptr()));
                 }
             }
+        }
+
+        // Each parameter that had a `SQLITE_STATIC` pointer is `NULL` now.
+        // If a bind failed, we do not know this for sure, so the next use
+        // clears all bindings.
+        if self.binds_complete {
+            self.statement.may_hold_static_binds = false;
         }
 
         if let Some(query) = self.query {
@@ -496,6 +570,7 @@ pub struct StatementUse<'stmt, 'query> {
     // as this is essentially a self referential struct
     // as we borrow into `statement`
     column_names: OnceCell<Vec<*const str>>,
+    transaction_manager: &'stmt mut AnsiTransactionManager,
 }
 
 impl<'stmt, 'query> StatementUse<'stmt, 'query> {
@@ -503,6 +578,7 @@ impl<'stmt, 'query> StatementUse<'stmt, 'query> {
         statement: MaybeCached<'stmt, Statement>,
         query: T,
         instrumentation: &'stmt mut dyn Instrumentation,
+        transaction_manager: &'stmt mut AnsiTransactionManager,
     ) -> QueryResult<StatementUse<'stmt, 'query>>
     where
         T: QueryFragment<Sqlite> + QueryId + 'query,
@@ -510,20 +586,17 @@ impl<'stmt, 'query> StatementUse<'stmt, 'query> {
         Ok(Self {
             statement: BoundStatement::bind(statement, query, instrumentation)?,
             column_names: OnceCell::new(),
+            transaction_manager,
         })
     }
 
     pub(super) fn run(mut self) -> QueryResult<()> {
-        let r = unsafe {
+        unsafe {
             // This is safe as we pass `first_step = true`
             // and we consume the statement so nobody could
             // access the columns later on anyway.
             self.step(true).map(|_| ())
-        };
-        if let Err(ref e) = r {
-            self.statement.finish_query_with_error(e);
         }
-        r
     }
 
     // This function is marked as unsafe incorrectly passing `false` to `first_step`
@@ -538,7 +611,19 @@ impl<'stmt, 'query> StatementUse<'stmt, 'query> {
         let res = match step_result {
             ffi::SQLITE_DONE => Ok(false),
             ffi::SQLITE_ROW => Ok(true),
-            _ => Err(last_error(self.statement.statement.raw_connection())),
+            _ => {
+                let raw_connection = self.statement.statement.raw_connection();
+                let error = last_error(raw_connection);
+                // SQLite ends the transaction on some failures, e.g. `ON CONFLICT ROLLBACK`.
+                // SAFETY: the statement keeps its connection open, so `raw_connection` is valid.
+                if unsafe { ffi::sqlite3_get_autocommit(raw_connection) } != 0 {
+                    self.transaction_manager
+                        .status
+                        .set_rolled_back_by_database();
+                }
+                self.statement.finish_query_with_error(&error);
+                Err(error)
+            }
         };
         if first_step {
             self.column_names = OnceCell::new();
@@ -654,5 +739,435 @@ mod tests {
             e.to_string(),
             "prepared statement expected a different number of parameters than provided: Expected 0, provided: 1"
         );
+    }
+
+    // These tests read the bound values with `sqlite3_expanded_sql`.
+    //
+    // The first group checks that a leaked or dropped `BoundStatement` leaves no
+    // `SQLITE_STATIC` pointer behind. The second group checks the invariant "if
+    // `may_hold_static_binds` is false, no parameter holds such a pointer", and
+    // also reads `sqlite3_stmt_busy`.
+    #[cfg(not(miri))] // ffi call
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    mod static_binds {
+        use super::super::{BoundStatement, RawConnection, Statement};
+        use crate::connection::statement_cache::{MaybeCached, PrepareForCache};
+        use crate::connection::{Instrumentation, InstrumentationEvent};
+        use crate::sql_types::{Binary, Integer, Text};
+        use alloc::boxed::Box;
+        use alloc::string::String;
+        use libsqlite3_sys as ffi;
+
+        struct NoEvents;
+
+        impl Instrumentation for NoEvents {
+            fn on_connection_event(&mut self, _: InstrumentationEvent<'_>) {}
+        }
+
+        // The statement of the tests with four parameters
+        const SQL: &str = "SELECT ?, ?, ?, ?";
+
+        fn prepare(conn: &RawConnection, sql: &str) -> Statement {
+            Statement::prepare(conn, sql, PrepareForCache::No, &[]).unwrap()
+        }
+
+        /// Returns the SQL of `stmt` with the bound values in place of the parameters.
+        #[allow(unsafe_code)]
+        fn expanded_sql(stmt: &Statement) -> String {
+            // SAFETY: `inner_statement` is a live prepared statement. The
+            // result is a C string that we must free with `sqlite3_free`.
+            unsafe {
+                let sql = ffi::sqlite3_expanded_sql(stmt.inner_statement.as_ptr());
+                assert!(!sql.is_null());
+                let ret = core::ffi::CStr::from_ptr(sql)
+                    .to_string_lossy()
+                    .into_owned();
+                ffi::sqlite3_free(sql.cast());
+                ret
+            }
+        }
+
+        // `ToSql` creates the buffer while it serializes, so the connection owns it
+        // (`SqliteBindValue::String`) and frees it in `BoundStatement::drop`. A `String`
+        // given to `bind()` is borrowed from the query instead.
+        #[derive(Debug)]
+        struct OwnedText;
+
+        impl crate::serialize::ToSql<Text, crate::sqlite::Sqlite> for OwnedText {
+            fn to_sql<'b>(
+                &'b self,
+                out: &mut crate::serialize::Output<'b, '_, crate::sqlite::Sqlite>,
+            ) -> crate::serialize::Result {
+                out.set_value(String::from("owned"));
+                Ok(crate::serialize::IsNull::No)
+            }
+        }
+
+        #[allow(unsafe_code)]
+        fn is_busy(stmt: &Statement) -> bool {
+            // SAFETY: live statement
+            unsafe { ffi::sqlite3_stmt_busy(stmt.inner_statement.as_ptr()) != 0 }
+        }
+
+        #[allow(unsafe_code)]
+        fn step_once(stmt: &Statement) {
+            // SAFETY: live statement
+            let rc = unsafe { ffi::sqlite3_step(stmt.inner_statement.as_ptr()) };
+            assert_eq!(rc, ffi::SQLITE_ROW);
+        }
+
+        // `ptr`s of leaked `BoundStatement`s. The type and lifetimes are erased so that
+        // the borrow of the statement ends, which is what a leak does. `free_leaked`
+        // gives the memory back, so that leak detection stays usable.
+        fn leak(bound: BoundStatement<'_, '_>) -> *mut () {
+            Box::into_raw(Box::new(bound)).cast()
+        }
+
+        #[allow(unsafe_code)]
+        fn free_leaked(ptr: *mut ()) {
+            // SAFETY: from `leak`, freed once. The statement outlives this call in each test.
+            drop(unsafe { Box::from_raw(ptr.cast::<BoundStatement<'_, '_>>()) });
+        }
+
+        // A use that fails after it prepared the statement: its five values fit neither the
+        // statement with one parameter nor the one with four. This shows the state that `bind`
+        // leaves behind, as no new values are bound over it.
+        fn failing_use(stmt: &mut Statement, events: &mut NoEvents) {
+            let failed = BoundStatement::bind(
+                MaybeCached::Cached(stmt),
+                crate::sql_query("SELECT ?")
+                    .bind::<Integer, _>(1)
+                    .bind::<Integer, _>(2)
+                    .bind::<Integer, _>(3)
+                    .bind::<Integer, _>(4)
+                    .bind::<Integer, _>(5),
+                events,
+            )
+            .is_err();
+            assert!(failed);
+        }
+
+        // binds a borrowed text, a borrowed blob, an owned text and an integer
+        fn bind_all<'a>(
+            stmt: &'a mut Statement,
+            events: &'a mut NoEvents,
+            text: &'a str,
+            blob: &'a [u8],
+        ) -> BoundStatement<'a, 'a> {
+            BoundStatement::bind(
+                MaybeCached::Cached(stmt),
+                crate::sql_query(SQL)
+                    .bind::<Text, _>(text)
+                    .bind::<Binary, _>(blob)
+                    .bind::<Text, _>(OwnedText)
+                    .bind::<Integer, _>(7),
+                events,
+            )
+            .unwrap()
+        }
+
+        // --- leaked and dropped statements with one parameter ---
+
+        // A leaked `BoundStatement` does not run its `Drop` impl, so the
+        // statement keeps a `SQLITE_STATIC` pointer to the borrowed value.
+        // The next use must remove that pointer before it binds new values,
+        // even if the new query does not bind a value to each parameter.
+        #[diesel_test_helper::test]
+        fn leaked_bound_statement_leaves_no_static_bind() {
+            let conn = RawConnection::establish(":memory:").unwrap();
+            let mut stmt = prepare(&conn, "SELECT ?");
+            let mut events = NoEvents;
+            // This value stays alive till the end of the test, so that
+            // `sqlite3_expanded_sql` can read it before the fix.
+            let value = String::from("borrowed");
+
+            let bound = BoundStatement::bind(
+                MaybeCached::Cached(&mut stmt),
+                crate::sql_query("SELECT ?").bind::<Text, _>(value.as_str()),
+                &mut events,
+            )
+            .unwrap();
+            let leaked = leak(bound);
+            assert_eq!(expanded_sql(&stmt), "SELECT 'borrowed'");
+
+            // The next use removes the pointer before it binds a value, so we see
+            // this even if the use fails.
+            failing_use(&mut stmt, &mut events);
+            assert_eq!(expanded_sql(&stmt), "SELECT NULL");
+
+            drop(value);
+            free_leaked(leaked);
+        }
+
+        // If the `BoundStatement` is dropped, it removes its pointers itself. Then the
+        // next use must not clear the bindings, because `sqlite3_clear_bindings` makes
+        // sqlite prepare some statements again.
+        // If a bind fails, the use after that one clears all bindings.
+        #[diesel_test_helper::test]
+        fn bindings_are_cleared_only_after_a_failed_bind() {
+            let conn = RawConnection::establish(":memory:").unwrap();
+            let mut stmt = prepare(&conn, "SELECT ?");
+            let mut events = NoEvents;
+
+            let bound = BoundStatement::bind(
+                MaybeCached::Cached(&mut stmt),
+                crate::sql_query("SELECT ?").bind::<Integer, _>(7),
+                &mut events,
+            )
+            .unwrap();
+            drop(bound);
+
+            // This use follows a use that ended normally, so it does not clear the
+            // bindings. An integer has no pointer, so it is still bound.
+            // The use fails, and does not know whether it bound all of its values, so ...
+            failing_use(&mut stmt, &mut events);
+            assert_eq!(expanded_sql(&stmt), "SELECT 7");
+
+            // ... the next use clears all bindings.
+            failing_use(&mut stmt, &mut events);
+            assert_eq!(expanded_sql(&stmt), "SELECT NULL");
+        }
+
+        // --- the invariant, with four parameters ---
+
+        // The statement has been stepped, then its `BoundStatement` was leaked. The next use
+        // must remove each pointer, whether it came from a borrowed or from an owned value,
+        // and must reset the statement, as binding to a running statement fails.
+        #[diesel_test_helper::test]
+        fn leaked_stepped_statement_is_reset_and_unbound() {
+            let conn = RawConnection::establish(":memory:").unwrap();
+            let mut stmt = prepare(&conn, SQL);
+            let mut events = NoEvents;
+            let (text, blob) = (String::from("borrowed"), alloc::vec![1_u8, 2, 3]);
+
+            let bound = bind_all(&mut stmt, &mut events, &text, &blob);
+            step_once(&bound.statement);
+            let first_leak = leak(bound);
+            assert!(is_busy(&stmt));
+            assert_eq!(
+                expanded_sql(&stmt),
+                "SELECT 'borrowed', x'010203', 'owned', 7"
+            );
+            assert!(stmt.may_hold_static_binds);
+
+            // A use that fails shows that each pointer is gone. This does not show the
+            // reset, because the failed use resets the statement when it is dropped.
+            failing_use(&mut stmt, &mut events);
+            assert_eq!(expanded_sql(&stmt), "SELECT NULL, NULL, NULL, NULL");
+
+            // A use that works shows the reset. Without the reset, sqlite rejects the bind
+            // to the running statement, and `bind_all` panics on that error.
+            let second_leak = {
+                let bound = bind_all(&mut stmt, &mut events, &text, &blob);
+                step_once(&bound.statement);
+                leak(bound)
+            };
+            assert!(is_busy(&stmt));
+            drop(bind_all(&mut stmt, &mut events, &text, &blob));
+            assert_eq!(expanded_sql(&stmt), "SELECT NULL, NULL, NULL, 7");
+
+            drop((text, blob));
+            free_leaked(first_leak);
+            free_leaked(second_leak);
+        }
+
+        // A normal use removes each pointer itself, keeps the flag in sync, and
+        // leaves a value without a pointer alone, so that the next use does not clear.
+        #[diesel_test_helper::test]
+        fn dropped_bound_statement_removes_each_pointer_and_resets_flag() {
+            let conn = RawConnection::establish(":memory:").unwrap();
+            let mut stmt = prepare(&conn, SQL);
+            let mut events = NoEvents;
+            let (text, blob) = (String::from("borrowed"), alloc::vec![1_u8, 2, 3]);
+
+            let bound = bind_all(&mut stmt, &mut events, &text, &blob);
+            assert!(bound.statement.may_hold_static_binds);
+            drop(bound);
+
+            assert!(!stmt.may_hold_static_binds);
+            assert!(!is_busy(&stmt));
+            // text, blob and owned text are NULL, the integer has no pointer
+            assert_eq!(expanded_sql(&stmt), "SELECT NULL, NULL, NULL, 7");
+        }
+
+        // A leak followed by a normal use brings the statement back to the fast path.
+        #[diesel_test_helper::test]
+        fn statement_recovers_after_a_leak() {
+            let conn = RawConnection::establish(":memory:").unwrap();
+            let mut stmt = prepare(&conn, SQL);
+            let mut events = NoEvents;
+            let (text, blob) = (String::from("borrowed"), alloc::vec![1_u8, 2, 3]);
+
+            let leaked = leak(bind_all(&mut stmt, &mut events, &text, &blob));
+            assert!(stmt.may_hold_static_binds);
+
+            drop(bind_all(&mut stmt, &mut events, &text, &blob));
+            assert!(!stmt.may_hold_static_binds, "the flag was not reset");
+            assert_eq!(expanded_sql(&stmt), "SELECT NULL, NULL, NULL, 7");
+
+            free_leaked(leaked);
+        }
+    }
+
+    // Reading query results and sqlite's error messages requires accessing memory
+    // allocated by the native library, which is not supported when running under
+    // miri with a native libsqlite3 (`-Zmiri-native-lib`).
+    #[cfg(not(miri))]
+    mod finish_query {
+        use crate::connection::{
+            DefaultLoadingMode, Instrumentation, InstrumentationEvent, LoadConnection,
+        };
+        use crate::prelude::*;
+        use crate::query_builder::{Query, QueryFragment, QueryId};
+        use crate::row::Row;
+        use crate::sql_types::{BigInt, Integer};
+        use crate::sqlite::Sqlite;
+
+        #[crate::declare_sql_function]
+        extern "SQL" {
+            fn abs(x: BigInt) -> BigInt;
+        }
+
+        #[derive(Debug, PartialEq)]
+        enum QueryEvent {
+            Start,
+            Finish(Option<String>),
+        }
+
+        #[derive(Default)]
+        struct RecordQueryEvents(Vec<QueryEvent>);
+
+        impl Instrumentation for RecordQueryEvents {
+            fn on_connection_event(&mut self, event: InstrumentationEvent<'_>) {
+                match event {
+                    InstrumentationEvent::StartQuery { .. } => self.0.push(QueryEvent::Start),
+                    InstrumentationEvent::FinishQuery { error, .. } => self
+                        .0
+                        .push(QueryEvent::Finish(error.map(ToString::to_string))),
+                    _ => {}
+                }
+            }
+        }
+
+        /// Runs `run` on a fresh connection and returns the query start and finish events it emitted.
+        fn query_events(run: impl FnOnce(&mut SqliteConnection)) -> Vec<QueryEvent> {
+            let mut connection = SqliteConnection::establish(":memory:").unwrap();
+            connection.set_instrumentation(RecordQueryEvents::default());
+            run(&mut connection);
+            let recorder = connection
+                .instrumentation()
+                .as_any_mut()
+                .downcast_mut::<RecordQueryEvents>()
+                .unwrap();
+            core::mem::take(&mut recorder.0)
+        }
+
+        /// Yields `1`, then fails with an integer overflow while stepping to the second row.
+        fn overflow_on_second_row()
+        -> impl Query<SqlType = BigInt> + QueryFragment<Sqlite> + QueryId + RunQueryDsl<SqliteConnection>
+        {
+            crate::select(1_i64.into_sql::<BigInt>())
+                .union_all(crate::select(abs(i64::MIN.into_sql::<BigInt>())))
+        }
+
+        fn failed(message: &str) -> [QueryEvent; 2] {
+            [QueryEvent::Start, QueryEvent::Finish(Some(message.into()))]
+        }
+
+        const SUCCEEDED: [QueryEvent; 2] = [QueryEvent::Start, QueryEvent::Finish(None)];
+
+        #[diesel_test_helper::test]
+        fn first_step_error() {
+            let events = query_events(|connection| {
+                let mut rows = crate::select(abs(i64::MIN.into_sql::<BigInt>()))
+                    .load_iter::<i64, DefaultLoadingMode>(connection)
+                    .unwrap();
+                let error = rows.next().unwrap().unwrap_err();
+                assert_eq!(error.to_string(), "integer overflow");
+                assert!(rows.next().is_none());
+            });
+            assert_eq!(events, failed("integer overflow"));
+        }
+
+        #[diesel_test_helper::test]
+        fn later_step_error() {
+            let events = query_events(|connection| {
+                let mut rows = overflow_on_second_row()
+                    .load_iter::<i64, DefaultLoadingMode>(connection)
+                    .unwrap();
+                assert_eq!(rows.next().unwrap().unwrap(), 1);
+                let error = rows.next().unwrap().unwrap_err();
+                assert_eq!(error.to_string(), "integer overflow");
+                assert!(rows.next().is_none());
+            });
+            assert_eq!(events, failed("integer overflow"));
+        }
+
+        #[diesel_test_helper::test]
+        fn later_step_error_with_retained_row() {
+            let events = query_events(|connection| {
+                let mut rows = LoadConnection::<DefaultLoadingMode>::load(
+                    connection,
+                    overflow_on_second_row(),
+                )
+                .unwrap();
+                let first = rows.next().unwrap().unwrap();
+                let error = rows.next().unwrap().err().unwrap();
+                assert_eq!(error.to_string(), "integer overflow");
+                assert!(rows.next().is_none());
+                assert_eq!(first.get_value::<BigInt, i64, _>(0).unwrap(), 1);
+            });
+            assert_eq!(events, failed("integer overflow"));
+        }
+
+        #[diesel_test_helper::test]
+        fn execute_step_error() {
+            let events = query_events(|connection| {
+                let error = crate::select(abs(i64::MIN.into_sql::<BigInt>()))
+                    .execute(connection)
+                    .unwrap_err();
+                assert_eq!(error.to_string(), "integer overflow");
+            });
+            assert_eq!(events, failed("integer overflow"));
+        }
+
+        #[diesel_test_helper::test]
+        fn exhausted_rows() {
+            let events = query_events(|connection| {
+                let rows = crate::select(1_i64.into_sql::<BigInt>())
+                    .load_iter::<i64, DefaultLoadingMode>(connection)
+                    .unwrap()
+                    .collect::<QueryResult<Vec<_>>>()
+                    .unwrap();
+                assert_eq!(rows, [1]);
+            });
+            assert_eq!(events, SUCCEEDED);
+        }
+
+        #[diesel_test_helper::test]
+        fn rows_dropped_early() {
+            let events = query_events(|connection| {
+                let mut rows = overflow_on_second_row()
+                    .load_iter::<i64, DefaultLoadingMode>(connection)
+                    .unwrap();
+                assert_eq!(rows.next().unwrap().unwrap(), 1);
+            });
+            assert_eq!(events, SUCCEEDED);
+        }
+
+        #[diesel_test_helper::test]
+        fn bind_error() {
+            let message = "prepared statement expected a different number of parameters than provided: Expected 1, provided: 2";
+            let events = query_events(|connection| {
+                // The typed query builder cannot produce a parameter count mismatch.
+                let error = crate::sql_query("SELECT ?")
+                    .bind::<Integer, _>(1)
+                    .bind::<Integer, _>(2)
+                    .execute(connection)
+                    .unwrap_err();
+                assert_eq!(error.to_string(), message);
+            });
+            assert_eq!(events, failed(message));
+        }
     }
 }

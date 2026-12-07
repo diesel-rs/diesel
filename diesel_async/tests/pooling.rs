@@ -144,6 +144,32 @@ fn slow_query() -> diesel::expression::SqlLiteral<diesel::sql_types::Integer> {
     diesel::dsl::sql("CAST(1 + SLEEP(2) AS SIGNED)")
 }
 
+/// A transaction opened by SQL text keeps a pooled SQLite connection out of the pool.
+#[tokio::test]
+#[cfg(all(
+    any(
+        feature = "bb8",
+        feature = "deadpool",
+        feature = "mobc",
+        feature = "r2d2"
+    ),
+    feature = "sqlite"
+))]
+async fn sqlite_connection_with_open_sql_transaction_is_broken() {
+    use diesel_async::pooled_connection::PoolableConnection;
+    use diesel_async::{AsyncConnection, SimpleAsyncConnection};
+
+    let mut conn = super::connection_without_transaction().await;
+    assert!(!conn.is_broken());
+    conn.batch_execute("BEGIN").await.unwrap();
+    assert!(conn.is_broken());
+    conn.batch_execute("COMMIT").await.unwrap();
+    assert!(!conn.is_broken());
+
+    conn.begin_test_transaction().await.unwrap();
+    assert!(!conn.is_broken());
+}
+
 /// A query dropped while waiting for its result (here by a timeout) leaves the
 /// result on its way to the connection, so the connection must report itself
 /// as broken instead of being reused.

@@ -594,4 +594,83 @@ mod tests {
             OwnedSqliteBindValue::Null
         ));
     }
+
+    /// A leaked `LoadIter` never runs `BoundStatement::drop`, so the cached statement keeps
+    /// `SQLITE_STATIC` pointers into the leaked query's borrowed bind values. A later use of the
+    /// same cached statement must not be able to read those pointers after the borrowed data is
+    /// freed: it either rebinds every parameter or is rejected before `sqlite3_step`.
+    ///
+    /// The second query binds fewer values than the cached statement has parameters (its
+    /// `walk_ast` emits a raw `?`), so parameter 2 would keep the stale pointer to `secret`.
+    #[cfg(not(miri))] // leaking the iterator and freeing it by hand is unsound on purpose
+    #[diesel_test_helper::test]
+    fn leaked_iterator_does_not_leave_readable_static_binds() {
+        use crate::connection::DefaultLoadingMode;
+        use crate::prelude::*;
+        use crate::query_builder::{AstPass, Query, QueryFragment, QueryId};
+
+        struct Concat<'a> {
+            a: &'a str,
+            b: Option<&'a str>,
+        }
+
+        impl QueryId for Concat<'_> {
+            type QueryId = Concat<'static>;
+            const HAS_STATIC_QUERY_ID: bool = true;
+        }
+
+        impl Query for Concat<'_> {
+            type SqlType = Nullable<Text>;
+        }
+
+        impl QueryFragment<Sqlite> for Concat<'_> {
+            fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, Sqlite>) -> QueryResult<()> {
+                out.push_sql("SELECT ");
+                out.push_bind_param::<Text, _>(&self.a)?;
+                out.push_sql(" || coalesce(");
+                match &self.b {
+                    Some(b) => out.push_bind_param::<Text, _>(b)?,
+                    // a parameter without a bind value
+                    None => out.push_sql("?"),
+                }
+                out.push_sql(", '')");
+                Ok(())
+            }
+        }
+        impl RunQueryDsl<SqliteConnection> for Concat<'_> {}
+
+        let conn = &mut SqliteConnection::establish(":memory:").unwrap();
+        let leaked = {
+            // bound as SQLITE_STATIC, borrowed from this string, which is freed at the end of
+            // the block while the leaked iterator still has it bound
+            let secret = "S".repeat(4096);
+            let it = Box::new(
+                Concat {
+                    a: "a",
+                    b: Some(&secret),
+                }
+                .load_iter::<Option<String>, DefaultLoadingMode>(conn)
+                .unwrap(),
+            );
+            Box::into_raw(it).cast::<core::ffi::c_void>()
+        };
+
+        // same type -> same cached sqlite3_stmt, but only parameter 1 has a bind value
+        let r = Concat { a: "x", b: None }.get_result::<Option<String>>(conn);
+        match &r {
+            Ok(v) => assert_eq!(v.as_deref(), Some("x"), "read the freed bind value"),
+            Err(e) => assert!(e.to_string().contains("parameter"), "unexpected error: {e}"),
+        }
+
+        #[allow(unsafe_code)] // test code, frees the leaked iterator
+        unsafe {
+            let ptr = leaked.cast::<crate::query_dsl::load_dsl::LoadIter<
+                Option<String>,
+                crate::sqlite::connection::StatementIterator<'_, '_>,
+                Nullable<Text>,
+                Sqlite,
+            >>();
+            let _ = Box::from_raw(ptr);
+        }
+    }
 }

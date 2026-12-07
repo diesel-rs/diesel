@@ -8,6 +8,7 @@ use sqlite_wasm_rs as ffi;
 use super::SqliteConnection;
 use super::authorizer::{AuthorizerContext, AuthorizerDecision};
 use super::collation_needed::{CollationNeededContext, SqliteTextRep};
+use super::error_information::SqliteErrorInformation;
 use super::functions::{build_sql_function_args, process_sql_function_result};
 use super::limits::SqliteLimit;
 use super::serialized_database::SerializedDatabase;
@@ -308,11 +309,26 @@ impl RawConnection {
             )
         };
         // SQLite returns null with size zero for a valid empty deserialized
-        // database and null with a nonzero size when the output allocation
-        // fails. `SerializedDatabase` reports the failure when accessed.
+        // database and null with a positive size when the output allocation
+        // fails. It returns null with size -1 when it cannot read the size of
+        // the database, for example when another connection holds a lock.
+        // Only that path records an error on the connection, so the error is
+        // read only for a negative size. `SerializedDatabase` reports the
+        // failure when accessed.
         let data = match core::ptr::NonNull::new(data_ptr) {
             Some(data) => data,
             None if size == 0 => return SerializedDatabase::empty(),
+            None if size < 0 => {
+                let raw_connection = self.internal_connection.as_ptr();
+                let code = super::stmt::last_error_code(raw_connection);
+                // SQLite does not record a failed allocation of the PRAGMA
+                // statement text, so no error means that it ran out of memory.
+                if code == ffi::SQLITE_OK {
+                    return SerializedDatabase::allocation_failed();
+                }
+                let message = super::stmt::last_error_message(raw_connection);
+                return SerializedDatabase::failed(code, message);
+            }
             None => return SerializedDatabase::allocation_failed(),
         };
         // SAFETY: SQLite transferred an exclusive allocation holding `size` initialized bytes.
@@ -428,10 +444,13 @@ impl RawConnection {
         if result == ffi::SQLITE_OK {
             Ok(())
         } else {
-            let error_message = super::error_message(result);
+            let error_information = SqliteErrorInformation {
+                message: super::error_message(result).to_string(),
+                native_code: result,
+            };
             Err(DatabaseError(
                 DatabaseErrorKind::Unknown,
-                Box::new(error_message.to_string()),
+                Box::new(error_information),
             ))
         }
     }
@@ -716,13 +735,19 @@ impl RawConnection {
     /// # Safety
     ///
     /// `self.internal_connection` is a valid pointer to an open SQLite
-    /// connection. Passing `None` as the hook and `null_mut()` as the user
-    /// data unregisters any existing WAL hook. The hook is unregistered before
-    /// dropping `self.wal_hook` to prevent callbacks from firing during
-    /// cleanup.
+    /// connection. `sqlite3_wal_autocheckpoint` replaces the registered WAL
+    /// hook with SQLite's automatic checkpointing hook before `self.wal_hook`
+    /// is dropped, preventing callbacks from firing during cleanup.
     pub(super) fn remove_wal_hook(&mut self) {
+        if self.hooks.wal_hook.is_none() {
+            return;
+        }
+
         unsafe {
-            ffi::sqlite3_wal_hook(self.internal_connection.as_ptr(), None, ptr::null_mut());
+            // 1000 is SQLite's default auto-checkpoint threshold
+            // (`SQLITE_DEFAULT_WAL_AUTOCHECKPOINT`).
+            // https://sqlite.org/c3ref/wal_autocheckpoint.html
+            ffi::sqlite3_wal_autocheckpoint(self.internal_connection.as_ptr(), 1000);
         }
         self.hooks.wal_hook = None;
     }
@@ -1030,6 +1055,31 @@ impl From<crate::result::Error> for SqliteCallbackError {
     }
 }
 
+/// Builds the argument slice of a SQLite function callback, which receives a NULL
+/// `value_ptr` for zero arguments when the planner evaluates the function.
+///
+/// # Safety
+///
+/// A non-NULL `value_ptr` must be aligned and point to `num_args` initialised values that nothing else accesses during `'a`.
+unsafe fn function_args<'a>(
+    num_args: libc::c_int,
+    value_ptr: *mut *mut ffi::sqlite3_value,
+) -> Result<&'a mut [*mut ffi::sqlite3_value], SqliteCallbackError> {
+    let len = usize::try_from(num_args).map_err(|_| {
+        SqliteCallbackError::Abort("SQLite passed a negative argument count to a function")
+    })?;
+    if len == 0 {
+        return Ok(&mut []);
+    }
+    if value_ptr.is_null() {
+        return Err(SqliteCallbackError::Abort(
+            "SQLite passed a null argument array to a function",
+        ));
+    }
+    // SAFETY: `value_ptr` is non-NULL, and the caller guarantees it is aligned and points to `len` values nothing else accesses during `'a`
+    Ok(unsafe { slice::from_raw_parts_mut(value_ptr, len) })
+}
+
 struct CustomFunctionUserPtr<F> {
     callback: F,
     function_name: String,
@@ -1082,7 +1132,8 @@ extern "C" fn run_custom_function<F, Ret, RetSqlType>(
 
     let result = crate::util::std_compat::catch_unwind(move || {
         let _ = &callback;
-        let args = unsafe { slice::from_raw_parts_mut(value_ptr, num_args as _) };
+        // SAFETY: SQLite hands this callback an aligned array of `num_args` values in `value_ptr` that live until it returns
+        let args = unsafe { function_args(num_args, value_ptr) }?;
         let res = (callback.0)(&*conn, args)?;
         let value = process_sql_function_result(&res)?;
         // We've checked already that ctx is not null
@@ -1109,7 +1160,8 @@ extern "C" fn run_aggregator_step_function<ArgsSqlType, RetSqlType, Args, Ret, A
     Sqlite: HasSqlType<RetSqlType>,
 {
     let result = crate::util::std_compat::catch_unwind(move || {
-        let args = unsafe { slice::from_raw_parts_mut(value_ptr, num_args as _) };
+        // SAFETY: SQLite hands this callback an aligned array of `num_args` values in `value_ptr` that live until it returns
+        let args = unsafe { function_args(num_args, value_ptr) }?;
         run_aggregator_step::<A, Args, ArgsSqlType>(ctx, args)
     })
     .unwrap_or_else(|e| {
@@ -1175,7 +1227,7 @@ where
             *inner = obj;
         }
         // at this point the inner value is never null
-        // as we initialised in in the null branch above,
+        // as we initialised in the null branch above,
         // therefore it's sound to dereference the pointer here
         &mut **inner
     };

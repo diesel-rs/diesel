@@ -188,7 +188,7 @@ pub fn bench_insert(b: &mut Bencher, size: usize) {
 
 pub fn loading_associations_sequentially(b: &mut Bencher) {
     let runtime = Runtime::new().unwrap();
-    let mut conn = runtime.block_on(async {
+    let (mut conn, user_count, post_count, comment_count) = runtime.block_on(async {
         let mut conn = connection().await;
 
         insert_users_for_setup(&mut conn, 100, |i| {
@@ -198,6 +198,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
 
         // Get user IDs
         let user_ids: Vec<(i32,)> = conn.query_collect("SELECT id FROM users").await.unwrap();
+        assert_eq!(user_ids.len(), 100);
 
         // Insert posts
         let mut insert_query = String::from("INSERT INTO posts(title, user_id, body) VALUES ");
@@ -220,6 +221,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
 
         // Get post IDs
         let all_posts: Vec<(i32,)> = conn.query_collect("SELECT id FROM posts").await.unwrap();
+        assert_eq!(all_posts.len(), 100 * 10);
 
         // Insert comments
         let mut insert_query = String::from("INSERT INTO comments(text, post_id) VALUES ");
@@ -240,7 +242,8 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
         }
         conn.query_drop(&insert_query).await.unwrap();
 
-        conn
+        // every post gets 10 comments
+        (conn, user_ids.len(), all_posts.len(), all_posts.len() * 10)
     });
 
     b.iter(|| {
@@ -250,6 +253,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 .query_collect(TRIVIAL_QUERY)
                 .await
                 .unwrap();
+            assert_eq!(users.len(), user_count);
 
             // Build IN clause with actual values
             let user_ids_str = users
@@ -263,6 +267,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 user_ids_str
             );
             let posts: Vec<Post> = conn.query_collect(&posts_query).await.unwrap();
+            assert_eq!(posts.len(), post_count);
 
             let post_ids_str = posts
                 .iter()
@@ -275,6 +280,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 post_ids_str
             );
             let comments: Vec<Comment> = conn.query_collect(&comments_query).await.unwrap();
+            assert_eq!(comments.len(), comment_count);
 
             // Build the nested structure
             let mut posts_map = posts
