@@ -625,8 +625,9 @@ impl SqliteConnection {
     /// # Returns
     ///
     /// This function returns a [`SerializedDatabase`] wrapping the serialized
-    /// bytes. If SQLite fails to allocate the buffer holding them, the failure
-    /// is reported by [`SerializedDatabase::try_as_slice`].
+    /// bytes. If SQLite fails to read the database (for example because another
+    /// connection locks it) or to allocate the buffer holding the bytes, the
+    /// failure is reported by [`SerializedDatabase::try_as_slice`].
     pub fn serialize_database_to_buffer(&mut self) -> SerializedDatabase {
         self.raw_connection.serialize()
     }
@@ -1424,6 +1425,46 @@ mod tests {
         assert!(serialized.try_as_slice().unwrap().is_empty());
     }
 
+    #[cfg(not(any(all(target_family = "wasm", target_os = "unknown"), miri)))]
+    #[diesel_test_helper::test]
+    fn database_serialize_reports_a_locked_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("serialize.db");
+        let path = path.to_str().unwrap();
+        let conn = &mut SqliteConnection::establish(path).unwrap();
+        conn.batch_execute("CREATE TABLE serialize_notes (id INTEGER PRIMARY KEY)")
+            .unwrap();
+
+        // A second connection holds an exclusive lock (rollback journal mode).
+        let other = &mut SqliteConnection::establish(path).unwrap();
+        other.batch_execute("BEGIN EXCLUSIVE").unwrap();
+
+        let serialized = conn.serialize_database_to_buffer();
+        let error = serialized.try_as_slice().unwrap_err();
+
+        assert_eq!(format_error(&error), "database is locked");
+        let crate::result::Error::DatabaseError(_, info) = &error else {
+            panic!("expected a database error, got {error:?}");
+        };
+        assert_eq!(info.native_code(), Some(ffi::SQLITE_BUSY));
+
+        #[cfg(feature = "std")]
+        {
+            let payload = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+                core::hint::black_box(serialized.len());
+            }))
+            .expect_err("accessing a failed serialization did not panic");
+            let message = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .unwrap_or_default();
+            assert_eq!(
+                message,
+                "Cannot access the serialized database: database is locked"
+            );
+        }
+    }
+
     #[cfg(all(
         feature = "std",
         not(all(target_family = "wasm", target_os = "unknown")),
@@ -1832,6 +1873,74 @@ mod tests {
             .execute(conn)
             .unwrap();
         assert_eq!(conn.last_insert_rowid(), NonZeroI64::new(1));
+    }
+
+    // Reads the statement status through the native library.
+    #[cfg(not(miri))] // ffi call
+    #[diesel_test_helper::test]
+    #[allow(unsafe_code)]
+    fn cached_statement_with_limit_bind_is_not_reprepared() {
+        diesel::table! {
+            reprepare_test (id) {
+                id -> Integer,
+                value -> Integer,
+            }
+        }
+
+        // SQLite 3.48.0 to 3.54.0 prepare a statement again each time a new
+        // value is bound to `LIMIT ?`. Diesel cannot prevent that.
+        // SAFETY: `sqlite3_libversion_number` has no preconditions.
+        let version = unsafe { ffi::sqlite3_libversion_number() };
+        if (3_048_000..3_054_001).contains(&version) {
+            return;
+        }
+
+        let conn = &mut connection();
+        conn.batch_execute(
+            "CREATE TABLE reprepare_test (id INTEGER PRIMARY KEY, value INTEGER NOT NULL);
+             INSERT INTO reprepare_test VALUES (1, 10), (2, 20), (3, 30);",
+        )
+        .unwrap();
+
+        // `first()` binds the limit as a parameter: `... WHERE id = ? LIMIT ?`
+        let run_first = |conn: &mut SqliteConnection| {
+            let row: (i32, i32) = reprepare_test::table.find(2).first(conn).unwrap();
+            assert_eq!(row, (2, 20));
+        };
+        // Sums the reprepare counters of all statements of the connection.
+        // If `reset` is true, it also sets the counters to zero.
+        let reprepares = |conn: &mut SqliteConnection, reset: bool| {
+            let db = conn.raw_connection.internal_connection.as_ptr();
+            let mut count = 0;
+            // SAFETY: `db` is a live connection. `sqlite3_next_stmt` returns
+            // the statements of that connection, which stay alive while `conn` does.
+            unsafe {
+                let mut stmt = ffi::sqlite3_next_stmt(db, core::ptr::null_mut());
+                while !stmt.is_null() {
+                    count += ffi::sqlite3_stmt_status(
+                        stmt,
+                        ffi::SQLITE_STMTSTATUS_REPREPARE,
+                        reset.into(),
+                    );
+                    stmt = ffi::sqlite3_next_stmt(db, stmt);
+                }
+            }
+            count
+        };
+
+        // The first execution prepares and caches the statement. SQLite can
+        // prepare it again when the first values are bound.
+        run_first(conn);
+        reprepares(conn, true);
+
+        for _ in 0..10 {
+            run_first(conn);
+        }
+        assert_eq!(
+            reprepares(conn, false),
+            0,
+            "the cached statement was prepared again"
+        );
     }
 
     #[diesel_test_helper::test]
