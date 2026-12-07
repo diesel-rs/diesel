@@ -246,6 +246,15 @@ impl Connection for PgConnection {
         &mut self.connection_and_transaction_manager.transaction_state
     }
 
+    fn has_open_database_transaction(&self) -> bool {
+        matches!(
+            self.connection_and_transaction_manager
+                .raw_connection
+                .transaction_status(),
+            PgTransactionStatus::InTransaction | PgTransactionStatus::InError
+        )
+    }
+
     fn instrumentation(&mut self) -> &mut dyn Instrumentation {
         &mut *self.connection_and_transaction_manager.instrumentation
     }
@@ -896,6 +905,32 @@ mod tests {
 
     fn connection() -> PgConnection {
         crate::test_helpers::pg_connection_no_transaction()
+    }
+
+    #[diesel_test_helper::test]
+    fn is_broken_with_an_open_transaction_unless_it_is_a_test_transaction() {
+        use crate::connection::SimpleConnection;
+
+        fn is_broken(connection: &mut PgConnection) -> bool {
+            AnsiTransactionManager::is_broken_transaction_manager(connection)
+        }
+
+        let connection = &mut connection();
+        assert!(!is_broken(connection));
+
+        connection.batch_execute("BEGIN").unwrap();
+        assert!(is_broken(connection));
+        connection.batch_execute("COMMIT").unwrap();
+        assert!(!is_broken(connection));
+
+        connection.batch_execute("BEGIN").unwrap();
+        assert!(connection.batch_execute("SELECT 1/0").is_err());
+        assert!(is_broken(connection));
+        connection.batch_execute("ROLLBACK").unwrap();
+        assert!(!is_broken(connection));
+
+        connection.begin_test_transaction().unwrap();
+        assert!(!is_broken(connection));
     }
 
     #[diesel_test_helper::test]
