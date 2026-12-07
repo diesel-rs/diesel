@@ -94,9 +94,9 @@
 //! by whether or not the `TransactionManagerStatus` (as a part
 //! of the `AnsiTransactionManager` struct) is in an `InError` state
 //! or contains an open transaction when the connection goes out of scope.
-//! SQLite connections are also considered broken when SQLite itself has a
-//! transaction open that the `AnsiTransactionManager` does not track, for
-//! example one opened by executing `BEGIN` as SQL text.
+//! SQLite and PostgreSQL connections are also considered broken when the
+//! database has a transaction open that the `AnsiTransactionManager` does not
+//! track, for example one opened by executing `BEGIN` as SQL text.
 //!
 //!
 //! # Testing with connections pools
