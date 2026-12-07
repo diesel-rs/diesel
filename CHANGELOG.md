@@ -18,6 +18,8 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Fixed
 
+* `get_result` now drives the query to completion before returning its first row, so SQLite `INSERT ... RETURNING` reports commit-time errors instead of returning a rolled-back row
+
 ### Changed
 
 ## [2.4.1] 2026-12-04
