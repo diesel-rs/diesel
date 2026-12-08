@@ -49,6 +49,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `SerializedDatabase::try_as_slice` now returns the SQLite error (for example `database is locked`) instead of "out of memory" when `SqliteConnection::serialize_database_to_buffer` cannot read the database, and the `Deref` panic shows that error
 * Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
+* `SelectStatement` (including boxed variants) now returns an `EmptyQuery` query builder error instead of generating invalid SQL when the select clause is a no-op (e.g. an empty `diesel_dynamic_schema::SelectClause`), and query clauses built with `simple_clause!` (as well as boxed `ORDER BY` clauses) omit their SQL keyword when empty
 
 
 ## [2.4.0] 2026-11-13
