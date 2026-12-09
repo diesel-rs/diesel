@@ -381,6 +381,7 @@ mod tests {
         fn my_add(x: Integer, y: Integer) -> Integer;
         fn answer() -> Integer;
         fn add_counter(x: Integer) -> Integer;
+        fn refuse(x: Text) -> Text;
 
         #[aggregate]
         fn my_sum(expr: Integer) -> Integer;
@@ -427,6 +428,27 @@ mod tests {
 
         let answer = crate::select(answer()).get_result::<i32>(connection);
         assert_eq!(Ok(42), answer);
+    }
+
+    #[derive(Debug, FromSqlRow)]
+    struct Refused;
+
+    impl crate::deserialize::FromSql<Text, crate::sqlite::Sqlite> for Refused {
+        fn from_sql(_: crate::sqlite::SqliteValue<'_, '_, '_>) -> crate::deserialize::Result<Self> {
+            Err("the argument is refused".into())
+        }
+    }
+
+    #[diesel_test_helper::test]
+    fn function_argument_error_reaches_sqlite_with_its_cause() {
+        let connection = &mut connection();
+        refuse_utils::register_impl(connection, |_: Refused| String::new()).unwrap();
+
+        let answer = crate::select(refuse("a")).get_result::<String>(connection);
+        assert_eq!(
+            answer.map_err(|error| error.to_string()),
+            Err("Error deserializing field: the argument is refused".to_owned())
+        );
     }
 
     #[diesel_test_helper::test]
