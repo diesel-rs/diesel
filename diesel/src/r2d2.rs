@@ -501,6 +501,7 @@ mod tests {
 
     use crate::r2d2::*;
     use crate::test_helpers::*;
+    use crate::util::format_error;
 
     #[diesel_test_helper::test]
     fn error_forwards_the_source_of_the_wrapped_error() {

@@ -1038,7 +1038,7 @@ impl SqliteCallbackError {
         let msg = match self {
             SqliteCallbackError::Abort(msg) => *msg,
             SqliteCallbackError::DieselError(e) => {
-                s = error_with_sources(e);
+                s = crate::util::format_error(e);
                 &s
             }
             SqliteCallbackError::Panic(msg) => msg,
@@ -1047,19 +1047,6 @@ impl SqliteCallbackError {
             context_error_str(ctx, msg);
         }
     }
-}
-
-/// Renders `error` followed by each error of its `source()` chain, separated by `": "`.
-fn error_with_sources(error: &crate::result::Error) -> String {
-    use core::fmt::Write;
-
-    let mut message = error.to_string();
-    let mut source = core::error::Error::source(error);
-    while let Some(cause) = source {
-        let _ = write!(message, ": {cause}");
-        source = cause.source();
-    }
-    message
 }
 
 impl From<crate::result::Error> for SqliteCallbackError {

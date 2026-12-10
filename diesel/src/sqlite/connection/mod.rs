@@ -927,7 +927,7 @@ mod tests {
     use crate::prelude::*;
     use crate::sql_types::{Integer, Text};
     #[cfg(not(miri))]
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
 
     fn connection() -> SqliteConnection {
         SqliteConnection::establish(":memory:").unwrap()
@@ -1479,7 +1479,7 @@ mod tests {
         use super::super::{SerializedDatabase, ffi};
         use crate::connection::{Connection, SimpleConnection};
         use crate::sqlite::SqliteConnection;
-        use crate::test_helpers::format_error;
+        use crate::util::format_error;
 
         const MIN_DATABASE_BYTES: i64 = 1_048_576;
 
@@ -1576,7 +1576,7 @@ mod tests {
         use crate::connection::{Connection, SimpleConnection};
         use crate::query_dsl::RunQueryDsl;
         use crate::sqlite::{AuthorizerContext, AuthorizerDecision, SqliteConnection};
-        use crate::test_helpers::format_error;
+        use crate::util::format_error;
 
         #[track_caller]
         fn assert_no_panic_output(stderr: &str, table_name: &str) {
