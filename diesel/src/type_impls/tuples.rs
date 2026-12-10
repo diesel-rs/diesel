@@ -657,45 +657,41 @@ macro_rules! impl_valid_grouping_for_tuple_of_columns {
 
 macro_rules! impl_sql_type {
     (
-        @build
-        start_ts = [$($ST: ident,)*],
-        ts = [$T1: ident,],
-        bounds = [$($bounds: tt)*],
-        is_null = [$($is_null: tt)*],
+        @split
+        remaining = [$($T: ident,)?],
+        left = [$($L: ident,)+],
+        right = [$($R: ident,)+],
     )=> {
         #[cfg_attr(diesel_docsrs, doc(hidden))]
-        impl<$($ST,)*> SqlType for ($($ST,)*)
+        impl<$($L,)* $($R,)* $($T,)?> SqlType for ($($L,)* $($R,)* $($T,)?)
         where
-            $($ST: SqlType,)*
-            $($bounds)*
-            $T1::IsNull: OneIsNullable<$($is_null)*>,
+            ($($L,)*): SqlType,
+            ($($R,)* $($T,)?): SqlType,
+            <($($L,)*) as SqlType>::IsNull: OneIsNullable<<($($R,)* $($T,)?) as SqlType>::IsNull>,
         {
-            type IsNull = <$T1::IsNull as OneIsNullable<$($is_null)*>>::Out;
+            type IsNull = <<($($L,)*) as SqlType>::IsNull as OneIsNullable<<($($R,)* $($T,)?) as SqlType>::IsNull>>::Out;
         }
 
     };
     (
-        @build
-        start_ts = [$($ST: ident,)*],
-        ts = [$T1: ident, $($T: ident,)+],
-        bounds = [$($bounds: tt)*],
-        is_null = [$($is_null: tt)*],
+        @split
+        remaining = [$T1: ident, $T2: ident, $($T: ident,)*],
+        left = [$($L: ident,)+],
+        right = [$($R: ident,)+],
     )=> {
         impl_sql_type!{
-            @build
-            start_ts = [$($ST,)*],
-            ts = [$($T,)*],
-            bounds = [$($bounds)* $T1::IsNull: OneIsNullable<$($is_null)*>,],
-            is_null = [<$T1::IsNull as OneIsNullable<$($is_null)*>>::Out],
+            @split
+            remaining = [$($T,)*],
+            left = [$T1, $($L,)*],
+            right = [$T2, $($R,)*],
         }
     };
-    ($T1: ident, $($T: ident,)+) => {
+    ($T1: ident, $T2: ident, $($T: ident,)*) => {
         impl_sql_type!{
-            @build
-            start_ts = [$T1, $($T,)*],
-            ts = [$($T,)*],
-            bounds = [],
-            is_null = [$T1::IsNull],
+            @split
+            remaining = [$($T,)*],
+            left = [$T1,],
+            right = [$T2,],
         }
     };
     ($T1: ident,) => {

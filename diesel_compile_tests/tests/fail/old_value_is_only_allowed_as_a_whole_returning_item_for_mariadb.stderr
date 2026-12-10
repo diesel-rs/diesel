@@ -67,11 +67,11 @@ error[E0277]: the trait bound `OldValueOf<Text>: SqlType` is not satisfied
               (T,)
               (T, T1)
               (T, T1, T2)
-              (T, T1, T2, T3)
-              (T, T1, T2, T3, T4)
-              (T, T1, T2, T3, T4, T5)
-              (T, T1, T2, T3, T4, T5, T6)
-              (T, T1, T2, T3, T4, T5, T6, T7)
+              (T2, T, T3, T1)
+              (T2, T, T3, T1, T4)
+              (T4, T2, T, T5, T3, T1)
+              (T4, T2, T, T5, T3, T1, T6)
+              (T6, T4, T2, T, T7, T5, T3, T1)
             and N others
     = note: required for `Eq<name, OldValue<name>>` to implement `Expression`
     = note: 1 redundant requirement hidden
@@ -195,11 +195,11 @@ LL |         .returning(diesel::dsl::case_when(users::id.eq(1), old_value(users:
              (T,)
              (T, T1)
              (T, T1, T2)
-             (T, T1, T2, T3)
-             (T, T1, T2, T3, T4)
-             (T, T1, T2, T3, T4, T5)
-             (T, T1, T2, T3, T4, T5, T6)
-             (T, T1, T2, T3, T4, T5, T6, T7)
+             (T2, T, T3, T1)
+             (T2, T, T3, T1, T4)
+             (T4, T2, T, T5, T3, T1)
+             (T4, T2, T, T5, T3, T1, T6)
+             (T6, T4, T2, T, T7, T5, T3, T1)
            and N others
 note: required by a bound in `case_when`
   --> ROOT/diesel/src/expression/case_when.rs
@@ -222,11 +222,11 @@ error[E0277]: the trait bound `OldValueOf<Nullable<Text>>: SqlType` is not satis
               (T,)
               (T, T1)
               (T, T1, T2)
-              (T, T1, T2, T3)
-              (T, T1, T2, T3, T4)
-              (T, T1, T2, T3, T4, T5)
-              (T, T1, T2, T3, T4, T5, T6)
-              (T, T1, T2, T3, T4, T5, T6, T7)
+              (T2, T, T3, T1)
+              (T2, T, T3, T1, T4)
+              (T4, T2, T, T5, T3, T1)
+              (T4, T2, T, T5, T3, T1, T6)
+              (T6, T4, T2, T, T7, T5, T3, T1)
             and N others
     = note: required for `CaseWhen<CaseWhenConditionsLeaf<Grouped<_>, _>, _>` to implement `Expression`
     = note: required for `CaseWhen<CaseWhenConditionsLeaf<Grouped<_>, _>, _>` to implement `AppearsOnTable<ReturningQuerySource<_, table>>`
@@ -281,11 +281,11 @@ LL | |         ))
               (T,)
               (T, T1)
               (T, T1, T2)
-              (T, T1, T2, T3)
-              (T, T1, T2, T3, T4)
-              (T, T1, T2, T3, T4, T5)
-              (T, T1, T2, T3, T4, T5, T6)
-              (T, T1, T2, T3, T4, T5, T6, T7)
+              (T2, T, T3, T1)
+              (T2, T, T3, T1, T4)
+              (T4, T2, T, T5, T3, T1)
+              (T4, T2, T, T5, T3, T1, T6)
+              (T6, T4, T2, T, T7, T5, T3, T1)
             and N others
     = note: required for `(OldValueOf<Text>,)` to implement `diesel::sql_types::SqlType`
     = note: 1 redundant requirement hidden
