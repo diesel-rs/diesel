@@ -811,7 +811,7 @@ fn generate_tokens_for_non_aggregate_functions(
                 /// [`register_nondeterministic_impl`](self::register_nondeterministic_impl)
                 /// instead, or [`register_impl_with_behavior`](self::register_impl_with_behavior)
                 /// for full control over the SQLite behavior flags.
-                pub fn register_impl<F, Ret, #(#arg_name,)*>(
+                pub fn register_impl<F, Ret, RetMarker, #(#arg_name,)*>(
                     conn: &mut diesel::sqlite::SqliteConnection,
                     f: F,
                 ) -> diesel::result::QueryResult<()>
@@ -819,7 +819,7 @@ fn generate_tokens_for_non_aggregate_functions(
                     F: Fn(#(#arg_name,)*) -> Ret + ::core::panic::UnwindSafe + Send + 'static,
                 (#(#arg_name,)*): diesel::deserialize::FromSqlRow<(#(#arg_type,)*), diesel::sqlite::Sqlite> +
                     diesel::deserialize::StaticallySizedRow<(#(#arg_type,)*), diesel::sqlite::Sqlite>,
-                    Ret: diesel::serialize::ToSql<#return_type, diesel::sqlite::Sqlite>,
+                    Ret: diesel::sqlite::SqliteFunctionReturn<#return_type, RetMarker>,
                 {
                     register_impl_with_behavior(
                         conn,
@@ -843,7 +843,7 @@ fn generate_tokens_for_non_aggregate_functions(
                 /// [`register_impl`](self::register_impl) instead. For full control over
                 /// the SQLite behavior flags, use
                 /// [`register_impl_with_behavior`](self::register_impl_with_behavior).
-                pub fn register_nondeterministic_impl<F, Ret, #(#arg_name,)*>(
+                pub fn register_nondeterministic_impl<F, Ret, RetMarker, #(#arg_name,)*>(
                     conn: &mut diesel::sqlite::SqliteConnection,
                     f: F,
                 ) -> diesel::result::QueryResult<()>
@@ -851,7 +851,7 @@ fn generate_tokens_for_non_aggregate_functions(
                     F: FnMut(#(#arg_name,)*) -> Ret + ::core::panic::UnwindSafe + Send + 'static,
                 (#(#arg_name,)*): diesel::deserialize::FromSqlRow<(#(#arg_type,)*), diesel::sqlite::Sqlite> +
                     diesel::deserialize::StaticallySizedRow<(#(#arg_type,)*), diesel::sqlite::Sqlite>,
-                    Ret: diesel::serialize::ToSql<#return_type, diesel::sqlite::Sqlite>,
+                    Ret: diesel::sqlite::SqliteFunctionReturn<#return_type, RetMarker>,
                 {
                     register_impl_with_behavior(
                         conn,
@@ -873,7 +873,7 @@ fn generate_tokens_for_non_aggregate_functions(
                 /// [`register_nondeterministic_impl`](self::register_nondeterministic_impl)
                 /// unless you need to set behavior flags explicitly. See
                 /// [`SqliteFunctionBehavior`] for the available flags.
-                pub fn register_impl_with_behavior<F, Ret, #(#arg_name,)*>(
+                pub fn register_impl_with_behavior<F, Ret, RetMarker, #(#arg_name,)*>(
                     conn: &mut diesel::sqlite::SqliteConnection,
                     behavior: diesel::sqlite::SqliteFunctionBehavior,
                     mut f: F,
@@ -882,9 +882,9 @@ fn generate_tokens_for_non_aggregate_functions(
                     F: FnMut(#(#arg_name,)*) -> Ret + ::core::panic::UnwindSafe + Send + 'static,
                 (#(#arg_name,)*): diesel::deserialize::FromSqlRow<(#(#arg_type,)*), diesel::sqlite::Sqlite> +
                     diesel::deserialize::StaticallySizedRow<(#(#arg_type,)*), diesel::sqlite::Sqlite>,
-                    Ret: diesel::serialize::ToSql<#return_type, diesel::sqlite::Sqlite>,
+                    Ret: diesel::sqlite::SqliteFunctionReturn<#return_type, RetMarker>,
                 {
-                    conn.register_sql_function::<(#(#arg_type,)*), #return_type, _, _, _>(
+                    conn.register_sql_function::<(#(#arg_type,)*), #return_type, _, _, _, _>(
                         #sql_name,
                         behavior,
                         move |(#(#arg_name,)*)| f(#(#arg_name,)*),
@@ -910,13 +910,13 @@ fn generate_tokens_for_non_aggregate_functions(
                 /// [`register_nondeterministic_impl`](self::register_nondeterministic_impl)
                 /// instead, or [`register_impl_with_behavior`](self::register_impl_with_behavior)
                 /// for full control over the SQLite behavior flags.
-                pub fn register_impl<F, Ret>(
+                pub fn register_impl<F, Ret, RetMarker>(
                     conn: &mut diesel::sqlite::SqliteConnection,
                     f: F,
                 ) -> diesel::result::QueryResult<()>
                 where
                     F: Fn() -> Ret + ::core::panic::UnwindSafe + Send + 'static,
-                    Ret: diesel::serialize::ToSql<#return_type, diesel::sqlite::Sqlite>,
+                    Ret: diesel::sqlite::SqliteFunctionReturn<#return_type, RetMarker>,
                 {
                     register_impl_with_behavior(
                         conn,
@@ -940,13 +940,13 @@ fn generate_tokens_for_non_aggregate_functions(
                 /// [`register_impl`](self::register_impl) instead. For full control over
                 /// the SQLite behavior flags, use
                 /// [`register_impl_with_behavior`](self::register_impl_with_behavior).
-                pub fn register_nondeterministic_impl<F, Ret>(
+                pub fn register_nondeterministic_impl<F, Ret, RetMarker>(
                     conn: &mut diesel::sqlite::SqliteConnection,
                     f: F,
                 ) -> diesel::result::QueryResult<()>
                 where
                     F: FnMut() -> Ret + ::core::panic::UnwindSafe + Send + 'static,
-                    Ret: diesel::serialize::ToSql<#return_type, diesel::sqlite::Sqlite>,
+                    Ret: diesel::sqlite::SqliteFunctionReturn<#return_type, RetMarker>,
                 {
                     register_impl_with_behavior(
                         conn,
@@ -968,16 +968,16 @@ fn generate_tokens_for_non_aggregate_functions(
                 /// [`register_nondeterministic_impl`](self::register_nondeterministic_impl)
                 /// unless you need to set behavior flags explicitly. See
                 /// [`SqliteFunctionBehavior`] for the available flags.
-                pub fn register_impl_with_behavior<F, Ret>(
+                pub fn register_impl_with_behavior<F, Ret, RetMarker>(
                     conn: &mut diesel::sqlite::SqliteConnection,
                     behavior: diesel::sqlite::SqliteFunctionBehavior,
                     f: F,
                 ) -> diesel::result::QueryResult<()>
                 where
                     F: FnMut() -> Ret + ::core::panic::UnwindSafe + Send + 'static,
-                    Ret: diesel::serialize::ToSql<#return_type, diesel::sqlite::Sqlite>,
+                    Ret: diesel::sqlite::SqliteFunctionReturn<#return_type, RetMarker>,
                 {
-                    conn.register_noarg_sql_function::<#return_type, _, _>(
+                    conn.register_noarg_sql_function::<#return_type, _, _, _>(
                         #sql_name,
                         behavior,
                         f,

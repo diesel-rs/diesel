@@ -15,13 +15,14 @@ use crate::row::{Field, PartialRow, Row, RowIndex, RowSealed};
 use crate::serialize::{IsNull, Output, ToSql};
 use crate::sql_types::HasSqlType;
 use crate::sqlite::SqliteFunctionBehavior;
+use crate::sqlite::SqliteFunctionReturn;
 use crate::sqlite::SqliteValue;
 use crate::sqlite::connection::bind_collector::SqliteBindValueRef;
 use crate::sqlite::connection::sqlite_value::OwnedSqliteValue;
 use alloc::boxed::Box;
 use alloc::string::ToString;
 
-pub(super) fn register<ArgsSqlType, RetSqlType, Args, Ret, F>(
+pub(super) fn register<ArgsSqlType, RetSqlType, Args, Ret, RetMarker, F>(
     conn: &RawConnection,
     fn_name: &str,
     behavior: SqliteFunctionBehavior,
@@ -30,7 +31,7 @@ pub(super) fn register<ArgsSqlType, RetSqlType, Args, Ret, F>(
 where
     F: FnMut(&RawConnection, Args) -> Ret + core::panic::UnwindSafe + Send + 'static,
     Args: FromSqlRow<ArgsSqlType, Sqlite> + StaticallySizedRow<ArgsSqlType, Sqlite>,
-    Ret: ToSql<RetSqlType, Sqlite>,
+    Ret: SqliteFunctionReturn<RetSqlType, RetMarker>,
     Sqlite: HasSqlType<RetSqlType>,
 {
     let fields_needed = arg_count(Args::FIELD_COUNT)?;
@@ -43,7 +44,7 @@ where
     Ok(())
 }
 
-pub(super) fn register_noargs<RetSqlType, Ret, F>(
+pub(super) fn register_noargs<RetSqlType, Ret, RetMarker, F>(
     conn: &RawConnection,
     fn_name: &str,
     behavior: SqliteFunctionBehavior,
@@ -51,7 +52,7 @@ pub(super) fn register_noargs<RetSqlType, Ret, F>(
 ) -> QueryResult<()>
 where
     F: FnMut() -> Ret + core::panic::UnwindSafe + Send + 'static,
-    Ret: ToSql<RetSqlType, Sqlite>,
+    Ret: SqliteFunctionReturn<RetSqlType, RetMarker>,
     Sqlite: HasSqlType<RetSqlType>,
 {
     conn.register_sql_function(fn_name, 0, behavior, move |_, _| Ok(f()))?;
@@ -259,7 +260,7 @@ impl<'a> Field<'a, Sqlite> for FunctionArgument<'a> {
 
 impl SqliteConnection {
     #[doc(hidden)]
-    pub fn register_sql_function<ArgsSqlType, RetSqlType, Args, Ret, F>(
+    pub fn register_sql_function<ArgsSqlType, RetSqlType, Args, Ret, RetMarker, F>(
         &mut self,
         fn_name: &str,
         behavior: SqliteFunctionBehavior,
@@ -268,7 +269,7 @@ impl SqliteConnection {
     where
         F: FnMut(Args) -> Ret + core::panic::UnwindSafe + Send + 'static,
         Args: FromSqlRow<ArgsSqlType, Sqlite> + StaticallySizedRow<ArgsSqlType, Sqlite>,
-        Ret: ToSql<RetSqlType, Sqlite>,
+        Ret: SqliteFunctionReturn<RetSqlType, RetMarker>,
         Sqlite: HasSqlType<RetSqlType>,
     {
         register(&self.raw_connection, fn_name, behavior, move |_, args| {
@@ -277,7 +278,7 @@ impl SqliteConnection {
     }
 
     #[doc(hidden)]
-    pub fn register_noarg_sql_function<RetSqlType, Ret, F>(
+    pub fn register_noarg_sql_function<RetSqlType, Ret, RetMarker, F>(
         &mut self,
         fn_name: &str,
         behavior: SqliteFunctionBehavior,
@@ -285,7 +286,7 @@ impl SqliteConnection {
     ) -> QueryResult<()>
     where
         F: FnMut() -> Ret + core::panic::UnwindSafe + Send + 'static,
-        Ret: ToSql<RetSqlType, Sqlite>,
+        Ret: SqliteFunctionReturn<RetSqlType, RetMarker>,
         Sqlite: HasSqlType<RetSqlType>,
     {
         register_noargs(&self.raw_connection, fn_name, behavior, f)
@@ -1227,5 +1228,85 @@ mod tests {
         // Querying the view should succeed because the function is INNOCUOUS
         let result = crate::sql_query("SELECT val FROM innocuous_view").execute(conn);
         assert!(result.is_ok());
+    }
+
+    #[declare_sql_function]
+    extern "SQL" {
+        fn check_positive(value: crate::sql_types::BigInt) -> crate::sql_types::Bool;
+        fn unavailable_answer() -> Integer;
+    }
+
+    fn register_check_positive(connection: &mut SqliteConnection) {
+        check_positive_utils::register_impl(connection, |value: i64| {
+            if value < 0 {
+                Err(alloc::format!("{value} is negative"))
+            } else {
+                Ok(true)
+            }
+        })
+        .unwrap();
+    }
+
+    #[diesel_test_helper::test]
+    fn fallible_function_fails_the_statement_with_its_error() {
+        let connection = &mut connection();
+        register_check_positive(connection);
+
+        let accepted = crate::select(check_positive(5_i64)).get_result::<bool>(connection);
+        assert_eq!(Ok(true), accepted);
+
+        let error = crate::select(check_positive(-1_i64))
+            .get_result::<bool>(connection)
+            .unwrap_err();
+        assert!(matches!(error, Error::DatabaseError(..)), "{error:?}");
+        assert_eq!("-1 is negative", error.to_string());
+    }
+
+    table! {
+        guarded (value) {
+            value -> BigInt,
+        }
+    }
+
+    #[diesel_test_helper::test]
+    fn fallible_function_error_in_trigger_aborts_the_insert() {
+        use self::guarded::dsl::*;
+
+        let connection = &mut connection();
+        register_check_positive(connection);
+        connection
+            .batch_execute(
+                "CREATE TABLE guarded (value INTEGER PRIMARY KEY);
+                 CREATE TRIGGER guard BEFORE INSERT ON guarded
+                 BEGIN SELECT check_positive(NEW.value); END;",
+            )
+            .unwrap();
+
+        crate::insert_into(guarded)
+            .values(value.eq(3_i64))
+            .execute(connection)
+            .unwrap();
+        let error = crate::insert_into(guarded)
+            .values(value.eq(-3_i64))
+            .execute(connection)
+            .unwrap_err();
+        assert_eq!("-3 is negative", error.to_string());
+
+        let stored = guarded.select(value).load::<i64>(connection);
+        assert_eq!(Ok(alloc::vec![3]), stored);
+    }
+
+    #[diesel_test_helper::test]
+    fn fallible_noarg_function_fails_the_statement_with_its_error() {
+        let connection = &mut connection();
+        unavailable_answer_utils::register_nondeterministic_impl(connection, || {
+            Err::<i32, _>("no answer today")
+        })
+        .unwrap();
+
+        let error = crate::select(unavailable_answer())
+            .get_result::<i32>(connection)
+            .unwrap_err();
+        assert_eq!("no answer today", error.to_string());
     }
 }

@@ -2366,6 +2366,54 @@ const AUTO_TYPE_DEFAULT_FUNCTION_TYPE_CASE: dsl_auto_type::Case = dsl_auto_type:
 /// # }
 /// ```
 ///
+/// ## Errors
+///
+/// The implementation may return a `Result` instead of a value (see
+/// [`SqliteFunctionReturn`](../diesel/sqlite/trait.SqliteFunctionReturn.html)).
+/// An `Err` fails the statement evaluating the function, which then returns
+/// a `DatabaseError` carrying the error's message.
+///
+/// ```rust
+/// # extern crate diesel;
+/// # use diesel::*;
+/// # use diesel::expression::functions::declare_sql_function;
+/// #
+/// # #[cfg(feature = "sqlite")]
+/// # fn main() {
+/// #     run_test().unwrap();
+/// # }
+/// #
+/// # #[cfg(not(feature = "sqlite"))]
+/// # fn main() {
+/// # }
+/// #
+/// use diesel::sql_types::{BigInt, Bool};
+///
+/// #[declare_sql_function]
+/// extern "SQL" {
+///     fn check_positive(value: BigInt) -> Bool;
+/// }
+///
+/// # #[cfg(feature = "sqlite")]
+/// # fn run_test() -> Result<(), Box<dyn std::error::Error>> {
+/// let connection = &mut SqliteConnection::establish(":memory:")?;
+///
+/// check_positive_utils::register_impl(connection, |value: i64| {
+///     if value < 0 {
+///         Err(format!("{value} is negative"))
+///     } else {
+///         Ok(true)
+///     }
+/// })?;
+///
+/// let error = select(check_positive(-1_i64))
+///     .get_result::<bool>(connection)
+///     .unwrap_err();
+/// assert_eq!("-1 is negative", error.to_string());
+/// #     Ok(())
+/// # }
+/// ```
+///
 /// ## Panics
 ///
 /// If an implementation of the custom function panics and unwinding is enabled, the panic is

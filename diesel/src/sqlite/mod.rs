@@ -9,6 +9,7 @@ pub(crate) mod backend;
 pub(crate) mod connection;
 pub mod expression;
 mod function_behavior;
+mod function_return;
 pub mod pragma;
 
 pub mod query_builder;
@@ -46,6 +47,7 @@ pub use self::connection::{
 };
 #[cfg(feature = "__sqlite-shared")]
 pub use self::function_behavior::SqliteFunctionBehavior;
+pub use self::function_return::SqliteFunctionReturn;
 pub use self::query_builder::SqliteQueryBuilder;
 
 /// Trait for the implementation of a SQLite aggregate function

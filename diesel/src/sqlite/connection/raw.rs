@@ -22,7 +22,7 @@ use crate::result::Error::DatabaseError;
 use crate::result::*;
 use crate::serialize::ToSql;
 use crate::sql_types::HasSqlType;
-use crate::sqlite::{BorrowedSqliteConnection, SqliteFunctionBehavior};
+use crate::sqlite::{BorrowedSqliteConnection, SqliteFunctionBehavior, SqliteFunctionReturn};
 use alloc::borrow::{Cow, ToOwned};
 use alloc::boxed::Box;
 use alloc::ffi::{CString, NulError};
@@ -185,7 +185,7 @@ impl RawConnection {
         unsafe { ffi::sqlite3_get_autocommit(self.internal_connection.as_ptr()) != 0 }
     }
 
-    pub(super) fn register_sql_function<F, Ret, RetSqlType>(
+    pub(super) fn register_sql_function<F, Ret, RetSqlType, RetMarker>(
         &self,
         fn_name: &str,
         num_args: usize,
@@ -197,7 +197,7 @@ impl RawConnection {
             + core::panic::UnwindSafe
             + Send
             + 'static,
-        Ret: ToSql<RetSqlType, Sqlite>,
+        Ret: SqliteFunctionReturn<RetSqlType, RetMarker>,
         Sqlite: HasSqlType<RetSqlType>,
     {
         let c_fn_name = Self::get_fn_name(fn_name)?;
@@ -219,7 +219,7 @@ impl RawConnection {
                 num_args,
                 flags,
                 callback_fn as *mut _,
-                Some(run_custom_function::<F, Ret, RetSqlType>),
+                Some(run_custom_function::<F, Ret, RetSqlType, RetMarker>),
                 None,
                 None,
                 Some(destroy_boxed::<CustomFunctionUserPtr<F>>),
@@ -1067,6 +1067,7 @@ impl Drop for RawConnection {
 enum SqliteCallbackError {
     Abort(&'static str),
     DieselError(crate::result::Error),
+    FunctionError(Box<dyn core::error::Error + Send + Sync>),
     Panic(String),
 }
 
@@ -1076,6 +1077,10 @@ impl SqliteCallbackError {
         let msg = match self {
             SqliteCallbackError::Abort(msg) => *msg,
             SqliteCallbackError::DieselError(e) => {
+                s = e.to_string();
+                &s
+            }
+            SqliteCallbackError::FunctionError(e) => {
                 s = e.to_string();
                 &s
             }
@@ -1124,7 +1129,7 @@ struct CustomFunctionUserPtr<F> {
 }
 
 #[allow(warnings)]
-extern "C" fn run_custom_function<F, Ret, RetSqlType>(
+extern "C" fn run_custom_function<F, Ret, RetSqlType, RetMarker>(
     ctx: *mut ffi::sqlite3_context,
     num_args: libc::c_int,
     value_ptr: *mut *mut ffi::sqlite3_value,
@@ -1133,7 +1138,7 @@ extern "C" fn run_custom_function<F, Ret, RetSqlType>(
         + core::panic::UnwindSafe
         + Send
         + 'static,
-    Ret: ToSql<RetSqlType, Sqlite>,
+    Ret: SqliteFunctionReturn<RetSqlType, RetMarker>,
     Sqlite: HasSqlType<RetSqlType>,
 {
     use core::ops::Deref;
@@ -1172,7 +1177,9 @@ extern "C" fn run_custom_function<F, Ret, RetSqlType>(
         let _ = &callback;
         // SAFETY: SQLite hands this callback an aligned array of `num_args` values in `value_ptr` that live until it returns
         let args = unsafe { function_args(num_args, value_ptr) }?;
-        let res = (callback.0)(&*conn, args)?;
+        let res = (callback.0)(&*conn, args)?
+            .into_result()
+            .map_err(SqliteCallbackError::FunctionError)?;
         let value = process_sql_function_result(&res)?;
         // We've checked already that ctx is not null
         unsafe {
@@ -1545,6 +1552,17 @@ where
             crate::util::std_compat::abort()
         }
         Err(SqliteCallbackError::DieselError(e)) => {
+            #[cfg(feature = "std")]
+            eprintln!(
+                "Collation function {} failed with: {}",
+                user_ptr
+                    .map(|c| &c.collation_name as &str)
+                    .unwrap_or_default(),
+                e
+            );
+            crate::util::std_compat::abort()
+        }
+        Err(SqliteCallbackError::FunctionError(e)) => {
             #[cfg(feature = "std")]
             eprintln!(
                 "Collation function {} failed with: {}",

@@ -122,7 +122,7 @@ pub(crate) mod lower {
     /// [`register_nondeterministic_impl`](self::register_nondeterministic_impl)
     /// instead, or [`register_impl_with_behavior`](self::register_impl_with_behavior)
     /// for full control over the SQLite behavior flags.
-    pub fn register_impl<F, Ret, input>(
+    pub fn register_impl<F, Ret, RetMarker, input>(
         conn: &mut diesel::sqlite::SqliteConnection,
         f: F,
     ) -> diesel::result::QueryResult<()>
@@ -132,7 +132,7 @@ pub(crate) mod lower {
             input,
         ): diesel::deserialize::FromSqlRow<(Text,), diesel::sqlite::Sqlite>
             + diesel::deserialize::StaticallySizedRow<(Text,), diesel::sqlite::Sqlite>,
-        Ret: diesel::serialize::ToSql<Text, diesel::sqlite::Sqlite>,
+        Ret: diesel::sqlite::SqliteFunctionReturn<Text, RetMarker>,
     {
         register_impl_with_behavior(
             conn,
@@ -152,7 +152,7 @@ pub(crate) mod lower {
     /// [`register_impl`](self::register_impl) instead. For full control over
     /// the SQLite behavior flags, use
     /// [`register_impl_with_behavior`](self::register_impl_with_behavior).
-    pub fn register_nondeterministic_impl<F, Ret, input>(
+    pub fn register_nondeterministic_impl<F, Ret, RetMarker, input>(
         conn: &mut diesel::sqlite::SqliteConnection,
         f: F,
     ) -> diesel::result::QueryResult<()>
@@ -162,7 +162,7 @@ pub(crate) mod lower {
             input,
         ): diesel::deserialize::FromSqlRow<(Text,), diesel::sqlite::Sqlite>
             + diesel::deserialize::StaticallySizedRow<(Text,), diesel::sqlite::Sqlite>,
-        Ret: diesel::serialize::ToSql<Text, diesel::sqlite::Sqlite>,
+        Ret: diesel::sqlite::SqliteFunctionReturn<Text, RetMarker>,
     {
         register_impl_with_behavior(
             conn,
@@ -180,7 +180,7 @@ pub(crate) mod lower {
     /// [`register_nondeterministic_impl`](self::register_nondeterministic_impl)
     /// unless you need to set behavior flags explicitly. See
     /// [`SqliteFunctionBehavior`] for the available flags.
-    pub fn register_impl_with_behavior<F, Ret, input>(
+    pub fn register_impl_with_behavior<F, Ret, RetMarker, input>(
         conn: &mut diesel::sqlite::SqliteConnection,
         behavior: diesel::sqlite::SqliteFunctionBehavior,
         mut f: F,
@@ -191,11 +191,12 @@ pub(crate) mod lower {
             input,
         ): diesel::deserialize::FromSqlRow<(Text,), diesel::sqlite::Sqlite>
             + diesel::deserialize::StaticallySizedRow<(Text,), diesel::sqlite::Sqlite>,
-        Ret: diesel::serialize::ToSql<Text, diesel::sqlite::Sqlite>,
+        Ret: diesel::sqlite::SqliteFunctionReturn<Text, RetMarker>,
     {
         conn.register_sql_function::<
                 (Text,),
                 Text,
+                _,
                 _,
                 _,
                 _,

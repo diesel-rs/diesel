@@ -825,7 +825,7 @@ impl SqliteConnection {
             // be deterministic. We use DIRECTONLY to prevent it from being called
             // from malicious schema objects in untrusted databases.
             self.raw_connection
-                .register_sql_function::<_, i32, Integer>(
+                .register_sql_function::<_, i32, Integer, _>(
                     "diesel_manage_updated_at",
                     1,
                     crate::sqlite::SqliteFunctionBehavior::DIRECTONLY,

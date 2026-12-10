@@ -71,7 +71,7 @@ bitflags::bitflags! {
     /// # fn run_test() -> diesel::result::QueryResult<()> {
     /// #     let mut conn = establish_connection();
     /// // Use SqliteFunctionBehavior when registering SQL functions
-    /// conn.register_sql_function::<diesel::sql_types::Text, diesel::sql_types::Text, _, _, _>(
+    /// conn.register_sql_function::<diesel::sql_types::Text, diesel::sql_types::Text, _, _, _, _>(
     ///     "my_upper",
     ///     SqliteFunctionBehavior::DETERMINISTIC | SqliteFunctionBehavior::INNOCUOUS,
     ///     |x: String| x.to_uppercase(),
