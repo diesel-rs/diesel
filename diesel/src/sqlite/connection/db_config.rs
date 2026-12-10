@@ -72,13 +72,17 @@ impl SqliteConnection {
             .get_db_config_bool(ffi::SQLITE_DBCONFIG_TRUSTED_SCHEMA)
     }
 
-    /// Runs the given closure with the `load_extension()` SQL function enabled,
-    /// disabling it again afterwards.
+    /// Runs the given closure with the `sqlite3_load_extension()` C interface
+    /// enabled, disabling it again afterwards.
     ///
-    /// This controls the [`load_extension()`](https://www.sqlite.org/lang_corefunc.html#load_extension)
-    /// **SQL function**, not the `sqlite3_load_extension()` C API (which Diesel
-    /// does not expose). Extension loading is off by default, and scoping it to a
-    /// closure keeps the window in which it is enabled as small as possible.
+    /// This sets the `SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION` connection option,
+    /// which enables the C interface independently of the
+    /// [`load_extension()`](https://www.sqlite.org/lang_corefunc.html#load_extension)
+    /// SQL function, which stays disabled. Diesel does not expose the C API, so
+    /// calling it requires [`with_raw_connection`][Self::with_raw_connection]
+    /// and your own `libsqlite3-sys` dependency. Extension loading is off by
+    /// default, and scoping it to a closure keeps the window in which it is
+    /// enabled as small as possible.
     ///
     /// Requires SQLite 3.13.0 or later, otherwise returns an error. Has no effect
     /// if SQLite was compiled with `SQLITE_OMIT_LOAD_EXTENSION`.
@@ -382,6 +386,102 @@ mod tests {
             !conn.is_load_extension_enabled().unwrap(),
             "extension loading must be disabled again after a panic"
         );
+    }
+
+    #[cfg(all(not(miri), not(all(target_family = "wasm", target_os = "unknown"))))]
+    #[diesel_test_helper::test]
+    fn with_load_extension_enabled_enables_only_the_c_interface() {
+        let conn = &mut connection();
+        // Ubuntu ships SQLite with the C interface on by default, so start from
+        // the off state.
+        conn.set_load_extension_enabled(false).unwrap();
+
+        // Outside the closure, both interfaces are off.
+        assert!(sql_load_extension_error(conn).contains("not authorized"));
+        assert!(
+            c_load_extension_error(conn)
+                .unwrap_err()
+                .to_string()
+                .contains("not authorized")
+        );
+
+        conn.with_load_extension_enabled(|conn| {
+            // The SQL function stays disabled while the closure runs.
+            assert!(sql_load_extension_error(conn).contains("not authorized"));
+            // The C interface is enabled, so SQLite reaches the loader instead
+            // of refusing with `not authorized`.
+            let error = c_load_extension_error(conn).unwrap_err().to_string();
+            assert!(
+                !error.contains("not authorized"),
+                "unexpected error: {error}"
+            );
+            // On unix the loader's own message names the file it could not open.
+            #[cfg(unix)]
+            assert!(error.contains("/nonexistent"), "unexpected error: {error}");
+            QueryResult::Ok(())
+        })
+        .unwrap();
+
+        // Both are off again after the closure.
+        assert!(sql_load_extension_error(conn).contains("not authorized"));
+        assert!(
+            c_load_extension_error(conn)
+                .unwrap_err()
+                .to_string()
+                .contains("not authorized")
+        );
+    }
+
+    /// Runs `SELECT load_extension('/nonexistent')`, which the typed DSL cannot
+    /// express, and returns the error message.
+    fn sql_load_extension_error(conn: &mut SqliteConnection) -> String {
+        crate::sql_query("SELECT load_extension('/nonexistent')")
+            .execute(conn)
+            .expect_err("the load_extension() SQL function must stay disabled")
+            .to_string()
+    }
+
+    /// Calls `sqlite3_load_extension()` on the raw connection and reports the
+    /// error message SQLite returns.
+    #[allow(unsafe_code)]
+    fn c_load_extension_error(conn: &mut SqliteConnection) -> QueryResult<()> {
+        let mut err_ptr: *mut core::ffi::c_char = core::ptr::null_mut();
+        // SAFETY: `conn` keeps its `sqlite3` handle open for the duration of the
+        // closure, the path is a static NUL-terminated string literal, and
+        // SQLite writes the error message through `err_ptr` only on failure.
+        let rc = unsafe {
+            conn.with_raw_connection(|raw_conn| {
+                ffi::sqlite3_load_extension(
+                    raw_conn,
+                    c"/nonexistent".as_ptr(),
+                    core::ptr::null(),
+                    &mut err_ptr,
+                )
+            })
+        };
+        if rc == 0 {
+            return Ok(());
+        }
+        if err_ptr.is_null() {
+            return Err(crate::result::Error::DatabaseError(
+                crate::result::DatabaseErrorKind::Unknown,
+                Box::new("sqlite3_load_extension failed without an error message".to_string()),
+            ));
+        }
+        // SAFETY: SQLite allocated the message with its own allocator when it
+        // returned the error and keeps it alive until this function frees it.
+        let message = unsafe {
+            core::ffi::CStr::from_ptr(err_ptr)
+                .to_string_lossy()
+                .into_owned()
+        };
+        // SAFETY: the message came from SQLite's allocator and must be released
+        // with the same allocator.
+        unsafe { ffi::sqlite3_free(err_ptr.cast::<core::ffi::c_void>()) };
+        Err(crate::result::Error::DatabaseError(
+            crate::result::DatabaseErrorKind::Unknown,
+            Box::new(message),
+        ))
     }
 
     #[diesel_test_helper::test]
