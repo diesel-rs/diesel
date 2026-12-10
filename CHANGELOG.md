@@ -15,12 +15,20 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 ### Added
 
 * Added `DatabaseErrorInformation::native_code`, the backend's own error code (MySQL and MariaDB error number, SQLite result code)
+* Added `SqliteConnection::in_transaction`, which reports whether SQLite has a transaction open on the connection, including transactions opened or closed by SQL text that Diesel's transaction manager does not track
+* Added a `SqliteWindowFunction` trait so custom SQLite aggregates declared with `#[aggregate]` and `#[window]` can be registered as aggregate window functions usable inside `OVER` clauses (requires SQLite 3.25.0 or newer)
 
 ### Fixed
 
 * Fixed SQLite WAL automatic checkpointing staying disabled after a WAL hook registered inside a WAL callback is freed when the callback returns; the hook reset now restores the default threshold of 1000 pages, like `SqliteConnection::remove_wal_hook` does
+* Correctly implement `Error::source` for `diesel::r2d2::Error` and for the error types of `diesel_migrations` and `diesel_infer_query`. The `Display` output of `RunMigrationsError` and `diesel_infer_query::Error` no longer includes the underlying error, which `Error::source` returns instead. Diesel CLI now prints the complete error chain
+* `SqliteConnection`, also wrapped in diesel-async's `SyncConnectionWrapper`, and `PgConnection` are now considered broken by connection pools when the database has a transaction open that Diesel's transaction manager does not track, for example one opened by executing `BEGIN` as SQL text
+* `DebugQuery`'s `Display` and `Debug` implementations no longer return a formatting error for a query that cannot be built, for example an update with an empty changeset. They render the build error instead, so an instrumentation that formats `StartQuery` no longer panics and the call returns the original error such as `EmptyChangeset`
 
 ### Changed
+
+* `SqliteConnection` no longer prepares a cached statement again on each execution if the statement binds a value that the SQLite query planner uses, such as the `LIMIT` of `first()` and `limit()`. This was a performance regression in 2.4.0, visible with SQLite 3.54.1 and newer
+* Fixed undefined behaviour (an abort in debug builds) when SQLite built with `SQLITE_ENABLE_STAT4`, such as the `bundled` build of `libsqlite3-sys`, evaluates a deterministic custom SQL function without arguments while planning a query
 
 ## [2.4.1] 2026-12-04
 
@@ -43,7 +51,8 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `SerializedDatabase::try_as_slice` now returns the SQLite error (for example `database is locked`) instead of "out of memory" when `SqliteConnection::serialize_database_to_buffer` cannot read the database, and the `Deref` panic shows that error
 * Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
-* `SqliteConnection` no longer prepares a cached statement again on each execution if the statement binds a value that the SQLite query planner uses, such as the `LIMIT` of `first()` and `limit()`. This was a performance regression in 2.4.0, visible with SQLite 3.54.1 and newer
+* `SelectStatement` (including boxed variants) now returns an `EmptyQuery` query builder error instead of generating invalid SQL when the select clause is a no-op (e.g. an empty `diesel_dynamic_schema::SelectClause`), and query clauses built with `simple_clause!` (as well as boxed `ORDER BY` clauses) omit their SQL keyword when empty
+
 
 ## [2.4.0] 2026-11-13
 
