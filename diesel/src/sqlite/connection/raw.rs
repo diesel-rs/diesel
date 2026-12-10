@@ -1076,7 +1076,7 @@ impl SqliteCallbackError {
         let msg = match self {
             SqliteCallbackError::Abort(msg) => *msg,
             SqliteCallbackError::DieselError(e) => {
-                s = e.to_string();
+                s = crate::util::format_error(e);
                 &s
             }
             SqliteCallbackError::Panic(msg) => msg,

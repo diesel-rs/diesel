@@ -59,7 +59,7 @@ mod tests {
     use crate::query_builder::bind_collector::ByteWrapper;
     use crate::serialize::{Output, ToSql};
     use crate::sql_types;
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
 
     #[diesel_test_helper::test]
     fn regression_json_float_survives_a_round_trip() {
