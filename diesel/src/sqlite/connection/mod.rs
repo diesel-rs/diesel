@@ -290,12 +290,19 @@ impl Connection for SqliteConnection {
     where
         T: QueryFragment<Self::Backend> + QueryId,
     {
+        let total_changes_before = self.raw_connection.total_changes();
         let statement_use = self.prepared_query(source)?;
-        statement_use.run().and_then(|_| {
+        statement_use.run()?;
+        // `sqlite3_changes()` is only updated by DML statements (`INSERT`, `UPDATE`, `DELETE`)
+        // and retains the previous count across `SELECT` (including empty batch inserts rendered
+        // as `SELECT 1 FROM ... WHERE 1=0`), DDL, and `PRAGMA` statements.
+        if self.raw_connection.total_changes() == total_changes_before {
+            Ok(0)
+        } else {
             self.raw_connection
                 .rows_affected_by_last_query()
                 .map_err(Error::DeserializationError)
-        })
+        }
     }
 
     fn transaction_state(&mut self) -> &mut AnsiTransactionManager
@@ -2028,5 +2035,123 @@ mod tests {
             let rows: QueryResult<Vec<String>> = sql::<Text>("SELECT x FROM t").load(&mut conn);
             assert_eq!(rows.unwrap(), vec!["hello".to_string()]);
         });
+    }
+
+    // Regression test for https://github.com/diesel-rs/diesel/issues/5418
+    #[diesel_test_helper::test]
+    fn execute_empty_batch_insert_and_non_dml_return_zero_rows() {
+        diesel::table! {
+            empty_batch_users (id) {
+                id -> Integer,
+                name -> Text,
+                hair_color -> Nullable<Text>,
+            }
+        }
+
+        let conn = &mut connection();
+        conn.batch_execute(
+            "CREATE TABLE empty_batch_users (
+                id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                hair_color TEXT
+            );",
+        )
+        .unwrap();
+
+        let inserted = crate::insert_into(empty_batch_users::table)
+            .values(&[
+                empty_batch_users::name.eq("Alice"),
+                empty_batch_users::name.eq("Bob"),
+            ])
+            .execute(conn);
+        assert_eq!(inserted, Ok(2));
+
+        let empty_values: Vec<crate::dsl::Eq<empty_batch_users::name, &str>> = Vec::new();
+        let empty_inserted = crate::insert_into(empty_batch_users::table)
+            .values(&empty_values)
+            .execute(conn);
+        assert_eq!(empty_inserted, Ok(0));
+
+        let updated = crate::update(empty_batch_users::table)
+            .set(empty_batch_users::hair_color.eq("brown"))
+            .execute(conn);
+        assert_eq!(updated, Ok(2));
+
+        let empty_upsert = crate::insert_into(empty_batch_users::table)
+            .values(&empty_values)
+            .on_conflict_do_nothing()
+            .execute(conn);
+        assert_eq!(empty_upsert, Ok(0));
+
+        let empty_insert_or_ignore = crate::insert_or_ignore_into(empty_batch_users::table)
+            .values(&empty_values)
+            .execute(conn);
+        assert_eq!(empty_insert_or_ignore, Ok(0));
+
+        let empty_replace = crate::replace_into(empty_batch_users::table)
+            .values(&empty_values)
+            .execute(conn);
+        assert_eq!(empty_replace, Ok(0));
+
+        let select_count = crate::sql_query("SELECT 1").execute(conn);
+        assert_eq!(select_count, Ok(0));
+
+        let ddl_create_count =
+            crate::sql_query("CREATE TABLE empty_batch_other (id INTEGER PRIMARY KEY)")
+                .execute(conn);
+        assert_eq!(ddl_create_count, Ok(0));
+
+        let ddl_drop_count = crate::sql_query("DROP TABLE empty_batch_other").execute(conn);
+        assert_eq!(ddl_drop_count, Ok(0));
+
+        let pragma_count = crate::sql_query("PRAGMA user_version = 1").execute(conn);
+        assert_eq!(pragma_count, Ok(0));
+
+        // Normal DML statements still report their actual affected row count
+        let single_insert = crate::insert_into(empty_batch_users::table)
+            .values(empty_batch_users::name.eq("Charlie"))
+            .execute(conn);
+        assert_eq!(single_insert, Ok(1));
+
+        let mut expected_rows = 3;
+
+        if conn.version() >= crate::connection::DatabaseVersion::new(3, 35, 0) {
+            let returning_insert = crate::sql_query(
+                "INSERT INTO empty_batch_users (name) VALUES ('Dave'), ('Eve') RETURNING id",
+            )
+            .execute(conn);
+            assert_eq!(returning_insert, Ok(2));
+            expected_rows += 2;
+
+            let empty_after_returning = crate::insert_into(empty_batch_users::table)
+                .values(&empty_values)
+                .execute(conn);
+            assert_eq!(empty_after_returning, Ok(0));
+        }
+
+        let no_match_update = crate::update(empty_batch_users::table)
+            .filter(empty_batch_users::name.eq("Nonexistent"))
+            .set(empty_batch_users::hair_color.eq("red"))
+            .execute(conn);
+        assert_eq!(no_match_update, Ok(0));
+
+        // Trigger side effects must not inflate the reported row count
+        conn.batch_execute(
+            "CREATE TABLE empty_batch_audit (msg TEXT NOT NULL);
+             CREATE TRIGGER empty_batch_audit_trigger
+             AFTER INSERT ON empty_batch_users
+             BEGIN
+                 INSERT INTO empty_batch_audit (msg) VALUES ('a'), ('b');
+             END;",
+        )
+        .unwrap();
+        let triggered_insert = crate::insert_into(empty_batch_users::table)
+            .values(empty_batch_users::name.eq("Frank"))
+            .execute(conn);
+        assert_eq!(triggered_insert, Ok(1));
+        expected_rows += 1;
+
+        let deleted = crate::delete(empty_batch_users::table).execute(conn);
+        assert_eq!(deleted, Ok(expected_rows));
     }
 }
