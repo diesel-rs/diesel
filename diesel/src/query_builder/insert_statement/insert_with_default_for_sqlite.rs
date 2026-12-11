@@ -1,7 +1,5 @@
 use super::{BatchInsert, InsertStatement};
-use crate::insertable::{
-    CanInsertInSingleQuery, ColumnInsertValue, DefaultableColumnInsertValue, InsertValues,
-};
+use crate::insertable::{CanInsertInSingleQuery, ContainsDefaultableValue, InsertValues, No, Yes};
 use crate::prelude::*;
 use crate::query_builder::debug_query::DebugBinds;
 use crate::query_builder::returning::ReturningClause;
@@ -191,78 +189,7 @@ where
     }
 }
 
-#[allow(missing_debug_implementations, missing_copy_implementations)]
-pub struct Yes;
-
-impl Default for Yes {
-    fn default() -> Self {
-        Yes
-    }
-}
-
-#[allow(missing_debug_implementations, missing_copy_implementations)]
-pub struct No;
-
-impl Default for No {
-    fn default() -> Self {
-        No
-    }
-}
-
-pub trait Any<Rhs> {
-    type Out: Any<Yes> + Any<No>;
-}
-
-impl Any<No> for No {
-    type Out = No;
-}
-
-impl Any<Yes> for No {
-    type Out = Yes;
-}
-
-impl Any<No> for Yes {
-    type Out = Yes;
-}
-
-impl Any<Yes> for Yes {
-    type Out = Yes;
-}
-
-pub trait ContainsDefaultableValue {
-    type Out: Any<Yes> + Any<No>;
-}
-
-impl<C, B> ContainsDefaultableValue for ColumnInsertValue<C, B> {
-    type Out = No;
-}
-
-impl<I> ContainsDefaultableValue for DefaultableColumnInsertValue<I> {
-    type Out = Yes;
-}
-
-impl<I, const SIZE: usize> ContainsDefaultableValue for [I; SIZE]
-where
-    I: ContainsDefaultableValue,
-{
-    type Out = I::Out;
-}
-
-impl<I, T> ContainsDefaultableValue for ValuesClause<I, T>
-where
-    I: ContainsDefaultableValue,
-{
-    type Out = I::Out;
-}
-
-impl<T> ContainsDefaultableValue for &T
-where
-    T: ContainsDefaultableValue,
-{
-    type Out = T::Out;
-}
-
-impl<V, T, QId, C, Op, O, const STATIC_QUERY_ID: bool> ExecuteDsl<C, Sqlite>
+impl<T, V, QId, C, Op, O, const STATIC_QUERY_ID: bool> ExecuteDsl<C, Sqlite>
     for InsertStatement<T, BatchInsert<Vec<ValuesClause<V, T>>, T, QId, STATIC_QUERY_ID>, Op>
 where
     T: QuerySource,
@@ -851,68 +778,3 @@ where
         query.internal_load(conn)
     }
 }
-
-macro_rules! tuple_impls {
-        ($(
-            $Tuple:tt {
-                $(($idx:tt) -> $T:ident, $ST:ident, $TT:ident,)+
-            }
-        )+) => {
-            $(
-                impl_contains_defaultable_value!($($T,)*);
-            )*
-        }
-    }
-
-macro_rules! impl_contains_defaultable_value {
-      (
-        @build
-        start_ts = [$($ST: ident,)*],
-        ts = [$T1: ident,],
-        bounds = [$($bounds: tt)*],
-        out = [$($out: tt)*],
-    )=> {
-        impl<$($ST,)*> ContainsDefaultableValue for ($($ST,)*)
-        where
-            $($ST: ContainsDefaultableValue,)*
-            $($bounds)*
-            $T1::Out: Any<$($out)*>,
-        {
-            type Out = <$T1::Out as Any<$($out)*>>::Out;
-        }
-
-    };
-    (
-        @build
-        start_ts = [$($ST: ident,)*],
-        ts = [$T1: ident, $($T: ident,)+],
-        bounds = [$($bounds: tt)*],
-        out = [$($out: tt)*],
-    )=> {
-        impl_contains_defaultable_value! {
-            @build
-            start_ts = [$($ST,)*],
-            ts = [$($T,)*],
-            bounds = [$($bounds)* $T1::Out: Any<$($out)*>,],
-            out = [<$T1::Out as Any<$($out)*>>::Out],
-        }
-    };
-    ($T1: ident, $($T: ident,)+) => {
-        impl_contains_defaultable_value! {
-            @build
-            start_ts = [$T1, $($T,)*],
-            ts = [$($T,)*],
-            bounds = [],
-            out = [$T1::Out],
-        }
-    };
-    ($T1: ident,) => {
-        impl<$T1> ContainsDefaultableValue for ($T1,)
-        where $T1: ContainsDefaultableValue,
-        {
-            type Out = <$T1 as ContainsDefaultableValue>::Out;
-        }
-    }
-}
-
-crate::for_each_tuple!(tuple_impls);

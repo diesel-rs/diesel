@@ -20,6 +20,7 @@ use crate::query_builder::BatchInsert;
 use crate::query_builder::QueryFragment;
 #[cfg(feature = "postgres")]
 use crate::query_builder::QueryId;
+use crate::query_builder::SingleQueryBatch;
 use crate::query_builder::ValuesClause;
 use crate::serialize::IsNull;
 use crate::serialize::ToSql;
@@ -272,12 +273,52 @@ macro_rules! impl_copy_from_insertable_helper_for_values_clause {
 
 crate::for_each_tuple!(impl_copy_from_insertable_helper_for_values_clause);
 
+/// Extracts the per-row values clauses out of a batch-insert
+/// container, so `COPY FROM` via [`CopyFromQuery::from_insertable`]
+/// works for both the plain `BatchInsert` (values that contain a
+/// defaultable column) and the `SingleQueryBatch` wrapper (values
+/// without a defaultable column, diesel #5403). The batch container
+/// a `Vec` of insertables builds to depends on that marker, so the
+/// `CopyFromExpression` impl below cannot pin it to one concrete
+/// type — it is generic over this trait instead.
+trait CopyFromBatchValues {
+    /// One row's values clause.
+    type Row: CopyFromInsertableHelper;
+    /// Consumes the container and returns the per-row values clauses.
+    fn into_rows(self) -> Vec<Self::Row>;
+}
+
+impl<V, T, QId, const STATIC_QUERY_ID: bool> CopyFromBatchValues
+    for BatchInsert<Vec<V>, T, QId, STATIC_QUERY_ID>
+where
+    V: CopyFromInsertableHelper,
+{
+    type Row = V;
+
+    fn into_rows(self) -> Vec<V> {
+        self.values
+    }
+}
+
+impl<V, T, QId, const STATIC_QUERY_ID: bool> CopyFromBatchValues
+    for SingleQueryBatch<Vec<V>, T, QId, STATIC_QUERY_ID>
+where
+    V: CopyFromInsertableHelper,
+{
+    type Row = V;
+
+    fn into_rows(self) -> Vec<V> {
+        self.0.values
+    }
+}
+
 #[derive(Debug)]
 pub struct InsertableWrapper<I>(Option<I>);
 
-impl<I, T, V, QId, const STATIC_QUERY_ID: bool> CopyFromExpression<T> for InsertableWrapper<I>
+impl<I, T, V> CopyFromExpression<T> for InsertableWrapper<I>
 where
-    I: Insertable<T, Values = BatchInsert<Vec<V>, T, QId, STATIC_QUERY_ID>>,
+    I: Insertable<T>,
+    I::Values: CopyFromBatchValues<Row = V>,
     V: CopyFromInsertableHelper,
 {
     type Error = crate::result::Error;
@@ -306,7 +347,7 @@ where
             .take()
             .expect("We only call this callback once")
             .values();
-        for i in values.values {
+        for i in values.into_rows() {
             // column count
             buffer
                 .write_u16::<NetworkEndian>(V::COLUMN_COUNT)
