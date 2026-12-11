@@ -20,6 +20,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Fixed
 
+* Fixed SQLite WAL automatic checkpointing staying disabled after a WAL hook registered inside a WAL callback is freed when the callback returns; the hook reset now restores the default threshold of 1000 pages, like `SqliteConnection::remove_wal_hook` does
 * Correctly implement `Error::source` for `diesel::r2d2::Error` and for the error types of `diesel_migrations` and `diesel_infer_query`. The `Display` output of `RunMigrationsError` and `diesel_infer_query::Error` no longer includes the underlying error, which `Error::source` returns instead. Diesel CLI now prints the complete error chain
 * `SqliteConnection`, also wrapped in diesel-async's `SyncConnectionWrapper`, and `PgConnection` are now considered broken by connection pools when the database has a transaction open that Diesel's transaction manager does not track, for example one opened by executing `BEGIN` as SQL text
 * `DebugQuery`'s `Display` and `Debug` implementations no longer return a formatting error for a query that cannot be built, for example an update with an empty changeset. They render the build error instead, so an instrumentation that formats `StartQuery` no longer panics and the call returns the original error such as `EmptyChangeset`

@@ -853,6 +853,41 @@ mod tests {
     // supported when running under miri with a native libsqlite3 (`-Zmiri-native-lib`).
     #[cfg(not(miri))] // ffi call
     #[diesel_test_helper::test]
+    #[allow(unsafe_code, reason = "Test code")]
+    fn wal_hook_freed_in_callback_restores_auto_checkpointing() {
+        let (conn, _dir) = &mut wal_connection();
+
+        conn.batch_execute("CREATE TABLE t_wal_cb (x BLOB)")
+            .unwrap();
+
+        // The callback replaces the outer WAL hook with an inner one on the
+        // borrowed connection. When the callback returns, the borrowed
+        // connection is dropped and frees the hooks registered inside it,
+        // which also unregisters the WAL hook on the shared handle.
+        // Like `remove_wal_hook`, that must restore SQLite's default
+        // automatic checkpointing instead of leaving it disabled.
+        conn.on_wal(|conn, _db_name, _n_pages| unsafe {
+            conn.inner_mut().on_wal(|_, _, _| {});
+        });
+
+        crate::sql_query("INSERT INTO t_wal_cb VALUES (zeroblob(10))")
+            .execute(conn)
+            .unwrap();
+
+        let autocheckpoint: i64 = sql::<crate::sql_types::BigInt>("PRAGMA wal_autocheckpoint")
+            .get_result(conn)
+            .unwrap();
+        assert_eq!(
+            autocheckpoint, 1000,
+            "auto-checkpointing must be restored once the WAL hook is freed"
+        );
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    // Registers a callback that is invoked by the native library, which is not
+    // supported when running under miri with a native libsqlite3 (`-Zmiri-native-lib`).
+    #[cfg(not(miri))] // ffi call
+    #[diesel_test_helper::test]
     fn wal_hook_does_not_fire_in_default_journal_mode() {
         // A plain file connection left in the default journal mode ("delete"),
         // not WAL, so `wal_connection()` (which enables WAL) is not used here.
