@@ -26,6 +26,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Changed
 
+* Extended `libsqlite3-sys` support to include 0.41
 * `SqliteConnection` no longer prepares a cached statement again on each execution if the statement binds a value that the SQLite query planner uses, such as the `LIMIT` of `first()` and `limit()`. This was a performance regression in 2.4.0, visible with SQLite 3.54.1 and newer
 * Fixed undefined behaviour (an abort in debug builds) when SQLite built with `SQLITE_ENABLE_STAT4`, such as the `bundled` build of `libsqlite3-sys`, evaluates a deterministic custom SQL function without arguments while planning a query
 * The error message a custom SQLite function raises now includes the source chain of the Diesel error, so an argument that fails to deserialize raises `Error deserializing field` followed by the `FromSql` error instead of `Error deserializing field` alone
