@@ -2,7 +2,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use std::borrow::Cow;
 use syn::spanned::Spanned;
-use syn::{DeriveInput, Ident, Result, parse_quote};
+use syn::{DeriveInput, Result, parse_quote};
 
 use crate::field::Field;
 use crate::model::Model;
@@ -11,9 +11,8 @@ use diesel_attribute_parser::CheckForBackend;
 
 type DefaultCheckCallback = fn(
     &Model,
-    &syn::ImplGenerics<'_>,
-    Option<&syn::WhereClause>,
     &[FieldSelectExpressionTyBuilder<'_>],
+    &syn::Generics,
 ) -> std::prelude::v1::Result<TokenStream, syn::Error>;
 
 pub fn derive(
@@ -22,8 +21,7 @@ pub fn derive(
 ) -> Result<TokenStream> {
     let model = Model::from_item(&item, false, false)?;
 
-    let (original_impl_generics, ty_generics, original_where_clause) =
-        item.generics.split_for_impl();
+    let (_, ty_generics, _) = item.generics.split_for_impl();
 
     let mut generics = item.generics.clone();
     generics
@@ -37,8 +35,6 @@ pub fn derive(
             .predicates
             .push(parse_quote!(#embed_ty: Selectable<__DB>));
     }
-
-    let (impl_generics, _, where_clause) = generics.split_for_impl();
 
     let struct_name = &item.ident;
 
@@ -61,24 +57,17 @@ pub fn derive(
     let check_function = match model.check_for_backend.as_ref() {
         Some(CheckForBackend::Backends(backends)) => Some(generate_check_function(
             &model,
-            &original_impl_generics,
-            original_where_clause,
             &field_select_expression_type_builders,
             backends,
-            parse_quote!(_check_field_compatibility),
+            &generics,
         )?),
         Some(CheckForBackend::Disabled(_lit)) => None,
         None => default_check
-            .map(|c| {
-                c(
-                    &model,
-                    &original_impl_generics,
-                    original_where_clause,
-                    &field_select_expression_type_builders,
-                )
-            })
+            .map(|c| c(&model, &field_select_expression_type_builders, &generics))
             .transpose()?,
     };
+
+    let (impl_generics, _, where_clause) = generics.split_for_impl();
 
     let errors: TokenStream = compile_errors
         .into_iter()
@@ -95,11 +84,12 @@ pub fn derive(
             type SelectExpression = (#(#field_select_expression_types,)*);
 
             fn construct_selection() -> Self::SelectExpression {
+                #check_function
+
                 (#(#field_select_expressions,)*)
             }
         }
 
-        #check_function
 
         #errors
     }))
@@ -107,39 +97,39 @@ pub fn derive(
 
 pub fn generate_check_function(
     model: &Model,
-    original_impl_generics: &syn::ImplGenerics<'_>,
-    original_where_clause: Option<&syn::WhereClause>,
     field_select_expression_type_builders: &[FieldSelectExpressionTyBuilder<'_>],
     backends: &syn::punctuated::Punctuated<syn::TypePath, syn::token::Comma>,
-    function_name: Ident,
+    generics: &syn::Generics,
 ) -> Result<TokenStream> {
     let field_check_bound = model
         .fields()
         .iter()
         .zip(field_select_expression_type_builders)
         .flat_map(|(f, ty_builder)| {
-            backends.iter().map(move |b| {
+            // we would like to skip fields that are literally generic types
+            let take = if crate::util::FindGenericTypes::new(generics).search(&f.ty) {
+                0
+            } else {
+                backends.len()
+            };
+            backends.iter().take(take).map(move |b| {
                 let span = Span::mixed_site().located_at(f.ty.span());
                 let field_ty = to_field_ty_bound(f.ty_for_deserialize())?;
                 let ty = ty_builder.type_with_backend(b);
-                Ok(syn::parse_quote_spanned! {span =>
-                    #field_ty: diesel::deserialize::FromSqlRow<
+                Ok(quote::quote_spanned! {span =>
+                    diesel::internal::derives::selectable::__diesel_check_field::<
+                        #field_ty,
                         <diesel::dsl::SqlTypeOf<#ty> as diesel::internal::derives::selectable::SqlTypeLikeMarker>::SqlType,
                         #b,
-                    >
+                    >()
                 })
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let where_clause = &mut original_where_clause.cloned();
-    let where_clause = where_clause.get_or_insert_with(|| parse_quote!(where));
-    for field_check in field_check_bound {
-        where_clause.predicates.push(field_check);
-    }
     Ok(quote::quote! {
-        fn #function_name #original_impl_generics()
-            #where_clause
-        {}
+        {
+            #(#field_check_bound;)*
+        }
     })
 }
 

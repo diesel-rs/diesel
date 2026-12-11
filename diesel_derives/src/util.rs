@@ -95,3 +95,38 @@ pub fn camel_to_snake(name: &str) -> String {
     }
     result
 }
+
+pub struct FindGenericTypes<'a> {
+    params: Vec<&'a syn::Ident>,
+    found: bool,
+}
+
+impl<'a> FindGenericTypes<'a> {
+    pub fn new(params: &'a syn::Generics) -> Self {
+        let params = params.type_params().map(|t| &t.ident).collect();
+        Self {
+            params,
+            found: false,
+        }
+    }
+
+    pub fn search(mut self, ty: &syn::Type) -> bool {
+        syn::visit::visit_type(&mut self, ty);
+        self.found
+    }
+}
+
+impl<'ast> syn::visit::Visit<'ast> for FindGenericTypes<'_> {
+    fn visit_path(&mut self, path: &syn::Path) {
+        if path.leading_colon.is_none()
+            && path
+                .segments
+                .first()
+                .is_some_and(|s| self.params.contains(&&s.ident))
+        {
+            self.found = true;
+        } else {
+            syn::visit::visit_path(self, path);
+        }
+    }
+}

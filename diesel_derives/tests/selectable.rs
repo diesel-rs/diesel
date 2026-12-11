@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use diesel::deserialize::{FromSql, FromSqlRow};
@@ -305,4 +306,53 @@ fn check_with_lifetime_and_type_param() {
             ))
         }
     }
+}
+
+#[test]
+fn check_for_backend_with_generic_field_type() {
+    use crate::helpers::connection_with_sean_and_tess_in_users_table;
+    use crate::schema::users;
+
+    // The field type `T` is only known at the use site, so the
+    // `check_for_backend` checks must not require `T: FromSqlRow<_, _>`
+    // inside the generic `Selectable` impl.
+    #[derive(Debug, PartialEq, Queryable, Selectable)]
+    #[diesel(table_name = users)]
+    #[diesel(check_for_backend(crate::helpers::TestBackend))]
+    struct GenericUser<T> {
+        id: i32,
+        name: T,
+        hair_color: Option<T>,
+    }
+
+    let conn = &mut connection_with_sean_and_tess_in_users_table();
+    let data = users::table
+        .order_by(users::id)
+        .select(GenericUser::<String>::as_select())
+        .first(conn)
+        .unwrap();
+
+    assert_eq!(
+        data,
+        GenericUser {
+            id: 1,
+            name: String::from("Sean"),
+            hair_color: Some("black".into()),
+        }
+    );
+
+    let data = users::table
+        .order_by(users::id)
+        .select(GenericUser::<Cow<str>>::as_select())
+        .first(conn)
+        .unwrap();
+
+    assert_eq!(
+        data,
+        GenericUser {
+            id: 1,
+            name: Cow::from("Sean"),
+            hair_color: Some("black".into()),
+        }
+    );
 }
