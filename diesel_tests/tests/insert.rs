@@ -1208,70 +1208,50 @@ fn batch_upsert_with_defaultables_and_returning_is_atomic_on_sqlite() {
 // regression test for https://github.com/diesel-rs/diesel/issues/5419
 #[diesel_test_helper::test]
 #[cfg(feature = "returning_clauses_for_sqlite_3_35")]
-fn batch_insert_with_defaultables_and_skipped_rows_returning_sqlite() {
-    use diesel::connection::SimpleConnection;
-
-    table! {
-        batch_default_users (id) {
-            id -> Integer,
-            name -> Text,
-            hair_color -> Nullable<Text>,
-        }
-    }
-
-    #[derive(Insertable)]
-    #[diesel(table_name = batch_default_users)]
-    struct NewBatchDefaultUser<'a> {
-        name: &'a str,
-        hair_color: Option<&'a str>,
-    }
+fn batch_insert_with_defaultables_and_on_conflict_do_nothing_returning_sqlite() {
+    use crate::schema::users::dsl::*;
 
     let connection = &mut connection();
-    connection
-        .batch_execute(
-            "CREATE TEMPORARY TABLE batch_default_users (
-                id INTEGER PRIMARY KEY NOT NULL,
-                name TEXT NOT NULL UNIQUE,
-                hair_color TEXT
-            );
-            INSERT INTO batch_default_users (name) VALUES ('Sean');",
-        )
+    diesel::sql_query("CREATE UNIQUE INDEX users_name ON users (name)")
+        .execute(connection)
+        .unwrap();
+    insert_into(users)
+        .values(NewUser::new("Sean", None))
+        .execute(connection)
         .unwrap();
 
-    let new_users = vec![
-        NewBatchDefaultUser {
-            name: "Tess",
-            hair_color: None,
-        },
-        NewBatchDefaultUser {
-            name: "Sean",
-            hair_color: None,
-        },
-    ];
-    let ids = insert_into(batch_default_users::table)
-        .values(new_users)
+    let new_users = vec![NewUser::new("Tess", None), NewUser::new("Sean", None)];
+    let ids = insert_into(users)
+        .values(&new_users)
         .on_conflict_do_nothing()
-        .returning(batch_default_users::id)
+        .returning(id)
         .get_results::<i32>(connection);
 
     assert_eq!(ids, Ok(vec![2]));
+}
 
-    let new_users = vec![
-        NewBatchDefaultUser {
-            name: "Jim",
-            hair_color: None,
-        },
-        NewBatchDefaultUser {
-            name: "Sean",
-            hair_color: None,
-        },
-    ];
-    let ids = insert_or_ignore_into(batch_default_users::table)
-        .values(new_users)
-        .returning(batch_default_users::id)
+// regression test for https://github.com/diesel-rs/diesel/issues/5419
+#[diesel_test_helper::test]
+#[cfg(feature = "returning_clauses_for_sqlite_3_35")]
+fn batch_insert_with_defaultables_and_insert_or_ignore_returning_sqlite() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection();
+    diesel::sql_query("CREATE UNIQUE INDEX users_name ON users (name)")
+        .execute(connection)
+        .unwrap();
+    insert_into(users)
+        .values(NewUser::new("Sean", None))
+        .execute(connection)
+        .unwrap();
+
+    let new_users = vec![NewUser::new("Tess", None), NewUser::new("Sean", None)];
+    let ids = insert_or_ignore_into(users)
+        .values(&new_users)
+        .returning(id)
         .get_results::<i32>(connection);
 
-    assert_eq!(ids, Ok(vec![3]));
+    assert_eq!(ids, Ok(vec![2]));
 }
 
 // regression test for https://github.com/diesel-rs/diesel/issues/2898
