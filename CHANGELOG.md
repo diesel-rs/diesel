@@ -54,6 +54,8 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
 * `SelectStatement` (including boxed variants) now returns an `EmptyQuery` query builder error instead of generating invalid SQL when the select clause is a no-op (e.g. an empty `diesel_dynamic_schema::SelectClause`), and query clauses built with `simple_clause!` (as well as boxed `ORDER BY` clauses) omit their SQL keyword when empty
 
+* `PgConnection` and `AsyncPgConnection` no longer send `SET TIME ZONE 'UTC'` or `SET CLIENT_ENCODING TO 'UTF8'` while connecting if the server already reports that value, so connection poolers like AWS RDS Proxy can share these connections. `AsyncPgConnection::try_from` still sends both statements, as it cannot see the reported values. A connection that skips a statement follows later changes to that setting in the server configuration, for example after `ALTER SYSTEM` and a configuration reload. Set the time zone on the database or role, for example `ALTER DATABASE <name> SET timezone TO 'UTC'`, to keep UTC regardless of the server configuration
+
 
 ## [2.4.0] 2026-11-13
 
