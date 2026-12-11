@@ -415,7 +415,17 @@ pub fn load_view_data(
     let sql_definition = load_view_sql_definition(resolver.connection, &name, kind)?;
     if resolver.config.experimental_infer_nullable_for_views {
         tracing::debug!("Infer nullability for view fields");
-        match diesel_infer_query::parse_view_def(&sql_definition) {
+        let dialect = match resolver.connection {
+            #[cfg(feature = "postgres")]
+            InferConnection::Pg(_) => diesel_infer_query::Dialect::PostgreSql,
+            #[cfg(feature = "sqlite")]
+            InferConnection::Sqlite(_) => diesel_infer_query::Dialect::SQLite,
+            #[cfg(feature = "mysql")]
+            InferConnection::Mysql(_) => diesel_infer_query::Dialect::MySql,
+            #[cfg(feature = "mariadb")]
+            InferConnection::Mariadb(_) => diesel_infer_query::Dialect::MariaDb,
+        };
+        match diesel_infer_query::parse_view_def(&sql_definition, dialect) {
             Ok(mut data) => {
                 if data
                     .resolve_references(resolver)

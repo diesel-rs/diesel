@@ -1,0 +1,38 @@
+---
+source: diesel_infer_query/tests/parsing.rs
+expression: res
+info: "SELECT t.id, '{}'::text[] AS items FROM t"
+---
+ViewData {
+    fields: [
+        SelectField {
+            ident: Some(
+                "id",
+            ),
+            kind: Field {
+                schema: None,
+                query_source: Some(
+                    "t",
+                ),
+                source_id: None,
+                field_name: "id",
+                via_left_join: false,
+            },
+        },
+        SelectField {
+            ident: Some(
+                "items",
+            ),
+            kind: Cast {
+                inner: Literal {
+                    value: Some(
+                        "{}",
+                    ),
+                    is_null: false,
+                },
+                tpe: "TEXT[]",
+            },
+        },
+    ],
+    subqueries: [],
+}
