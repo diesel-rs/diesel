@@ -217,6 +217,15 @@ impl SqliteConnection {
     /// that yourself if the callback writes.
     ///
     /// Only one WAL hook is active at a time, and re-registering replaces it.
+    /// Registering this hook disables SQLite's automatic checkpointing, which
+    /// is itself implemented as a WAL hook. Until
+    /// [`remove_wal_hook`](Self::remove_wal_hook) is called, the callback is
+    /// responsible for checkpointing the WAL itself. For example, once
+    /// `n_pages` reaches 1000, call
+    /// [`wal_checkpoint`](SqliteConnection::wal_checkpoint) with
+    /// [`WalCheckpointMode::Passive`](crate::sqlite::WalCheckpointMode::Passive)
+    /// as shown below. Passive checkpoints do not wait for readers, matching
+    /// SQLite's default auto-checkpoint behavior.
     /// `PRAGMA wal_autocheckpoint` installs its own WAL hook and overwrites
     /// this one. A panic in the callback aborts the process.
     ///
@@ -234,13 +243,13 @@ impl SqliteConnection {
     /// # conn.batch_execute("PRAGMA journal_mode = WAL;").unwrap();
     /// conn.on_wal(|conn, db_name, n_pages| {
     ///     println!("WAL for {db_name}: {n_pages} pages");
-    ///     if n_pages > 1000 {
-    ///         // The connection may be used here, e.g. to force a checkpoint.
+    ///     if n_pages >= 1000 {
+    ///         // Match SQLite's default auto-checkpoint behavior.
     ///         unsafe {
     ///             // SAFETY: This is safe as long as we don't move or replace out the
     ///             // inner SqliteConnection. None of the functions defined on SqliteConnection
     ///             // do that
-    ///             let _ = conn.inner_mut().wal_checkpoint(None, WalCheckpointMode::Truncate);
+    ///             let _ = conn.inner_mut().wal_checkpoint(None, WalCheckpointMode::Passive);
     ///         }
     ///     }
     /// });
@@ -253,6 +262,8 @@ impl SqliteConnection {
     }
 
     /// Removes the WAL hook. Subsequent commits will not invoke any callback.
+    /// If a hook was registered, this restores SQLite's default automatic
+    /// checkpointing threshold of 1000 pages.
     ///
     /// See [`on_wal`](Self::on_wal) for usage example.
     pub fn remove_wal_hook(&mut self) {
@@ -348,7 +359,8 @@ impl SqliteConnection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connection::Connection;
+    use crate::connection::{Connection, SimpleConnection};
+    use crate::dsl::sql;
     use crate::query_dsl::RunQueryDsl;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -785,6 +797,55 @@ mod tests {
             .unwrap();
 
         assert_eq!(count.load(Ordering::Relaxed), 0);
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    // Registers a callback that is invoked by the native library, which is not
+    // supported when running under miri with a native libsqlite3 (`-Zmiri-native-lib`).
+    #[cfg(not(miri))] // ffi call
+    #[diesel_test_helper::test]
+    fn remove_wal_hook_restores_auto_checkpointing() {
+        let (conn, dir) = &mut wal_connection();
+
+        conn.batch_execute("CREATE TABLE t_wal_checkpoint (x BLOB)")
+            .unwrap();
+
+        conn.on_wal(|_, _, _| {});
+        conn.remove_wal_hook();
+
+        for _ in 0..3000 {
+            conn.batch_execute("INSERT INTO t_wal_checkpoint VALUES (zeroblob(4000))")
+                .unwrap();
+        }
+
+        let autocheckpoint: i64 = sql::<crate::sql_types::BigInt>("PRAGMA wal_autocheckpoint")
+            .get_result(conn)
+            .unwrap();
+        let wal_bytes = std::fs::metadata(dir.path().join("test.db-wal"))
+            .unwrap()
+            .len();
+        assert!(
+            autocheckpoint == 1000 && wal_bytes < 8_000_000,
+            "wal_autocheckpoint = {autocheckpoint}, -wal file = {wal_bytes} bytes"
+        );
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    // Registers a callback that is invoked by the native library, which is not
+    // supported when running under miri with a native libsqlite3 (`-Zmiri-native-lib`).
+    #[cfg(not(miri))] // ffi call
+    #[diesel_test_helper::test]
+    fn remove_wal_hook_without_registration_preserves_autocheckpointing() {
+        let (conn, _dir) = &mut wal_connection();
+
+        conn.batch_execute("PRAGMA wal_autocheckpoint = 10")
+            .unwrap();
+        conn.remove_wal_hook();
+
+        let autocheckpoint: i64 = sql::<crate::sql_types::BigInt>("PRAGMA wal_autocheckpoint")
+            .get_result(conn)
+            .unwrap();
+        assert_eq!(autocheckpoint, 10);
     }
 
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]

@@ -24,7 +24,7 @@ impl ToSql<Uuid, Pg> for uuid::Uuid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
 
     #[diesel_test_helper::test]
     fn uuid_to_sql() {
