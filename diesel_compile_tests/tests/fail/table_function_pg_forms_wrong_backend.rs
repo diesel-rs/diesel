@@ -1,6 +1,6 @@
 extern crate diesel;
 
-use diesel::dsl::sql;
+use diesel::dsl::{null_of, sql};
 use diesel::prelude::*;
 use diesel::query_source::rows_from;
 use diesel::sql_types::{Integer, Text};
@@ -40,6 +40,12 @@ fn main() {
     let rows = rows_from((base_rows(1),));
     let field = rows.member(numbers::value);
     let query = rows.select(field);
+    let _ = diesel::debug_query::<diesel::mysql::Mysql, _>(&query).to_string();
+    //~^ ERROR: the method `to_string` exists
+
+    let query = diesel::select(null_of::<Integer>());
+    let _ = diesel::debug_query::<diesel::sqlite::Sqlite, _>(&query).to_string();
+    //~^ ERROR: the method `to_string` exists
     let _ = diesel::debug_query::<diesel::mysql::Mysql, _>(&query).to_string();
     //~^ ERROR: the method `to_string` exists
 }

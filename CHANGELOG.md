@@ -28,6 +28,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Added `FunctionCall::with_ordinality` and `FunctionCall::ordinality` for PostgreSQL table functions
 * Added `diesel::dsl::rows_from` for PostgreSQL `ROWS FROM`
 * Added aliases, lateral joins and correlated subselects for PostgreSQL `ROWS FROM`
+* Added `diesel::dsl::null_of` for PostgreSQL, a `NULL` cast to a named SQL type
 
 ### Fixed
 
