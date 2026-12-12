@@ -1,0 +1,41 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="SSH Key Derivation Function (SSHKDF)"><title>sshkdf in aws_lc_rs::kdf - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="aws_lc_rs" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (cb1dc3302 2026-12-11)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc fn"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">sshkdf</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../aws_lc_rs/index.html">aws_<wbr>lc_<wbr>rs</a><span class="version">1.20.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">sshkdf</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#ssh-key-derivation-function-sshkdf" title="SSH Key Derivation Function (SSHKDF)">SSH Key Derivation Function (SSHKDF)</a><ul><li><a href="#input-validation-and-defaults" title="Input Validation and Defaults">Input Validation and Defaults</a></li><li><a href="#implementation-notes" title="Implementation Notes">Implementation Notes</a></li></ul></li><li><a href="#errors" title="Errors">Errors</a></li></ul></section><div id="rustdoc-modnav"><h2><a href="index.html">In aws_<wbr>lc_<wbr>rs::<wbr>kdf</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">aws_lc_rs</a>::<wbr><a href="index.html">kdf</a></div><h1>Function <span class="fn">sshkdf</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/aws_lc_rs/kdf/sshkdf.rs.html#219-252">Source</a> </span></div><pre class="rust item-decl"><code>pub fn sshkdf(
+    algorithm: &amp;'static <a class="struct" href="struct.SshkdfAlgorithm.html" title="struct aws_lc_rs::kdf::SshkdfAlgorithm">SshkdfAlgorithm</a>,
+    shared_secret: &amp;[<a class="primitive" href="https://doc.rust-lang.org/nightly/std/primitive.u8.html">u8</a>],
+    exchange_hash: &amp;[<a class="primitive" href="https://doc.rust-lang.org/nightly/std/primitive.u8.html">u8</a>],
+    session_id: &amp;[<a class="primitive" href="https://doc.rust-lang.org/nightly/std/primitive.u8.html">u8</a>],
+    key_type: <a class="enum" href="enum.SshkdfKeyType.html" title="enum aws_lc_rs::kdf::SshkdfKeyType">SshkdfKeyType</a>,
+    output: &amp;mut [<a class="primitive" href="https://doc.rust-lang.org/nightly/std/primitive.u8.html">u8</a>],
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/nightly/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/nightly/std/primitive.unit.html">()</a>, <a class="struct" href="../error/struct.Unspecified.html" title="struct aws_lc_rs::error::Unspecified">Unspecified</a>&gt;</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><h2 id="ssh-key-derivation-function-sshkdf"><a class="doc-anchor" href="#ssh-key-derivation-function-sshkdf">§</a>SSH Key Derivation Function (SSHKDF)</h2>
+<p>Derives one of the values that <a href="https://www.rfc-editor.org/rfc/rfc4253#section-7.2">RFC 4253 section 7.2</a> defines for the SSH
+transport layer protocol: an initial IV, an encryption key or an integrity
+key, for either direction. The number of bytes derived is <code>output.len()</code>.
+The same derivation is specified in section 5.2 of <a href="https://doi.org/10.6028/NIST.SP.800-135r1">NIST SP 800-135r1</a>.</p>
+<p>This function should only be used by SSH implementations.</p>
+<div class="table"><table><thead><tr><th>Parameter</th><th>RFC 4253 Section 7.2 Term</th></tr></thead><tbody>
+<tr><td><code>algorithm</code></td><td>HASH (the hash of the key exchange method)</td></tr>
+<tr><td><code>shared_secret</code></td><td>K (shared secret), encoded as it was to compute H</td></tr>
+<tr><td><code>exchange_hash</code></td><td>H (exchange hash)</td></tr>
+<tr><td><code>session_id</code></td><td><code>session_id</code> (the exchange hash of the first key exchange)</td></tr>
+<tr><td><code>key_type</code></td><td>The single character <code>"A"</code> through <code>"F"</code></td></tr>
+<tr><td><code>output</code></td><td>The derived IV or key</td></tr>
+</tbody></table>
+</div><h3 id="input-validation-and-defaults"><a class="doc-anchor" href="#input-validation-and-defaults">§</a>Input Validation and Defaults</h3>
+<ul>
+<li><code>shared_secret.len() &gt; 0</code>, <code>exchange_hash.len() &gt; 0</code> and <code>session_id.len() &gt; 0</code></li>
+<li><code>output.len() &gt; 0</code></li>
+</ul>
+<h3 id="implementation-notes"><a class="doc-anchor" href="#implementation-notes">§</a>Implementation Notes</h3>
+<ul>
+<li><code>shared_secret</code> is hashed exactly as it is provided. It must therefore
+already have the encoding with which the key exchange method hashed it
+into <code>exchange_hash</code>, including the 4-byte length: an <code>mpint</code> for the
+methods of RFC 4253, and a <code>string</code> for some others, such as hybrid
+post-quantum methods.</li>
+<li><code>exchange_hash</code> and <code>session_id</code> are equal for the first key exchange of
+a connection and differ for every later one, because <code>session_id</code> never
+changes. Providing them in the wrong order therefore goes unnoticed until
+the first key re-exchange.</li>
+</ul>
+<h2 id="errors"><a class="doc-anchor" href="#errors">§</a>Errors</h2>
+<p><code>Unspecified</code> is returned if input validation fails or an unexpected error occurs.</p>
+</div></details></section></div></main></body></html>
