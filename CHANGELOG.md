@@ -20,6 +20,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Added `#[query_source(relation)]` to `#[declare_sql_function]`, which declares a function returning a set of rows, such as `json_each` or `generate_series`, whose call is a `FROM` item that can be queried and joined like a table on PostgreSQL and SQLite. Its result columns come from a `diesel::view!`
 * Added `SqliteConnection::register_table_function`, which registers a SQLite table-valued function implemented in Rust, and `SqliteTableFunction::builder` to declare its columns, parameters, implementation and the `INNOCUOUS` and `DIRECTONLY` behavior flags
 * `OwnedSqliteBindValue` is public, binds into a boxed `sql_query` with `bind_to` and converts into a `SqliteBindValue`, and `diesel_dynamic_schema` reads it as `Any`, so a table-valued function whose columns are only known at run time passes SQLite values through as they are
+* Added `register_impl` and `register_impl_with_behavior` to SQLite `#[query_source]` functions, which register a Rust implementation of a function declared with `#[declare_sql_function]`
 
 ### Fixed
 
