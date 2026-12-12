@@ -390,6 +390,9 @@ pub mod dsl {
     #[doc(inline)]
     pub use diesel_derives::auto_type;
 
+    #[doc(inline)]
+    pub use crate::query_source::rows_from::rows_from;
+
     #[cfg(feature = "postgres_backend")]
     #[doc(inline)]
     pub use crate::pg::expression::extensions::OnlyDsl;
@@ -519,6 +522,13 @@ pub mod helper_types {
 
     /// Represents the return type of [`.ordinality()`](crate::query_source::FunctionCall::ordinality).
     pub type Ordinality<Call> = <Call as crate::query_source::OrdinalityDsl>::Output;
+
+    /// Represents the return type of [`.member(column)`](crate::query_source::RowsFrom::member).
+    pub type Member<Rows, Column> = <Rows as crate::query_source::MemberDsl<Column>>::Output;
+
+    /// Represents the return type of [`rows_from(members)`](fn@crate::dsl::rows_from).
+    #[allow(non_camel_case_types)] // required for `#[auto_type]`
+    pub type rows_from<Members> = crate::query_source::RowsFrom<Members>;
 
     /// Represents the return type of [`rhs.on(on)`](crate::query_dsl::JoinOnDsl::on)
     pub type On<Source, On> = joins::OnClauseWrapper<Source, On>;
