@@ -41,11 +41,11 @@ error[E0277]: the trait bound `f64: ValidGrouping<()>` is not satisfied
               AliasedField<S, C>
               baredesc
               barelabel
+              builtin
               catcode
               catdesc
-              diesel::mariadb::returning::old_impl::OldValue<C>
-              diesel::pg::returning::old_impl::Old<C>
-              diesel::pg::table_functions::generate_subscripts::value
+              coll
+              compile_options
             and N others
     = note: required for `(f64,)` to implement `ValidGrouping<()>`
     = note: 2 redundant requirements hidden
@@ -106,11 +106,11 @@ error[E0277]: the trait bound `f64: ValidGrouping<()>` is not satisfied
                AliasedField<S, C>
                baredesc
                barelabel
+               builtin
                catcode
                catdesc
-               diesel::mariadb::returning::old_impl::OldValue<C>
-               diesel::pg::returning::old_impl::Old<C>
-               diesel::pg::table_functions::generate_subscripts::value
+               coll
+               compile_options
              and N others
      = note: required for `(f64,)` to implement `ValidGrouping<()>`
      = note: 2 redundant requirements hidden
@@ -264,11 +264,11 @@ error[E0277]: the trait bound `{integer}: ValidGrouping<()>` is not satisfied
               AliasedField<S, C>
               baredesc
               barelabel
+              builtin
               catcode
               catdesc
-              diesel::mariadb::returning::old_impl::OldValue<C>
-              diesel::pg::returning::old_impl::Old<C>
-              diesel::pg::table_functions::generate_subscripts::value
+              coll
+              compile_options
             and N others
     = note: required for `({integer}, Bound<Double, f64>)` to implement `ValidGrouping<()>`
     = note: 1 redundant requirement hidden
@@ -329,11 +329,11 @@ error[E0277]: the trait bound `{integer}: ValidGrouping<()>` is not satisfied
                AliasedField<S, C>
                baredesc
                barelabel
+               builtin
                catcode
                catdesc
-               diesel::mariadb::returning::old_impl::OldValue<C>
-               diesel::pg::returning::old_impl::Old<C>
-               diesel::pg::table_functions::generate_subscripts::value
+               coll
+               compile_options
              and N others
      = note: required for `({integer}, Bound<Double, f64>)` to implement `ValidGrouping<()>`
      = note: 1 redundant requirement hidden
