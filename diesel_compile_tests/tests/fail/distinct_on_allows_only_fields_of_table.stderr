@@ -22,7 +22,7 @@ LL | |     Selection: SelectableExpression<Self>,
 ...   |
 LL | |         Expression<SqlType = <Self as AsQuery>::SqlType> + ValidGrouping<()>,
 LL | |     <Self as AsQuery>::SqlType: TypedExpressionType,
-    | |____________________________________________________^ `FunctionCall<R, F, L, OrdinalityMode>`
+    | |____________________________________________________^ `FunctionCall<R, F, L, OrdinalityMode>` implements `DistinctOnDsl<Selection>`
     |
    ::: ROOT/diesel/src/query_source/correlated_select.rs
     |
@@ -30,7 +30,7 @@ LL | / impl<Query, Call, Selection> DistinctOnDsl<Selection> for CorrelatedSelec
 LL | | where
 LL | |     Query: DistinctOnDsl<Selection>,
 LL | |     Selection: Expression,
-    | |__________________________^ `CorrelatedSelect<Query, Call>`
+    | |__________________________^ `CorrelatedSelect<Query, Call>` implements `DistinctOnDsl<Selection>`
     |
    ::: ROOT/diesel/src/query_source/aliasing/dsl_impls.rs
     |
@@ -41,8 +41,20 @@ LL | |     Selection: SelectableExpression<Self>,
 ...   |
 LL | |         Expression<SqlType = <Self as AsQuery>::SqlType> + ValidGrouping<()>,
 LL | |     <Self as AsQuery>::SqlType: TypedExpressionType,
-    | |____________________________________________________^ `Alias<S>`
-    = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
+    | |____________________________________________________^ `Alias<S>` implements `DistinctOnDsl<Selection>`
+    |
+   ::: ROOT/diesel/src/query_source/rows_from.rs
+    |
+LL | /         impl<Members, OrdinalityMode, Argument: Expression>
+LL | |             crate::query_dsl::methods::$trait_name<Argument> for RowsFrom<Members, Ordinal...
+LL | |         where
+LL | |             Self: AsQuery,
+LL | |             <Self as AsQuery>::Query: crate::query_dsl::methods::$trait_name<Argument>,
+    | |_______________________________________________________________________________________^ `RowsFrom<Members, OrdinalityMode>` implements `DistinctOnDsl<Argument>`
+...
+LL |   delegate_method!(DistinctOnDsl, distinct_on, selection);
+    |   ------------------------------------------------------- in this macro invocation
+    = note: this error originates in the macro `table` which comes from the expansion of the macro `delegate_method` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `table: DistinctOnDsl<(name, name)>` is not satisfied
    --> tests/fail/distinct_on_allows_only_fields_of_table.rs:31:10
@@ -68,7 +80,7 @@ LL | |     Selection: SelectableExpression<Self>,
 ...   |
 LL | |         Expression<SqlType = <Self as AsQuery>::SqlType> + ValidGrouping<()>,
 LL | |     <Self as AsQuery>::SqlType: TypedExpressionType,
-    | |____________________________________________________^ `FunctionCall<R, F, L, OrdinalityMode>`
+    | |____________________________________________________^ `FunctionCall<R, F, L, OrdinalityMode>` implements `DistinctOnDsl<Selection>`
     |
    ::: ROOT/diesel/src/query_source/correlated_select.rs
     |
@@ -76,7 +88,7 @@ LL | / impl<Query, Call, Selection> DistinctOnDsl<Selection> for CorrelatedSelec
 LL | | where
 LL | |     Query: DistinctOnDsl<Selection>,
 LL | |     Selection: Expression,
-    | |__________________________^ `CorrelatedSelect<Query, Call>`
+    | |__________________________^ `CorrelatedSelect<Query, Call>` implements `DistinctOnDsl<Selection>`
     |
    ::: ROOT/diesel/src/query_source/aliasing/dsl_impls.rs
     |
@@ -87,7 +99,19 @@ LL | |     Selection: SelectableExpression<Self>,
 ...   |
 LL | |         Expression<SqlType = <Self as AsQuery>::SqlType> + ValidGrouping<()>,
 LL | |     <Self as AsQuery>::SqlType: TypedExpressionType,
-    | |____________________________________________________^ `Alias<S>`
+    | |____________________________________________________^ `Alias<S>` implements `DistinctOnDsl<Selection>`
+    |
+   ::: ROOT/diesel/src/query_source/rows_from.rs
+    |
+LL | /         impl<Members, OrdinalityMode, Argument: Expression>
+LL | |             crate::query_dsl::methods::$trait_name<Argument> for RowsFrom<Members, Ordinal...
+LL | |         where
+LL | |             Self: AsQuery,
+LL | |             <Self as AsQuery>::Query: crate::query_dsl::methods::$trait_name<Argument>,
+    | |_______________________________________________________________________________________^ `RowsFrom<Members, OrdinalityMode>` implements `DistinctOnDsl<Argument>`
+...
+LL |   delegate_method!(DistinctOnDsl, distinct_on, selection);
+    |   ------------------------------------------------------- in this macro invocation
  
-        = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
+        = note: this error originates in the macro `table` which comes from the expansion of the macro `delegate_method` (in Nightly builds, run with -Z macro-backtrace for more info)
 For more information about this error, try `rustc --explain E0277`.

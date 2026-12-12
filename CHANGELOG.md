@@ -25,7 +25,8 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Added `inner_join_lateral` and `left_join_lateral` for function arguments referencing earlier `FROM` items on PostgreSQL and SQLite
 * Added `FunctionCall::correlated` for subselects whose function arguments reference an enclosing query on PostgreSQL and SQLite
 * Added `#[query_source(relation, column_definitions)]` for PostgreSQL functions returning `record`, with the built-ins `json_to_record`, `jsonb_to_record`, `json_to_recordset` and `jsonb_to_recordset`, and an optional `name` beside `oid` and `array_oid` in `#[diesel(postgres_type(..))]` for types used in its column definitions
-* Added `FunctionCall::with_ordinality` and `FunctionCall::ordinality` for PostgreSQL non-record table functions
+* Added `FunctionCall::with_ordinality` and `FunctionCall::ordinality` for PostgreSQL table functions
+* Added `diesel::dsl::rows_from` for PostgreSQL `ROWS FROM`
 
 ### Fixed
 

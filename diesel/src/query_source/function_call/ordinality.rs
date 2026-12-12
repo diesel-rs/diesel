@@ -78,6 +78,13 @@ where
 #[derive(Debug)]
 pub struct OrdinalityOf<Relation>(PhantomData<Relation>);
 
+/// Identifies a member column of a named `ROWS FROM` item.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct RowsFromMember<NamingRelation, MemberRelation>(
+    PhantomData<(NamingRelation, MemberRelation)>,
+);
+
 /// Counts occurrences of a table-function-only column.
 #[doc(hidden)]
 pub trait TableFunctionColumnCount<Key> {
@@ -118,6 +125,13 @@ where
     type Count = <Relation as AppearsInFromClause<OtherRelation>>::Count;
 }
 
+impl<Relation, Call, LateralMode, OrdinalityMode, NamingRelation, MemberRelation>
+    TableFunctionColumnCount<RowsFromMember<NamingRelation, MemberRelation>>
+    for FunctionCall<Relation, Call, LateralMode, OrdinalityMode>
+{
+    type Count = Never;
+}
+
 impl<Left, Right, Kind, Key> TableFunctionColumnCount<Key> for Join<Left, Right, Kind>
 where
     Left: QuerySource + TableFunctionColumnCount<Key>,
@@ -146,6 +160,18 @@ where
     Source: QuerySource + TableFunctionColumnCount<Key>,
 {
     type Count = Source::Count;
+}
+
+pub trait SelectMemberCount<MemberCount> {
+    type Count;
+}
+
+impl<MemberCount> SelectMemberCount<MemberCount> for Once {
+    type Count = MemberCount;
+}
+
+impl<MemberCount> SelectMemberCount<MemberCount> for Never {
+    type Count = Never;
 }
 
 impl<Relation, Source> AppearsOnTable<Source> for Ordinality<Relation> where

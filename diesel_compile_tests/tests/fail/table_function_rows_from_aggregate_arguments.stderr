@@ -1,0 +1,22 @@
+error[E0277]: the trait bound `RowsFrom<(FunctionCall<view, _>,)>: SelectDsl<_>` is not satisfied
+   --> tests/fail/table_function_rows_from_aggregate_arguments.rs:16:18
+    |
+ LL |     let _ = rows.select(field).load::<Option<i64>>(connection);
+    |                  ^^^^^^ the trait `SelectDsl<_>` is not implemented for `RowsFrom<(FunctionCall<view, _>,)>`
+    |
+help: the trait `SelectDsl<Argument>` is conditionally implemented for `RowsFrom<Members, OrdinalityMode>`
+   --> ROOT/diesel/src/query_source/rows_from.rs
+    |
+LL | /         impl<Members, OrdinalityMode, Argument: Expression>
+LL | |             crate::query_dsl::methods::$trait_name<Argument> for RowsFrom<Members, Ordinal...
+LL | |         where
+LL | |             Self: AsQuery,
+    | |                   ------- unsatisfied requirement introduced here: `RowsFrom<(FunctionCall<view, _>,)>: AsQuery`
+LL | |             <Self as AsQuery>::Query: crate::query_dsl::methods::$trait_name<Argument>,
+    | |_______________________________________________________________________________________^
+...
+LL |   delegate_method!(SelectDsl, select, selection);
+    |   ---------------------------------------------- in this macro invocation
+ 
+        = note: this error originates in the macro `delegate_method` (in Nightly builds, run with -Z macro-backtrace for more info)
+For more information about this error, try `rustc --explain E0277`.
