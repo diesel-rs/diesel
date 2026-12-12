@@ -1,0 +1,22 @@
+error[E0119]: conflicting implementations of trait `TableNotEqual<diesel::sqlite::table_functions::pragma_table_info::view>` for type `users::table`
+  --> tests/fail/table_function_sqlite_builtin_pair_conflicts.rs:11:1
+   |
+LL | diesel::allow_tables_to_appear_in_same_query!(users, pragma_table_info);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: conflicting implementation in crate `diesel`:
+           - impl<Source> TableNotEqual<diesel::sqlite::table_functions::pragma_table_info::view> for Source
+             where Source: diesel::internal::table_macro::UserQuerySource;
+   = note: this error originates in the macro `diesel::allow_tables_to_appear_in_same_query` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0119]: conflicting implementations of trait `TableNotEqual<users::table>` for type `diesel::sqlite::table_functions::pragma_table_info::view`
+  --> tests/fail/table_function_sqlite_builtin_pair_conflicts.rs:11:1
+   |
+LL | diesel::allow_tables_to_appear_in_same_query!(users, pragma_table_info);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: conflicting implementation in crate `diesel`:
+           - impl<Source> TableNotEqual<Source> for diesel::sqlite::table_functions::pragma_table_info::view
+             where Source: diesel::internal::table_macro::UserQuerySource;
+   = note: this error originates in the macro `diesel::allow_tables_to_appear_in_same_query` (in Nightly builds, run with -Z macro-backtrace for more info)
+For more information about this error, try `rustc --explain E0119`.
