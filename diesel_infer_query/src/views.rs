@@ -59,16 +59,38 @@ impl ViewData {
     }
 }
 
+/// A SQL dialect supported by `diesel_infer_query`
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    /// PostgreSQL
+    PostgreSql,
+    /// SQLite
+    SQLite,
+    /// MySQL
+    MySql,
+    /// MariaDB (parsed with the MySQL dialect)
+    MariaDb,
+}
+
+impl Dialect {
+    fn into_sqlparser(self) -> Box<dyn sqlparser::dialect::Dialect> {
+        match self {
+            Dialect::PostgreSql => Box::new(sqlparser::dialect::PostgreSqlDialect {}),
+            Dialect::SQLite => Box::new(sqlparser::dialect::SQLiteDialect {}),
+            Dialect::MySql | Dialect::MariaDb => Box::new(sqlparser::dialect::MySqlDialect {}),
+        }
+    }
+}
+
 /// Infer information about a given view definition
 ///
 /// This method accepts both `CREATE VIEW xyz AS SELECT …` and
-/// plain `SELECT …` statements as view definition.
-pub fn parse_view_def(definition: &str) -> Result<ViewData> {
-    let dialect = sqlparser::dialect::SQLiteDialect {};
-    let options = ParserOptions::new();
-
-    let stmt = sqlparser::parser::Parser::new(&dialect)
-        .with_options(options)
+/// plain `SELECT …` statements as view definition. The `dialect`
+/// argument selects the SQL dialect used to parse the definition.
+pub fn parse_view_def(definition: &str, dialect: Dialect) -> Result<ViewData> {
+    let sqlparser_dialect = dialect.into_sqlparser();
+    let stmt = sqlparser::parser::Parser::new(sqlparser_dialect.as_ref())
+        .with_options(ParserOptions::new())
         .try_with_sql(definition)?
         .parse_statement()?;
 

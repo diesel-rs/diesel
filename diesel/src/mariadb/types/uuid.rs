@@ -33,7 +33,7 @@ mod tests {
     use crate::mariadb::MariadbValue;
     use crate::mysql_like::MysqlType;
     use crate::serialize::Output;
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
 
     #[diesel_test_helper::test]
     fn uuid_to_sql() {

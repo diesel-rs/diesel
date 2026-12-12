@@ -430,6 +430,16 @@ where
         &mut self,
     ) -> &mut <Self::TransactionManager as TransactionManager<Self>>::TransactionStateData;
 
+    /// Returns whether the database reports a transaction open on this
+    /// connection, including one the [`TransactionManager`] does not track.
+    /// Connections that cannot tell return `false`.
+    #[diesel_derives::__diesel_public_if(
+        feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
+    )]
+    fn has_open_database_transaction(&self) -> bool {
+        false
+    }
+
     /// Get the instrumentation instance stored in this connection
     #[diesel_derives::__diesel_public_if(
         feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
