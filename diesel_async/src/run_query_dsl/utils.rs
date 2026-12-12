@@ -100,7 +100,9 @@ where
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let state = self.project();
-        let stream = state.stream.as_mut().expect("polling LoadNext twice");
+        let Some(stream) = state.stream.as_mut() else {
+            return Poll::Ready(Err(diesel::result::Error::NotFound));
+        };
 
         let result = loop {
             match ready!(stream.try_poll_next_unpin(cx)) {
@@ -115,5 +117,25 @@ where
         *state.stream = None;
         *state.first = None;
         Poll::Ready(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::pin::pin;
+    use std::task::Waker;
+
+    #[test]
+    fn load_next_returns_an_error_when_polled_after_completion() {
+        let stream = futures_util::stream::iter([Ok(42)]);
+        let mut future = pin!(LoadNext::new(stream));
+        let mut cx = Context::from_waker(Waker::noop());
+
+        assert!(matches!(future.as_mut().poll(&mut cx), Poll::Ready(Ok(42))));
+        assert!(matches!(
+            future.as_mut().poll(&mut cx),
+            Poll::Ready(Err(diesel::result::Error::NotFound))
+        ));
     }
 }
