@@ -20,6 +20,31 @@ use crate::query_source::{
 use crate::result::QueryResult;
 use core::marker::PhantomData;
 
+mod ordinality;
+pub use self::ordinality::{NoOrdinality, Ordinality, WithOrdinality};
+
+impl<Relation, Call, LateralMode, OrdinalityMode>
+    FunctionCall<Relation, Call, LateralMode, OrdinalityMode>
+{
+    /// Adds PostgreSQL's `WITH ORDINALITY` column.
+    pub fn with_ordinality(self) -> FunctionCall<Relation, Call, LateralMode, WithOrdinality>
+    where
+        Call: TableFunction,
+        Call::ColumnAliases: private::WithoutColumnDefinitions,
+    {
+        FunctionCall {
+            relation: self.relation,
+            call: self.call,
+            lateral: PhantomData,
+        }
+    }
+
+    /// References `ordinality`, which must not also be a declared relation column.
+    pub fn ordinality(&self) -> Ordinality<Relation> {
+        Ordinality::new()
+    }
+}
+
 /// A function call in the `FROM` clause, named after the relation `R`
 ///
 /// Returned by functions declared with `#[query_source(relation)]` in
@@ -27,10 +52,10 @@ use core::marker::PhantomData;
 /// listing the result columns, or an [`Alias`] of it after
 /// [`aliased`](FunctionCall::aliased). `F` is the function call.
 #[derive(Debug, Clone, Copy)]
-pub struct FunctionCall<R, F, L = NoFromClause> {
+pub struct FunctionCall<R, F, L = NoFromClause, OrdinalityMode = NoOrdinality> {
     relation: R,
     call: F,
-    lateral: PhantomData<L>,
+    lateral: PhantomData<(L, OrdinalityMode)>,
 }
 
 impl<F> FunctionCall<F::Relation, F>
@@ -48,7 +73,7 @@ where
     }
 }
 
-impl<V, F, L> FunctionCall<V, F, L>
+impl<V, F, L, OrdinalityMode> FunctionCall<V, F, L, OrdinalityMode>
 where
     V: View,
 {
@@ -57,7 +82,7 @@ where
     ///
     /// The columns of an aliased call are read with
     /// [`Alias::field`].
-    pub fn aliased<S>(self, alias: Alias<S>) -> FunctionCall<Alias<S>, F, L>
+    pub fn aliased<S>(self, alias: Alias<S>) -> FunctionCall<Alias<S>, F, L, OrdinalityMode>
     where
         S: AliasSource<Target = V>,
     {
@@ -69,7 +94,7 @@ where
     }
 }
 
-impl<R, F> FunctionCall<R, F> {
+impl<R, F, OrdinalityMode> FunctionCall<R, F, NoFromClause, OrdinalityMode> {
     /// Supplies the join predicate for this function call.
     pub fn on<On>(self, predicate: On) -> OnClauseWrapper<Self, On> {
         OnClauseWrapper::new(self, predicate)
@@ -142,7 +167,7 @@ impl<R, F> FunctionCall<R, F> {
     /// ```
     pub fn correlated(self) -> dsl::Correlated<Self>
     where
-        FunctionCall<R, F, private::Outer>: QuerySource,
+        FunctionCall<R, F, private::Outer, OrdinalityMode>: QuerySource,
     {
         crate::query_source::CorrelatedSelect::new(SelectStatement::simple(FunctionCall {
             relation: self.relation,
@@ -151,7 +176,7 @@ impl<R, F> FunctionCall<R, F> {
         }))
     }
 
-    pub(crate) fn lateral(self) -> FunctionCall<R, F, private::Lateral> {
+    pub(crate) fn lateral(self) -> FunctionCall<R, F, private::Lateral, OrdinalityMode> {
         FunctionCall {
             relation: self.relation,
             call: self.call,
@@ -165,12 +190,38 @@ pub trait CorrelatedDsl {
     type Output;
 }
 
-impl<Relation, Call> CorrelatedDsl for FunctionCall<Relation, Call>
+#[doc(hidden)]
+pub trait WithOrdinalityDsl {
+    type Output;
+}
+
+impl<Relation, Call, LateralMode, OrdinalityMode> WithOrdinalityDsl
+    for FunctionCall<Relation, Call, LateralMode, OrdinalityMode>
 where
-    FunctionCall<Relation, Call, private::Outer>: QuerySource,
+    Call: TableFunction,
+    Call::ColumnAliases: private::WithoutColumnDefinitions,
+{
+    type Output = FunctionCall<Relation, Call, LateralMode, WithOrdinality>;
+}
+
+#[doc(hidden)]
+pub trait OrdinalityDsl {
+    type Output;
+}
+
+impl<Relation, Call, LateralMode, OrdinalityMode> OrdinalityDsl
+    for FunctionCall<Relation, Call, LateralMode, OrdinalityMode>
+{
+    type Output = Ordinality<Relation>;
+}
+
+impl<Relation, Call, OrdinalityMode> CorrelatedDsl
+    for FunctionCall<Relation, Call, NoFromClause, OrdinalityMode>
+where
+    FunctionCall<Relation, Call, private::Outer, OrdinalityMode>: QuerySource,
 {
     type Output = crate::query_source::CorrelatedSelect<
-        SelectStatement<FromClause<FunctionCall<Relation, Call, private::Outer>>>,
+        SelectStatement<FromClause<FunctionCall<Relation, Call, private::Outer, OrdinalityMode>>>,
         Self,
     >;
 }
@@ -241,6 +292,19 @@ where
 }
 
 pub(crate) mod private {
+
+    pub trait OrdinalityMode {
+        const ENABLED: bool;
+    }
+
+    impl OrdinalityMode for super::NoOrdinality {
+        const ENABLED: bool = false;
+    }
+
+    impl OrdinalityMode for super::WithOrdinality {
+        const ENABLED: bool = true;
+    }
+
     pub trait WithoutColumnDefinitions {}
     impl WithoutColumnDefinitions for super::NoColumnAliases {}
     impl WithoutColumnDefinitions for super::BaseTypeColumnAlias {}
@@ -372,18 +436,19 @@ pub(crate) mod private {
     }
 }
 
-impl<R, F, L> QueryId for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode> QueryId for FunctionCall<R, F, L, OrdinalityMode>
 where
     R: QueryId,
     F: QueryId,
     L: QueryId + 'static,
+    OrdinalityMode: QueryId + 'static,
 {
-    type QueryId = FunctionCall<R::QueryId, F::QueryId, L>;
+    type QueryId = FunctionCall<R::QueryId, F::QueryId, L, OrdinalityMode>;
 
     const HAS_STATIC_QUERY_ID: bool = R::HAS_STATIC_QUERY_ID && F::HAS_STATIC_QUERY_ID;
 }
 
-impl<R, F, L> QuerySource for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode> QuerySource for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: Clone,
     R: QuerySource,
@@ -403,7 +468,7 @@ where
     }
 }
 
-impl<R, F, L> AsQuery for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode> AsQuery for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: QuerySource,
     <Self as QuerySource>::DefaultSelection: ValidGrouping<()>,
@@ -416,14 +481,14 @@ where
     }
 }
 
-impl<R, F, L, QS> AppearsInFromClause<QS> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, QS> AppearsInFromClause<QS> for FunctionCall<R, F, L, OrdinalityMode>
 where
     R: AppearsInFromClause<QS>,
 {
     type Count = R::Count;
 }
 
-impl<R, F, L, DB> QueryFragment<DB> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, DB> QueryFragment<DB> for FunctionCall<R, F, L, OrdinalityMode>
 where
     DB: Backend,
     Self: QueryFragment<DB, DB::TableFunctionSyntax>,
@@ -433,24 +498,30 @@ where
     }
 }
 
-impl<R, F, L, DB> QueryFragment<DB, sql_dialect::table_function_syntax::PgLikeTableFunctions>
-    for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, DB>
+    QueryFragment<DB, sql_dialect::table_function_syntax::PgLikeTableFunctions>
+    for FunctionCall<R, F, L, OrdinalityMode>
 where
     DB: Backend,
     R: private::TableFunctionRelation,
     F: QueryFragment<DB> + TableFunction,
     F::ColumnAliases: ColumnAliases<F::Relation>,
+    OrdinalityMode: private::OrdinalityMode,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
         self.call.walk_ast(out.reborrow())?;
+        if OrdinalityMode::ENABLED {
+            out.push_sql(" WITH ORDINALITY");
+        }
         out.push_sql(" AS ");
         out.push_identifier(R::name())?;
-        <F::ColumnAliases as ColumnAliases<F::Relation>>::walk_ast(out)
+        <F::ColumnAliases as ColumnAliases<F::Relation>>::walk_ast(out.reborrow())?;
+        Ok(())
     }
 }
 
 impl<R, F, L, DB> QueryFragment<DB, sql_dialect::table_function_syntax::SqliteLikeTableFunctions>
-    for FunctionCall<R, F, L>
+    for FunctionCall<R, F, L, NoOrdinality>
 where
     DB: Backend,
     R: private::TableFunctionRelation,
@@ -464,19 +535,21 @@ where
     }
 }
 
-impl<S, C, F, L> SelectableExpression<FunctionCall<Alias<S>, F, L>> for AliasedField<S, C>
+impl<S, C, F, L, OrdinalityMode> SelectableExpression<FunctionCall<Alias<S>, F, L, OrdinalityMode>>
+    for AliasedField<S, C>
 where
     S: AliasSource,
     C: QueryRelationField<QueryRelation = S::Target>,
-    Self: AppearsOnTable<FunctionCall<Alias<S>, F, L>>,
+    Self: AppearsOnTable<FunctionCall<Alias<S>, F, L, OrdinalityMode>>,
 {
 }
 
-impl<R, F, L> ToInnerJoin for FunctionCall<R, F, L> {
+impl<R, F, L, OrdinalityMode> ToInnerJoin for FunctionCall<R, F, L, OrdinalityMode> {
     type InnerJoin = Self;
 }
 
-impl<R, F, L, Selection> AppendSelection<Selection> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Selection> AppendSelection<Selection>
+    for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: QuerySource,
 {
@@ -487,7 +560,9 @@ where
     }
 }
 
-impl<R, F, L, Rhs, On> JoinTo<OnClauseWrapper<Rhs, On>> for FunctionCall<R, F, L> {
+impl<R, F, L, OrdinalityMode, Rhs, On> JoinTo<OnClauseWrapper<Rhs, On>>
+    for FunctionCall<R, F, L, OrdinalityMode>
+{
     type FromClause = Rhs;
     type OnClause = On;
 
@@ -496,7 +571,8 @@ impl<R, F, L, Rhs, On> JoinTo<OnClauseWrapper<Rhs, On>> for FunctionCall<R, F, L
     }
 }
 
-impl<R, F, L, Rhs, Kind, On> InternalJoinDsl<Rhs, Kind, On> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Rhs, Kind, On> InternalJoinDsl<Rhs, Kind, On>
+    for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: AsQuery,
     <Self as AsQuery>::Query: InternalJoinDsl<Rhs, Kind, On>,
@@ -508,11 +584,12 @@ where
     }
 }
 
-impl<R, F, L> QueryDsl for FunctionCall<R, F, L> {}
+impl<R, F, L, OrdinalityMode> QueryDsl for FunctionCall<R, F, L, OrdinalityMode> {}
 
-impl<R, F, L> RunQueryDslSupport for FunctionCall<R, F, L> {}
+impl<R, F, L, OrdinalityMode> RunQueryDslSupport for FunctionCall<R, F, L, OrdinalityMode> {}
 
-impl<R, F, L, Predicate> FilterDsl<Predicate> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Predicate> FilterDsl<Predicate>
+    for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: AsQuery,
     <Self as AsQuery>::Query: FilterDsl<Predicate>,
@@ -524,7 +601,8 @@ where
     }
 }
 
-impl<R, F, L, Predicate> OrFilterDsl<Predicate> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Predicate> OrFilterDsl<Predicate>
+    for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: AsQuery,
     <Self as AsQuery>::Query: OrFilterDsl<Predicate>,
@@ -536,7 +614,8 @@ where
     }
 }
 
-impl<R, F, L, Selection> SelectDsl<Selection> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Selection> SelectDsl<Selection>
+    for FunctionCall<R, F, L, OrdinalityMode>
 where
     Selection: Expression,
     Self: AsQuery,
@@ -549,7 +628,7 @@ where
     }
 }
 
-impl<R, F, L> DistinctDsl for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode> DistinctDsl for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: QuerySource + AsQuery<Query = SelectStatement<FromClause<Self>>>,
     <Self as QuerySource>::DefaultSelection:
@@ -564,7 +643,8 @@ where
 }
 
 #[cfg(feature = "postgres_backend")]
-impl<R, F, L, Selection> DistinctOnDsl<Selection> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Selection> DistinctOnDsl<Selection>
+    for FunctionCall<R, F, L, OrdinalityMode>
 where
     Selection: SelectableExpression<Self>,
     Self: QuerySource + AsQuery<Query = SelectStatement<FromClause<Self>>>,
@@ -580,7 +660,7 @@ where
     }
 }
 
-impl<R, F, L, Expr> GroupByDsl<Expr> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Expr> GroupByDsl<Expr> for FunctionCall<R, F, L, OrdinalityMode>
 where
     Expr: Expression,
     Self: QuerySource + AsQuery<Query = SelectStatement<FromClause<Self>>>,
@@ -596,7 +676,7 @@ where
     }
 }
 
-impl<R, F, L, Expr> OrderDsl<Expr> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Expr> OrderDsl<Expr> for FunctionCall<R, F, L, OrdinalityMode>
 where
     Expr: Expression,
     Self: AsQuery,
@@ -609,7 +689,7 @@ where
     }
 }
 
-impl<R, F, L, Expr> ThenOrderDsl<Expr> for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode, Expr> ThenOrderDsl<Expr> for FunctionCall<R, F, L, OrdinalityMode>
 where
     Expr: Expression,
     Self: AsQuery,
@@ -622,7 +702,7 @@ where
     }
 }
 
-impl<R, F, L> LimitDsl for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode> LimitDsl for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: AsQuery,
     <Self as AsQuery>::Query: LimitDsl,
@@ -634,7 +714,7 @@ where
     }
 }
 
-impl<R, F, L> OffsetDsl for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode> OffsetDsl for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: AsQuery,
     <Self as AsQuery>::Query: OffsetDsl,
@@ -646,7 +726,7 @@ where
     }
 }
 
-impl<'a, R, F, L, DB> BoxedDsl<'a, DB> for FunctionCall<R, F, L>
+impl<'a, R, F, L, OrdinalityMode, DB> BoxedDsl<'a, DB> for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: QuerySource + AsQuery<Query = SelectStatement<FromClause<Self>>>,
     SelectStatement<FromClause<Self>>: BoxedDsl<'a, DB>,
@@ -661,7 +741,8 @@ where
     }
 }
 
-impl<'a, R, F, L, DB> BoxedCloneDsl<'a, DB> for FunctionCall<R, F, L>
+impl<'a, R, F, L, OrdinalityMode, DB> BoxedCloneDsl<'a, DB>
+    for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: QuerySource + AsQuery<Query = SelectStatement<FromClause<Self>>>,
     SelectStatement<FromClause<Self>>: BoxedCloneDsl<'a, DB>,
@@ -676,7 +757,7 @@ where
     }
 }
 
-impl<R, F, L> CombineDsl for FunctionCall<R, F, L>
+impl<R, F, L, OrdinalityMode> CombineDsl for FunctionCall<R, F, L, OrdinalityMode>
 where
     Self: AsQuery,
 {

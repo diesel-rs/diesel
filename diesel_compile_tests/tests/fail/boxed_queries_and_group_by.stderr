@@ -196,14 +196,14 @@ error[E0277]: the trait bound `BoxedSelectStatement<'_, _, _, _>: QueryRelation`
 help: the following other types implement trait `GroupByDsl<Expr>`
    --> ROOT/diesel/src/query_source/function_call.rs
     |
-LL | / impl<R, F, L, Expr> GroupByDsl<Expr> for FunctionCall<R, F, L>
+LL | / impl<R, F, L, OrdinalityMode, Expr> GroupByDsl<Expr> for FunctionCall<R, F, L, Ordinality...
 LL | | where
 LL | |     Expr: Expression,
 LL | |     Self: QuerySource + AsQuery<Query = SelectStatement<FromClause<Self>>>,
 ...   |
 LL | |     <Self as AsQuery>::SqlType: TypedExpressionType,
 LL | |     <Self as AsQuery>::Query: GroupByDsl<Expr>,
-    | |_______________________________________________^ `FunctionCall<R, F, L>` implements `GroupByDsl<Expr>`
+    | |_______________________________________________^ `FunctionCall<R, F, L, OrdinalityMode>` implements `GroupByDsl<Expr>`
     |
    ::: ROOT/diesel/src/query_source/correlated_select.rs
     |
