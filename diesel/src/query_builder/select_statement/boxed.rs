@@ -252,7 +252,7 @@ impl<'a, ST, QS, DB, Rhs, Kind, On, GB> InternalJoinDsl<Rhs, Kind, On>
 where
     QS: QuerySource,
     Rhs: QuerySource,
-    JoinOn<Join<QS, Rhs, Kind>, On>: QuerySource,
+    JoinOn<Join<QS, Rhs, Kind>, On>: QuerySource + ValidJoinOn,
     BoxedSelectStatement<'a, ST, FromClause<JoinOn<Join<QS, Rhs, Kind>, On>>, DB, GB>: AsQuery,
 {
     type Output = BoxedSelectStatement<'a, ST, FromClause<JoinOn<Join<QS, Rhs, Kind>, On>>, DB, GB>;

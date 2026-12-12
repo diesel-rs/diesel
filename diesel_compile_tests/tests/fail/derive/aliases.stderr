@@ -39,9 +39,7 @@ LL |         .inner_join(post_alias)
    = note: required for `AliasedField<posts2, posts::columns::id>` to implement `AppearsOnTable<Join<_, Alias<posts2>, Inner>>`
    = note: 2 redundant requirements hidden
    = note: required for `((id, name), (AliasedField<posts2, id>, _, _), _)` to implement `AppearsOnTable<Join<_, Alias<posts2>, Inner>>`
-   = note: required for `Join<JoinOn<_, _>, Alias<posts2>, Inner>` to implement `QuerySource`
-   = note: 1 redundant requirement hidden
-   = note: required for `JoinOn<Join<_, Alias<posts2>, Inner>, _>` to implement `QuerySource`
+   = note: required for `JoinOn<Join<_, Alias<posts2>, Inner>, _>` to implement `query_source::joins::private::ValidJoinOn`
    = note: required for `SelectStatement<FromClause<JoinOn<_, _>>>` to implement `InternalJoinDsl<Alias<posts2>, Inner, Grouped<_>>`
 
    
@@ -54,29 +52,12 @@ LL |         .inner_join(post_alias)
    = note: required for `AliasedField<posts2, posts::columns::id>` to implement `AppearsOnTable<Join<_, Alias<posts2>, Inner>>`
    = note: 2 redundant requirements hidden
    = note: required for `((id, name), (AliasedField<posts2, id>, _, _), _)` to implement `AppearsOnTable<Join<_, Alias<posts2>, Inner>>`
-   = note: required for `Join<JoinOn<_, _>, Alias<posts2>, Inner>` to implement `QuerySource`
-   = note: 1 redundant requirement hidden
-   = note: required for `JoinOn<Join<_, Alias<posts2>, Inner>, _>` to implement `QuerySource`
+   = note: required for `JoinOn<Join<_, Alias<posts2>, Inner>, _>` to implement `query_source::joins::private::ValidJoinOn`
    = note: required for `SelectStatement<FromClause<JoinOn<_, _>>>` to implement `InternalJoinDsl<Alias<posts2>, Inner, Grouped<_>>`
 
    
-error[E0599]: no method named `select` found for struct `SelectStatement<From, Select, Distinct, Where, Order, LimitOffset, GroupBy, Having, Locking>` in the current scope
-  --> tests/fail/derive/aliases.rs:46:10
-   |
-LL |     users::table
-   |     ------------ method `select` is available on `users::table`
-LL |         .inner_join(post_alias)
-   |          ---------------------- method `select` is available on `diesel::internal::table_macro::SelectStatement<diesel::internal::table_macro::FromClause<diesel::internal::table_macro::JoinOn<diesel::internal::table_macro::Join<users::table, Alias<posts2>, diesel::internal::table_macro::Inner>, diesel::expression::grouped::Grouped<diesel::expression::operators::Eq<diesel::internal::table_macro::NullableExpression<AliasedField<posts2, posts::columns::author>>, diesel::internal::table_macro::NullableExpression<users::columns::id>>>>>>`
-LL |         .inner_join(post_alias)
-LL |
-LL |
-LL |         .select(users::id)
-   |          ^^^^^^ private field, not a method
-   |
-
-   
 error[E0277]: cannot select `users::columns::id` from `Alias<users2>`
-  --> tests/fail/derive/aliases.rs:52:16
+  --> tests/fail/derive/aliases.rs:51:16
    |
 LL |     user_alias.select(users::id).load::<i32>(conn).unwrap();
    |                ^^^^^^ unsatisfied trait bound
@@ -101,7 +82,7 @@ help: the trait `SelectableExpression<Alias<users2>>` is not implemented for `us
       = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: cannot select `users::columns::id` from `Alias<users2>`
-    --> tests/fail/derive/aliases.rs:52:46
+    --> tests/fail/derive/aliases.rs:51:46
      |
   LL |     user_alias.select(users::id).load::<i32>(conn).unwrap();
      |                                  ----        ^^^^ unsatisfied trait bound
@@ -139,7 +120,7 @@ LL |         Self: LoadQuery<'query, Conn, U>,
           = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: cannot join `pets::table` to `Alias<users2>` due to missing relation
-  --> tests/fail/derive/aliases.rs:60:10
+  --> tests/fail/derive/aliases.rs:59:10
    |
 LL |         .inner_join(user_alias)
    |          ^^^^^^^^^^ the trait `JoinTo<pets::table>` is not implemented for `Alias<users2>`
@@ -170,7 +151,7 @@ LL | |     SelectStatement<FromClause<F>, Select, D, W, O, L, Of, G>: JoinTo<Ali
 
    
 error[E0277]: the trait bound `Alias<posts3>: AppearsInFromClause<Alias<posts2>>` is not satisfied
-   --> tests/fail/derive/aliases.rs:72:13
+   --> tests/fail/derive/aliases.rs:71:13
     |
  LL |           .inner_join(
     |            ---------- required by a bound introduced by this call
@@ -197,9 +178,7 @@ LL | |     S::Target: AliasAppearsInFromClause<S, QS>,
     = note: required for `AliasedField<posts2, posts::columns::id>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
     = note: 2 redundant requirements hidden
     = note: required for `((AliasedField<posts2, id>, _, _), _)` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
-    = note: required for `Join<Alias<posts2>, Alias<posts3>, Inner>` to implement `QuerySource`
-    = note: 1 redundant requirement hidden
-    = note: required for `JoinOn<_, _>` to implement `QuerySource`
+    = note: required for `JoinOn<_, _>` to implement `query_source::joins::private::ValidJoinOn`
     = note: required for `SelectStatement<FromClause<Alias<posts2>>>` to implement `InternalJoinDsl<Alias<posts3>, Inner, Grouped<_>>`
     = note: 1 redundant requirement hidden
     = note: required for `Alias<posts2>` to implement `InternalJoinDsl<Alias<posts3>, Inner, Grouped<_>>`
@@ -216,7 +195,7 @@ LL |         Self: JoinWithImplicitOnClause<Rhs, joins::Inner>,
  
     
 error[E0277]: the trait bound `Join<Alias<posts2>, Alias<posts3>, Inner>: AppearsInFromClause<Alias<posts3>>` is not satisfied
-   --> tests/fail/derive/aliases.rs:69:10
+   --> tests/fail/derive/aliases.rs:68:10
     |
  LL |         .inner_join(
     |          ^^^^^^^^^^ unsatisfied trait bound
@@ -238,14 +217,12 @@ LL | |     Left::Count: Plus<Right::Count>,
     = note: required for `AliasedField<posts3, posts::columns::id>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
     = note: 2 redundant requirements hidden
     = note: required for `((AliasedField<posts2, id>, _, _), _)` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
-    = note: required for `Join<Alias<posts2>, Alias<posts3>, Inner>` to implement `QuerySource`
-    = note: 1 redundant requirement hidden
-    = note: required for `JoinOn<_, _>` to implement `QuerySource`
+    = note: required for `JoinOn<_, _>` to implement `query_source::joins::private::ValidJoinOn`
     = note: required for `SelectStatement<FromClause<Alias<posts2>>>` to implement `InternalJoinDsl<Alias<posts3>, Inner, Grouped<_>>`
  
     
 error[E0277]: the trait bound `Join<Alias<posts2>, Alias<posts3>, Inner>: AppearsInFromClause<Alias<posts2>>` is not satisfied
-   --> tests/fail/derive/aliases.rs:69:10
+   --> tests/fail/derive/aliases.rs:68:10
     |
  LL |         .inner_join(
     |          ^^^^^^^^^^ unsatisfied trait bound
@@ -267,23 +244,211 @@ LL | |     Left::Count: Plus<Right::Count>,
     = note: required for `AliasedField<posts2, posts::columns::author>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
     = note: 2 redundant requirements hidden
     = note: required for `Grouped<Eq<AliasedField<posts2, author>, _>>` to implement `AppearsOnTable<Join<Alias<posts2>, Alias<posts3>, Inner>>`
-    = note: required for `JoinOn<_, _>` to implement `QuerySource`
+    = note: required for `JoinOn<_, _>` to implement `query_source::joins::private::ValidJoinOn`
     = note: required for `SelectStatement<FromClause<Alias<posts2>>>` to implement `InternalJoinDsl<Alias<posts3>, Inner, Grouped<_>>`
  
     
-error[E0599]: no method named `select` found for struct `SelectStatement<From, Select, Distinct, Where, Order, LimitOffset, GroupBy, Having, Locking>` in the current scope
-  --> tests/fail/derive/aliases.rs:77:10
-   |
-LL |     let posts = post_alias
-   |                 ---------- method `select` is available on `Alias<posts2>`
-LL |         .inner_join(
-LL |
-LL |
-LL |             post_alias_2.on(post_alias
-LL |                 .field(posts::author)
-LL |                 .eq(post_alias_2.field(posts::author))),
-LL |
-LL |         )
-LL |         .select((post_alias.field(posts::id), post_alias_2.field(posts::id)))
-   |          ^^^^^^ private field, not a method
-   |
+error[E0277]: cannot select `AliasedField<posts2, posts::columns::id>` from `JoinOn<_, _>`
+   --> tests/fail/derive/aliases.rs:76:10
+    |
+ LL |         .select((post_alias.field(posts::id), post_alias_2.field(posts::id)))
+    |          ^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `SelectableExpression<diesel::internal::table_macro::JoinOn<diesel::internal::table_macro::Join<Alias<posts2>, Alias<posts3>, diesel::internal::table_macro::Inner>, diesel::expression::grouped::Grouped<diesel::expression::operators::Eq<AliasedField<posts2, posts::columns::author>, AliasedField<posts3, posts::columns::author>>>>>` is not implemented for `AliasedField<posts2, posts::columns::id>`
+    = note: `AliasedField<posts2, posts::columns::id>` is no valid selection for `JoinOn<_, _>`
+help: `AliasedField<S, C>` implements trait `SelectableExpression<QS>`
+   --> ROOT/diesel/src/query_source/aliasing/aliased_field.rs
+    |
+ LL | / impl<S, C> SelectableExpression<Alias<S>> for AliasedField<S, C>
+ LL | | where
+ LL | |     S: AliasSource,
+ LL | |     C: QueryRelationField<QueryRelation = S::Target>,
+ LL | |     Self: AppearsOnTable<Alias<S>>,
+    | |___________________________________^ `SelectableExpression<Alias<S>>`
+...
+LL | / impl<From, S, C> SelectableExpression<SelectStatement<FromClause<From>>> for AliasedField...
+LL | | where
+LL | |     Self: SelectableExpression<From> + AppearsOnTable<SelectStatement<FromClause<From>>>,
+LL | |     From: QuerySource,
+    | |______________________^ `SelectableExpression<SelectStatement<_>>`
+    |
+   ::: ROOT/diesel/src/query_source/aliasing/joins.rs
+    |
+ LL | / impl<Left, Right, S, C> SelectableExpression<Join<Left, Right, LeftOuter>> for AliasedField<S, C>
+ LL | | where
+ LL | |     Self: AppearsOnTable<Join<Left, Right, LeftOuter>>,
+ LL | |     Self: SelectableExpression<Left>,
+ LL | |     Left: QuerySource,
+ LL | |     Right: AppearsInFromClause<Alias<S>, Count = Never> + QuerySource,
+    | |______________________________________________________________________^ `SelectableExpression<Join<Left, Right, LeftOuter>>`
+...
+LL | / impl<Left, Right, S, C> SelectableExpression<Join<Left, Right, Inner>> for AliasedField<S, C>
+LL | | where
+LL | |     Self: AppearsOnTable<Join<Left, Right, Inner>>,
+LL | |     Left: AppearsInFromClause<Alias<S>> + QuerySource,
+LL | |     Right: AppearsInFromClause<Alias<S>> + QuerySource,
+LL | |     (Left::Count, Right::Count): Pick<Left, Right>,
+LL | |     Self: SelectableExpression<<(Left::Count, Right::Count) as Pick<Left, Right>>::Selection>,
+    | |______________________________________________________________________________________________^ `SelectableExpression<Join<Left, Right, Inner>>`
+    = note: required for `(AliasedField<posts2, id>, _)` to implement `SelectableExpression<JoinOn<_, _>>`
+    = note: required for `SelectStatement<FromClause<JoinOn<_, _>>>` to implement `SelectDsl<(AliasedField<posts2, id>, _)>`
+ 
+    
+error[E0277]: cannot select `AliasedField<posts3, posts::columns::id>` from `JoinOn<_, _>`
+   --> tests/fail/derive/aliases.rs:76:10
+    |
+ LL |         .select((post_alias.field(posts::id), post_alias_2.field(posts::id)))
+    |          ^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `SelectableExpression<diesel::internal::table_macro::JoinOn<diesel::internal::table_macro::Join<Alias<posts2>, Alias<posts3>, diesel::internal::table_macro::Inner>, diesel::expression::grouped::Grouped<diesel::expression::operators::Eq<AliasedField<posts2, posts::columns::author>, AliasedField<posts3, posts::columns::author>>>>>` is not implemented for `AliasedField<posts3, posts::columns::id>`
+    = note: `AliasedField<posts3, posts::columns::id>` is no valid selection for `JoinOn<_, _>`
+help: `AliasedField<S, C>` implements trait `SelectableExpression<QS>`
+   --> ROOT/diesel/src/query_source/aliasing/aliased_field.rs
+    |
+ LL | / impl<S, C> SelectableExpression<Alias<S>> for AliasedField<S, C>
+ LL | | where
+ LL | |     S: AliasSource,
+ LL | |     C: QueryRelationField<QueryRelation = S::Target>,
+ LL | |     Self: AppearsOnTable<Alias<S>>,
+    | |___________________________________^ `SelectableExpression<Alias<S>>`
+...
+LL | / impl<From, S, C> SelectableExpression<SelectStatement<FromClause<From>>> for AliasedField...
+LL | | where
+LL | |     Self: SelectableExpression<From> + AppearsOnTable<SelectStatement<FromClause<From>>>,
+LL | |     From: QuerySource,
+    | |______________________^ `SelectableExpression<SelectStatement<_>>`
+    |
+   ::: ROOT/diesel/src/query_source/aliasing/joins.rs
+    |
+ LL | / impl<Left, Right, S, C> SelectableExpression<Join<Left, Right, LeftOuter>> for AliasedField<S, C>
+ LL | | where
+ LL | |     Self: AppearsOnTable<Join<Left, Right, LeftOuter>>,
+ LL | |     Self: SelectableExpression<Left>,
+ LL | |     Left: QuerySource,
+ LL | |     Right: AppearsInFromClause<Alias<S>, Count = Never> + QuerySource,
+    | |______________________________________________________________________^ `SelectableExpression<Join<Left, Right, LeftOuter>>`
+...
+LL | / impl<Left, Right, S, C> SelectableExpression<Join<Left, Right, Inner>> for AliasedField<S, C>
+LL | | where
+LL | |     Self: AppearsOnTable<Join<Left, Right, Inner>>,
+LL | |     Left: AppearsInFromClause<Alias<S>> + QuerySource,
+LL | |     Right: AppearsInFromClause<Alias<S>> + QuerySource,
+LL | |     (Left::Count, Right::Count): Pick<Left, Right>,
+LL | |     Self: SelectableExpression<<(Left::Count, Right::Count) as Pick<Left, Right>>::Selection>,
+    | |______________________________________________________________________________________________^ `SelectableExpression<Join<Left, Right, Inner>>`
+    = note: required for `(AliasedField<posts2, id>, _)` to implement `SelectableExpression<JoinOn<_, _>>`
+    = note: required for `SelectStatement<FromClause<JoinOn<_, _>>>` to implement `SelectDsl<(AliasedField<posts2, id>, _)>`
+ 
+    
+error[E0277]: cannot select `AliasedField<posts2, posts::columns::id>` from `JoinOn<_, _>`
+    --> tests/fail/derive/aliases.rs:79:29
+     |
+  LL |         .load::<(i32, i32)>(conn)
+     |                             ^^^^ unsatisfied trait bound
+     |
+     = help: the trait `SelectableExpression<diesel::internal::table_macro::JoinOn<diesel::internal::table_macro::Join<Alias<posts2>, Alias<posts3>, diesel::internal::table_macro::Inner>, diesel::expression::grouped::Grouped<diesel::expression::operators::Eq<AliasedField<posts2, posts::columns::author>, AliasedField<posts3, posts::columns::author>>>>>` is not implemented for `AliasedField<posts2, posts::columns::id>`
+     = note: `AliasedField<posts2, posts::columns::id>` is no valid selection for `JoinOn<_, _>`
+help: `AliasedField<S, C>` implements trait `SelectableExpression<QS>`
+    --> ROOT/diesel/src/query_source/aliasing/aliased_field.rs
+     |
+  LL | / impl<S, C> SelectableExpression<Alias<S>> for AliasedField<S, C>
+  LL | | where
+  LL | |     S: AliasSource,
+  LL | |     C: QueryRelationField<QueryRelation = S::Target>,
+  LL | |     Self: AppearsOnTable<Alias<S>>,
+     | |___________________________________^ `SelectableExpression<Alias<S>>`
+...
+ LL | / impl<From, S, C> SelectableExpression<SelectStatement<FromClause<From>>> for AliasedFiel...
+ LL | | where
+ LL | |     Self: SelectableExpression<From> + AppearsOnTable<SelectStatement<FromClause<From>>>,
+ LL | |     From: QuerySource,
+     | |______________________^ `SelectableExpression<SelectStatement<_>>`
+     |
+    ::: ROOT/diesel/src/query_source/aliasing/joins.rs
+     |
+  LL | / impl<Left, Right, S, C> SelectableExpression<Join<Left, Right, LeftOuter>> for AliasedField<S, C>
+  LL | | where
+  LL | |     Self: AppearsOnTable<Join<Left, Right, LeftOuter>>,
+  LL | |     Self: SelectableExpression<Left>,
+  LL | |     Left: QuerySource,
+  LL | |     Right: AppearsInFromClause<Alias<S>, Count = Never> + QuerySource,
+     | |______________________________________________________________________^ `SelectableExpression<Join<Left, Right, LeftOuter>>`
+...
+ LL | / impl<Left, Right, S, C> SelectableExpression<Join<Left, Right, Inner>> for AliasedField<S, C>
+ LL | | where
+ LL | |     Self: AppearsOnTable<Join<Left, Right, Inner>>,
+ LL | |     Left: AppearsInFromClause<Alias<S>> + QuerySource,
+ LL | |     Right: AppearsInFromClause<Alias<S>> + QuerySource,
+ LL | |     (Left::Count, Right::Count): Pick<Left, Right>,
+ LL | |     Self: SelectableExpression<<(Left::Count, Right::Count) as Pick<Left, Right>>::Selection>,
+     | |______________________________________________________________________________________________^ `SelectableExpression<Join<Left, Right, Inner>>`
+     = note: required for `(AliasedField<posts2, id>, _)` to implement `SelectableExpression<JoinOn<_, _>>`
+     = note: required for `SelectClause<(AliasedField<posts2, id>, _)>` to implement `SelectClauseExpression<FromClause<JoinOn<_, _>>>`
+     = note: required for `SelectStatement<FromClause<JoinOn<_, _>>, _>` to implement `Query`
+     = note: required for `SelectStatement<FromClause<JoinOn<_, _>>, _>` to implement `LoadQuery<'_, _, (i32, i32)>`
+note: required by a bound in `load`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn load<'query, U>(self, conn: &mut Conn) -> QueryResult<Vec<U>>
+LL |     where
+LL |         Self: LoadQuery<'query, Conn, U>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::load`
+  
+     
+error[E0277]: cannot select `AliasedField<posts3, posts::columns::id>` from `JoinOn<_, _>`
+    --> tests/fail/derive/aliases.rs:79:29
+     |
+  LL |         .load::<(i32, i32)>(conn)
+     |                             ^^^^ unsatisfied trait bound
+     |
+     = help: the trait `SelectableExpression<diesel::internal::table_macro::JoinOn<diesel::internal::table_macro::Join<Alias<posts2>, Alias<posts3>, diesel::internal::table_macro::Inner>, diesel::expression::grouped::Grouped<diesel::expression::operators::Eq<AliasedField<posts2, posts::columns::author>, AliasedField<posts3, posts::columns::author>>>>>` is not implemented for `AliasedField<posts3, posts::columns::id>`
+     = note: `AliasedField<posts3, posts::columns::id>` is no valid selection for `JoinOn<_, _>`
+help: `AliasedField<S, C>` implements trait `SelectableExpression<QS>`
+    --> ROOT/diesel/src/query_source/aliasing/aliased_field.rs
+     |
+  LL | / impl<S, C> SelectableExpression<Alias<S>> for AliasedField<S, C>
+  LL | | where
+  LL | |     S: AliasSource,
+  LL | |     C: QueryRelationField<QueryRelation = S::Target>,
+  LL | |     Self: AppearsOnTable<Alias<S>>,
+     | |___________________________________^ `SelectableExpression<Alias<S>>`
+...
+ LL | / impl<From, S, C> SelectableExpression<SelectStatement<FromClause<From>>> for AliasedFiel...
+ LL | | where
+ LL | |     Self: SelectableExpression<From> + AppearsOnTable<SelectStatement<FromClause<From>>>,
+ LL | |     From: QuerySource,
+     | |______________________^ `SelectableExpression<SelectStatement<_>>`
+     |
+    ::: ROOT/diesel/src/query_source/aliasing/joins.rs
+     |
+  LL | / impl<Left, Right, S, C> SelectableExpression<Join<Left, Right, LeftOuter>> for AliasedField<S, C>
+  LL | | where
+  LL | |     Self: AppearsOnTable<Join<Left, Right, LeftOuter>>,
+  LL | |     Self: SelectableExpression<Left>,
+  LL | |     Left: QuerySource,
+  LL | |     Right: AppearsInFromClause<Alias<S>, Count = Never> + QuerySource,
+     | |______________________________________________________________________^ `SelectableExpression<Join<Left, Right, LeftOuter>>`
+...
+ LL | / impl<Left, Right, S, C> SelectableExpression<Join<Left, Right, Inner>> for AliasedField<S, C>
+ LL | | where
+ LL | |     Self: AppearsOnTable<Join<Left, Right, Inner>>,
+ LL | |     Left: AppearsInFromClause<Alias<S>> + QuerySource,
+ LL | |     Right: AppearsInFromClause<Alias<S>> + QuerySource,
+ LL | |     (Left::Count, Right::Count): Pick<Left, Right>,
+ LL | |     Self: SelectableExpression<<(Left::Count, Right::Count) as Pick<Left, Right>>::Selection>,
+     | |______________________________________________________________________________________________^ `SelectableExpression<Join<Left, Right, Inner>>`
+     = note: required for `(AliasedField<posts2, id>, _)` to implement `SelectableExpression<JoinOn<_, _>>`
+     = note: required for `SelectClause<(AliasedField<posts2, id>, _)>` to implement `SelectClauseExpression<FromClause<JoinOn<_, _>>>`
+     = note: required for `SelectStatement<FromClause<JoinOn<_, _>>, _>` to implement `Query`
+     = note: required for `SelectStatement<FromClause<JoinOn<_, _>>, _>` to implement `LoadQuery<'_, _, (i32, i32)>`
+note: required by a bound in `load`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn load<'query, U>(self, conn: &mut Conn) -> QueryResult<Vec<U>>
+LL |     where
+LL |         Self: LoadQuery<'query, Conn, U>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::load`
