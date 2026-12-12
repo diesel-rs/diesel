@@ -1,14 +1,14 @@
-error[E0277]: `table_functions::pg_get_keywords_utils::pg_get_keywords` is no valid SQL fragment for the `Sqlite` backend
-    --> tests/fail/table_function_builtin_wrong_backend.rs:10:25
+error[E0277]: `pg_get_keywords` is no valid SQL fragment for the `Sqlite` backend
+    --> tests/fail/table_function_builtin_wrong_backend.rs:11:25
      |
   LL |         .load::<String>(sqlite_connection)
-     |          ----           ^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |          ----           ^^^^^^^^^^^^^^^^^ the trait `QueryFragment<Sqlite>` is not implemented for `pg_get_keywords`
      |          |
      |          required by a bound introduced by this call
      |
      = note: this usually means that the `Sqlite` database system does not support 
              this SQL syntax
-help: the trait `QueryFragment<Sqlite, NotSpecialized>` is not implemented for `table_functions::pg_get_keywords_utils::pg_get_keywords`
+help: the trait `QueryFragment<Sqlite, NotSpecialized>` is not implemented for `pg_get_keywords`
       but trait `QueryFragment<Pg, NotSpecialized>` is implemented for it
     --> ROOT/diesel/src/pg/table_functions.rs
      |
@@ -19,6 +19,39 @@ help: the trait `QueryFragment<Sqlite, NotSpecialized>` is not implemented for `
      = note: 4 redundant requirements hidden
      = note: required for `SelectStatement<FromClause<_>, _>` to implement `QueryFragment<Sqlite>`
      = note: required for `SelectStatement<FromClause<_>, _>` to implement `LoadQuery<'_, diesel::SqliteConnection, std::string::String>`
+note: required by a bound in `load`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn load<'query, U>(self, conn: &mut Conn) -> QueryResult<Vec<U>>
+LL |     where
+LL |         Self: LoadQuery<'query, Conn, U>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::load`
+  
+          = note: this error originates in the attribute macro `crate::declare_sql_function` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pragma_table_info<Bound<Text, &str>>` is no valid SQL fragment for the `Pg` backend
+    --> tests/fail/table_function_builtin_wrong_backend.rs:17:25
+     |
+  LL |         .load::<String>(postgres_connection)
+     |          ----           ^^^^^^^^^^^^^^^^^^^ the trait `QueryFragment<Pg>` is not implemented for `pragma_table_info<Bound<Text, &str>>`
+     |          |
+     |          required by a bound introduced by this call
+     |
+     = note: this usually means that the `Pg` database system does not support 
+             this SQL syntax
+help: the trait `QueryFragment<Pg, NotSpecialized>` is not implemented for `pragma_table_info<Bound<Text, &str>>`
+      but trait `QueryFragment<Sqlite, NotSpecialized>` is implemented for it
+    --> ROOT/diesel/src/sqlite/table_functions.rs
+     |
+ LL | #[crate::declare_sql_function(generate_return_type_helpers = true)]
+     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     = help: for that trait implementation, expected `Sqlite`, found `Pg`
+     = note: required for `FunctionCall<view, pragma_table_info<_>>` to implement `QueryFragment<Pg, PgLikeTableFunctions>`
+     = note: 4 redundant requirements hidden
+     = note: required for `SelectStatement<FromClause<_>, _>` to implement `QueryFragment<Pg>`
+     = note: required for `SelectStatement<FromClause<_>, _>` to implement `LoadQuery<'_, diesel::PgConnection, std::string::String>`
 note: required by a bound in `load`
     --> ROOT/diesel/src/query_dsl/mod.rs
      |
