@@ -1,0 +1,25 @@
+error[E0277]: the trait bound `Ordinality<numbers::view>: ValidGrouping<numbers::columns::value>` is not satisfied
+  --> tests/fail/table_function_ungrouped_fields.rs:11:43
+   |
+LL |     let _ = call.group_by(numbers::value).select(ordinal);
+   |                                           ^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `ValidGrouping<numbers::columns::value>` is not implemented for `Ordinality<numbers::view>`
+help: `Ordinality<Relation>` implements trait `ValidGrouping<GroupByClause>`
+  --> ROOT/diesel/src/query_source/function_call/ordinality.rs
+   |
+LL |   impl<Relation> ValidGrouping<()> for Ordinality<Relation> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ValidGrouping<()>`
+...
+LL |   impl<Relation> ValidGrouping<Self> for Ordinality<Relation> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ValidGrouping<Ordinality<Relation>>`
+...
+LL | / impl<Relation, GroupBy, From> ValidGrouping<SubselectGroupBy<GroupBy, From>>
+LL | |     for Ordinality<Relation>
+LL | | where
+LL | |     From: TableFunctionColumnCount<OrdinalityOf<Relation>>,
+LL | |     From::Count: SubselectFieldGrouping<Self, GroupBy>,
+   | |_______________________________________________________^ `ValidGrouping<SubselectGroupBy<GroupBy, From>>`
+   = note: required for `SelectStatement<FromClause<_>, _, _, _, _, _, _>` to implement `SelectDsl<Ordinality<numbers::view>>`
+
+   For more information about this error, try `rustc --explain E0277`.
