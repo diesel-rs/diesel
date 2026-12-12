@@ -23,7 +23,7 @@ pub use self::joins::JoinTo;
 pub use self::peano_numbers::*;
 pub(crate) use self::private::Pick;
 #[doc(hidden)]
-pub use self::rows_from::MemberDsl;
+pub use self::rows_from::{AliasedDsl, MemberDsl};
 pub use self::rows_from::{RowsFrom, RowsFromField, rows_from};
 
 /// Represents a type which can appear in the `FROM` clause. Apps should not
