@@ -15,7 +15,18 @@ help: the following other types implement trait `diesel::expression::subselect::
 ...   |
  LL | |     F: crate::expression::ValidGrouping<GB>,
  LL | |     Query::IsAggregate: crate::expression::MixedAggregates<F::IsAggregate>,
-    | |___________________________________________________________________________^ `CorrelatedSelect<Query, _>`
+    | |___________________________________________________________________________^ `CorrelatedSelect<Query, _>` implements `diesel::expression::subselect::ValidSubselectGrouping<GB>`
+    |
+   ::: ROOT/diesel/src/query_source/rows_from.rs
+    |
+LL | / impl<Query, Members, OrdinalityMode, GroupBy>
+LL | |     crate::expression::subselect::ValidSubselectGrouping<GroupBy>
+LL | |     for crate::query_source::CorrelatedSelect<
+LL | |         Query,
+...   |
+LL | |             <Members::Arguments as ValidGrouping<GroupBy>>::IsAggregate,
+LL | |         >,
+    | |__________^ `CorrelatedSelect<Query, _>` implements `diesel::expression::subselect::ValidSubselectGrouping<GroupBy>`
     |
    ::: ROOT/diesel/src/query_builder/combination_clause.rs
     |
@@ -25,7 +36,7 @@ LL | | where
 LL | |     Source: ValidSubselectGrouping<GB>,
 LL | |     Rhs: ValidSubselectGrouping<GB>,
 LL | |     Source::IsAggregate: MixedAggregates<Rhs::IsAggregate>,
-    | |___________________________________________________________^ `CombinationClause<Combinator, Rule, Source, Rhs, O, LOf>`
+    | |___________________________________________________________^ `CombinationClause<Combinator, Rule, Source, Rhs, O, LOf>` implements `diesel::expression::subselect::ValidSubselectGrouping<GB>`
     = note: required for `Subselect<bool, Bool>` to implement `ValidGrouping<()>`
     = note: required for `diesel::internal::derives::multiconnection::Exists<bool>` to implement `NonAggregate`
     = note: required for `SelectStatement<FromClause<table>>` to implement `FilterDsl<Exists<bool>>`
@@ -79,7 +90,18 @@ help: the following other types implement trait `diesel::expression::subselect::
 ...   |
  LL | |     F: crate::expression::ValidGrouping<GB>,
  LL | |     Query::IsAggregate: crate::expression::MixedAggregates<F::IsAggregate>,
-    | |___________________________________________________________________________^ `CorrelatedSelect<Query, _>`
+    | |___________________________________________________________________________^ `CorrelatedSelect<Query, _>` implements `diesel::expression::subselect::ValidSubselectGrouping<GB>`
+    |
+   ::: ROOT/diesel/src/query_source/rows_from.rs
+    |
+LL | / impl<Query, Members, OrdinalityMode, GroupBy>
+LL | |     crate::expression::subselect::ValidSubselectGrouping<GroupBy>
+LL | |     for crate::query_source::CorrelatedSelect<
+LL | |         Query,
+...   |
+LL | |             <Members::Arguments as ValidGrouping<GroupBy>>::IsAggregate,
+LL | |         >,
+    | |__________^ `CorrelatedSelect<Query, _>` implements `diesel::expression::subselect::ValidSubselectGrouping<GroupBy>`
     |
    ::: ROOT/diesel/src/query_builder/combination_clause.rs
     |
@@ -89,7 +111,7 @@ LL | | where
 LL | |     Source: ValidSubselectGrouping<GB>,
 LL | |     Rhs: ValidSubselectGrouping<GB>,
 LL | |     Source::IsAggregate: MixedAggregates<Rhs::IsAggregate>,
-    | |___________________________________________________________^ `CombinationClause<Combinator, Rule, Source, Rhs, O, LOf>`
+    | |___________________________________________________________^ `CombinationClause<Combinator, Rule, Source, Rhs, O, LOf>` implements `diesel::expression::subselect::ValidSubselectGrouping<GB>`
     = note: required for `Subselect<id, Bool>` to implement `ValidGrouping<()>`
     = note: required for `Exists<id>` to implement `NonAggregate`
     = note: required for `SelectStatement<FromClause<table>>` to implement `FilterDsl<Exists<id>>`
