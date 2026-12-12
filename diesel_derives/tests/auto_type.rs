@@ -884,3 +884,11 @@ fn test_upsert_on_conflict_do_nothing() -> _ {
         .values(users::id.eq(42_i32))
         .on_conflict_do_nothing()
 }
+
+#[cfg(feature = "postgres")]
+#[auto_type]
+fn test_with_ordinality() -> _ {
+    let call = generate_series(1_i32, 2_i32).with_ordinality();
+    let ordinal = call.ordinality();
+    call.select((series::value, ordinal))
+}

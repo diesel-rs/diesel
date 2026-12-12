@@ -45,7 +45,11 @@ where
     }
 }
 
-impl<Query, R, F, QS> ValidSubselect<QS> for CorrelatedSelect<Query, FunctionCall<R, F>>
+impl<Query, R, F, OrdinalityMode, QS> ValidSubselect<QS>
+    for CorrelatedSelect<
+        Query,
+        FunctionCall<R, F, crate::query_builder::NoFromClause, OrdinalityMode>,
+    >
 where
     Query: ValidSubselect<QS> + LateralSource,
     Query::Source: QuerySource,
@@ -55,7 +59,11 @@ where
 {
 }
 
-impl<Query, R, F, GB> ValidSubselectGrouping<GB> for CorrelatedSelect<Query, FunctionCall<R, F>>
+impl<Query, R, F, OrdinalityMode, GB> ValidSubselectGrouping<GB>
+    for CorrelatedSelect<
+        Query,
+        FunctionCall<R, F, crate::query_builder::NoFromClause, OrdinalityMode>,
+    >
 where
     Query: ValidSubselectGrouping<GB>,
     F: crate::expression::ValidGrouping<GB>,
