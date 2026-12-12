@@ -200,8 +200,8 @@ where
 
     /// Removes all cached statements so subsequent queries are re-prepared,
     /// while keeping the configured caching strategy.
-    // Currently used only by the SQLite authorizer, so it is compiled only for
-    // backends that provide that caller.
+    // Used only by SQLite connections, so it is compiled only for backends that
+    // provide a caller.
     #[cfg(feature = "__sqlite-shared")]
     pub(crate) fn clear(&mut self) {
         self.cache.clear();
