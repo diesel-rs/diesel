@@ -112,97 +112,77 @@ fn expand_with<Fn: ProcMacroFn>(
     insta::assert_snapshot!(snapshot_name, out);
 }
 
-struct FixupVisitor;
+trait SynMacro: syn::parse::Parse {
+    fn as_macro(&self) -> Option<&syn::Macro>;
 
-impl syn::visit_mut::VisitMut for FixupVisitor {
-    fn visit_stmt_mut(&mut self, i: &mut syn::Stmt) {
-        if let syn::Stmt::Macro(m) = i {
-            let macro_ident = m.mac.path.segments.last().map(|c| c.ident.to_string());
-            match macro_ident.as_deref() {
-                Some("expand_sqlite") if cfg!(feature = "sqlite") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
-                Some("expand_mysql") if cfg!(feature = "mysql") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
-                Some("expand_mariadb") if cfg!(feature = "mariadb") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
-                Some("expand_pg") if cfg!(feature = "postgres") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
-                Some("expand_r2d2") if cfg!(feature = "r2d2") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
-                Some("expand_chrono") if cfg!(feature = "chrono") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
-                Some("expand_time") if cfg!(feature = "time") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
-                Some("expand_jiff") if cfg!(feature = "jiff") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
-                Some("expand_numeric") if cfg!(feature = "numeric") => {
-                    let item = syn::parse2(m.mac.tokens.clone()).unwrap();
-                    *i = syn::Stmt::Item(item);
-                }
+    fn empty() -> Self;
+}
 
-                Some(
-                    "expand_sqlite" | "expand_pg" | "expand_mysql" | "expand_mariadb"
-                    | "expand_r2d2" | "expand_chrono" | "expand_time" | "expand_jiff"
-                    | "expand_numeric",
-                ) => {
-                    *i = syn::Stmt::Item(syn::Item::Verbatim(proc_macro2::TokenStream::new()));
-                }
-                Some(_) | None => {}
-            }
+impl SynMacro for syn::Item {
+    fn as_macro(&self) -> Option<&syn::Macro> {
+        if let syn::Item::Macro(m) = self {
+            Some(&m.mac)
+        } else {
+            None
         }
-        syn::visit_mut::visit_stmt_mut(self, i);
     }
 
-    fn visit_item_mut(&mut self, i: &mut syn::Item) {
-        if let syn::Item::Macro(m) = i {
-            let macro_ident = m.mac.path.segments.last().map(|c| c.ident.to_string());
+    fn empty() -> Self {
+        syn::Item::Verbatim(proc_macro2::TokenStream::new())
+    }
+}
+
+impl SynMacro for syn::Stmt {
+    fn as_macro(&self) -> Option<&syn::Macro> {
+        if let syn::Stmt::Macro(m) = self {
+            Some(&m.mac)
+        } else {
+            None
+        }
+    }
+
+    fn empty() -> Self {
+        Self::Item(syn::Item::empty())
+    }
+}
+
+struct FixupVisitor;
+
+impl FixupVisitor {
+    fn fixup<T: SynMacro>(i: &mut T) {
+        if let Some(mac) = i.as_macro() {
+            let macro_ident = mac.path.segments.last().map(|c| c.ident.to_string());
             match macro_ident.as_deref() {
                 Some("expand_sqlite") if cfg!(feature = "sqlite") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some("expand_mysql") if cfg!(feature = "mysql") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some("expand_mariadb") if cfg!(feature = "mariadb") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some("expand_pg") if cfg!(feature = "postgres") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some("expand_r2d2") if cfg!(feature = "r2d2") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some("expand_chrono") if cfg!(feature = "chrono") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some("expand_time") if cfg!(feature = "time") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some("expand_jiff") if cfg!(feature = "jiff") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some("expand_sqlite_function") if cfg!(feature = "sqlite") => {
-                    let tokens = m.mac.tokens.clone().into_iter().skip(2).collect();
+                    let tokens = mac.tokens.clone().into_iter().skip(2).collect();
                     *i = syn::parse2(tokens).unwrap();
                 }
                 Some("expand_numeric") if cfg!(feature = "numeric") => {
-                    *i = syn::parse2(m.mac.tokens.clone()).unwrap();
+                    *i = syn::parse2(mac.tokens.clone()).unwrap();
                 }
                 Some(
                     "expand_sqlite"
@@ -216,11 +196,22 @@ impl syn::visit_mut::VisitMut for FixupVisitor {
                     | "expand_sqlite_function"
                     | "expand_numeric",
                 ) => {
-                    *i = syn::Item::Verbatim(proc_macro2::TokenStream::new());
+                    *i = T::empty();
                 }
                 Some(_) | None => {}
             }
         }
+    }
+}
+
+impl syn::visit_mut::VisitMut for FixupVisitor {
+    fn visit_stmt_mut(&mut self, i: &mut syn::Stmt) {
+        Self::fixup(i);
+        syn::visit_mut::visit_stmt_mut(self, i);
+    }
+
+    fn visit_item_mut(&mut self, i: &mut syn::Item) {
+        Self::fixup(i);
         syn::visit_mut::visit_item_mut(self, i);
     }
 }
