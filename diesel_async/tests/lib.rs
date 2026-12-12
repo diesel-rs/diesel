@@ -429,3 +429,48 @@ pub async fn backend_specific_connection() -> TestConnection {
 async fn connection_without_transaction() -> TestConnection {
     backend_specific_connection().await
 }
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn get_result_reports_implicit_commit_error() {
+    use diesel::result::Error;
+    use diesel::sql_types::Integer;
+    use diesel_async::SimpleAsyncConnection;
+
+    #[derive(Debug, diesel::QueryableByName)]
+    struct Inserted {
+        #[diesel(sql_type = Integer, column_name = id)]
+        _id: i32,
+    }
+
+    let mut conn = Box::new(connection_without_transaction().await);
+    conn.batch_execute(
+        r#"
+        CREATE TEMP TABLE commit_error_rows (id integer PRIMARY KEY, body text);
+        CREATE FUNCTION pg_temp.reject_commit() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'deferred trigger rejected insert';
+        END;
+        $$;
+        CREATE CONSTRAINT TRIGGER reject_commit
+        AFTER INSERT ON commit_error_rows
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+        EXECUTE FUNCTION pg_temp.reject_commit();
+        "#,
+    )
+    .await
+    .unwrap();
+
+    let result = diesel::sql_query(
+        "INSERT INTO commit_error_rows VALUES (1, repeat('x', 40000)) RETURNING id, body",
+    )
+    .get_result::<Inserted>(&mut conn)
+    .await;
+
+    assert!(
+        matches!(&result, Err(Error::DatabaseError(_, info))
+            if info.message() == "deferred trigger rejected insert"),
+        "expected the deferred trigger error, got {result:?}",
+    );
+}
