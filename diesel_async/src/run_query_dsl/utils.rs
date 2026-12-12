@@ -75,35 +75,45 @@ where
     }
 }
 
-/// Converts a stream into a future, only yielding the first element.
-/// Based on [`futures_util::stream::StreamFuture`].
-pub struct LoadNext<St> {
-    stream: Option<St>,
+pin_project! {
+    /// Returns the first row after the query's result stream finishes.
+    pub struct LoadNext<St, U> {
+        stream: Option<St>,
+        first: Option<U>,
+    }
 }
 
-impl<St> LoadNext<St> {
+impl<St, U> LoadNext<St, U> {
     pub(crate) fn new(stream: St) -> Self {
         Self {
             stream: Some(stream),
+            first: None,
         }
     }
 }
 
-impl<St> Future for LoadNext<St>
+impl<St, U> Future for LoadNext<St, U>
 where
-    St: TryStream<Error = diesel::result::Error> + Unpin,
+    St: TryStream<Ok = U, Error = diesel::result::Error> + Unpin,
 {
-    type Output = QueryResult<St::Ok>;
+    type Output = QueryResult<U>;
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let first = {
-            let s = self.stream.as_mut().expect("polling LoadNext twice");
-            ready!(s.try_poll_next_unpin(cx))
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let state = self.project();
+        let stream = state.stream.as_mut().expect("polling LoadNext twice");
+
+        let result = loop {
+            match ready!(stream.try_poll_next_unpin(cx)) {
+                Some(Ok(row)) => {
+                    state.first.get_or_insert(row);
+                }
+                Some(Err(error)) => break Err(error),
+                None => break state.first.take().ok_or(diesel::result::Error::NotFound),
+            }
         };
-        self.stream = None;
-        match first {
-            Some(first) => Poll::Ready(first),
-            None => Poll::Ready(Err(diesel::result::Error::NotFound)),
-        }
+
+        *state.stream = None;
+        *state.first = None;
+        Poll::Ready(result)
     }
 }

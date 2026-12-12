@@ -91,14 +91,6 @@ pub mod methods {
 
         /// Load this query
         fn internal_load(self, conn: &mut Conn) -> Self::LoadFuture<'_>;
-
-        #[doc(hidden)]
-        fn internal_load_with_mode(self, conn: &mut Conn, _first_only: bool) -> Self::LoadFuture<'_>
-        where
-            Self: Sized,
-        {
-            self.internal_load(conn)
-        }
     }
 
     impl<'query, Conn, DB, T, U, ST> LoadQuery<'query, Conn, U> for T
@@ -127,20 +119,7 @@ pub mod methods {
             Conn: 'conn;
 
         fn internal_load(self, conn: &mut Conn) -> Self::LoadFuture<'_> {
-            self.internal_load_with_mode(conn, false)
-        }
-
-        fn internal_load_with_mode(
-            self,
-            conn: &mut Conn,
-            first_only: bool,
-        ) -> Self::LoadFuture<'_> {
-            let load = if first_only {
-                conn.load_first(self)
-            } else {
-                conn.load(self)
-            };
-            utils::MapOk::new(load, |stream| {
+            utils::MapOk::new(conn.load(self), |stream| {
                 stream.map(|row| {
                     U::build_from_row(&row?).map_err(diesel::result::Error::DeserializationError)
                 })
@@ -174,7 +153,7 @@ pub mod return_futures {
     ///
     /// This is essentially `impl Future<Output = QueryResult<U>>`
     pub type GetResult<'conn, 'query, Q: LoadQuery<'query, Conn, U>, Conn, U> =
-        utils::AndThen<Q::LoadFuture<'conn>, utils::LoadNext<Pin<Box<Q::Stream<'conn>>>>>;
+        utils::AndThen<Q::LoadFuture<'conn>, utils::LoadNext<Pin<Box<Q::Stream<'conn>>>, U>>;
 }
 
 /// Methods used to execute queries.
@@ -536,7 +515,7 @@ pub trait RunQueryDsl<Conn>: Sized {
         Conn: AsyncConnectionCore,
         Self: methods::LoadQuery<'query, Conn, U> + 'query,
     {
-        utils::AndThen::new(self.internal_load_with_mode(conn, true), |stream| {
+        utils::AndThen::new(self.internal_load(conn), |stream| {
             utils::LoadNext::new(Box::pin(stream))
         })
     }

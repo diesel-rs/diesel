@@ -228,15 +228,6 @@ impl AsyncConnectionCore for AsyncPgConnection {
         self.run_with_connection_future(load_future)
     }
 
-    fn load_first<'conn, 'query, T>(&'conn mut self, source: T) -> Self::LoadFuture<'conn, 'query>
-    where
-        T: AsQuery + 'query,
-        T::Query: QueryFragment<Self::Backend> + QueryId + 'query,
-    {
-        let load_future = self.with_prepared_statement(source.as_query(), load_first_prepared);
-        self.run_with_connection_future(load_future)
-    }
-
     fn execute_returning_count<'conn, 'query, T>(
         &'conn mut self,
         source: T,
@@ -266,15 +257,6 @@ impl<'a> AsyncConnectionCore for &'a AsyncPgConnection {
         let query = source.as_query();
         let load_future = self.with_prepared_statement(query, load_prepared);
 
-        self.run_with_connection_future(load_future)
-    }
-
-    fn load_first<'conn, 'query, T>(&'conn mut self, source: T) -> Self::LoadFuture<'conn, 'query>
-    where
-        T: AsQuery + 'query,
-        T::Query: QueryFragment<Self::Backend> + QueryId + 'query,
-    {
-        let load_future = self.with_prepared_statement(source.as_query(), load_first_prepared);
         self.run_with_connection_future(load_future)
     }
 
@@ -367,24 +349,6 @@ async fn load_prepared(
         .map_err(|e| diesel::result::Error::from(ErrorHelper(e)))
         .map_ok(PgRow::new)
         .boxed())
-}
-
-async fn load_first_prepared(
-    conn: &tokio_postgres::Client,
-    stmt: Statement,
-    binds: Vec<ToSqlHelper>,
-) -> QueryResult<BoxStream<'static, QueryResult<PgRow>>> {
-    let first = conn
-        .query_raw(&stmt, binds)
-        .await
-        .map_err(ErrorHelper)?
-        .try_fold(None, |first, row| {
-            std::future::ready(Ok(first.or(Some(row))))
-        })
-        .await
-        .map_err(ErrorHelper)?;
-
-    Ok(futures_util::stream::iter(first.map(|row| Ok(PgRow::new(row)))).boxed())
 }
 
 async fn execute_prepared(

@@ -42,16 +42,6 @@ where
         conn.load(source)
     }
 
-    fn load_first<'conn, 'query, T>(&'conn mut self, source: T) -> Self::LoadFuture<'conn, 'query>
-    where
-        T: diesel::query_builder::AsQuery + 'query,
-        T::Query: diesel::query_builder::QueryFragment<Self::Backend>
-            + diesel::query_builder::QueryId
-            + 'query,
-    {
-        self.deref_mut().load_first(source)
-    }
-
     fn execute_returning_count<'conn, 'query, T>(
         &'conn mut self,
         source: T,

@@ -192,15 +192,6 @@ pub trait AsyncConnectionCore: SimpleAsyncConnection + Send {
     where
         T: QueryFragment<Self::Backend> + QueryId + 'query;
 
-    #[doc(hidden)]
-    fn load_first<'conn, 'query, T>(&'conn mut self, source: T) -> Self::LoadFuture<'conn, 'query>
-    where
-        T: AsQuery + 'query,
-        T::Query: QueryFragment<Self::Backend> + QueryId + 'query,
-    {
-        self.load(source)
-    }
-
     // These functions allow the associated types (`ExecuteFuture`, `LoadFuture`, etc.) to
     // compile without a `where Self: '_` clause. This is needed the because bound causes
     // lifetime issues when using `transaction()` with generic `AsyncConnection`s.
