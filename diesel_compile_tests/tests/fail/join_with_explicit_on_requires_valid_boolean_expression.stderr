@@ -12,7 +12,7 @@ LL |         id -> Integer,
    = note: associated types for the current `impl` cannot be restricted in `where` clauses
    = note: 2 redundant requirements hidden
    = note: required for `Grouped<Eq<id, id>>` to implement `AppearsOnTable<Join<table, table, Inner>>`
-   = note: required for `JoinOn<Join<table, table, Inner>, Grouped<_>>` to implement `QuerySource`
+   = note: required for `JoinOn<Join<table, table, Inner>, Grouped<_>>` to implement `query_source::joins::private::ValidJoinOn`
    = note: required for `SelectStatement<FromClause<table>>` to implement `InternalJoinDsl<table, Inner, Grouped<Eq<id, id>>>`
 
       = note: this error originates in the macro `table` (in Nightly builds, run with -Z macro-backtrace for more info)
