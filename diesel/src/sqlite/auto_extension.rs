@@ -110,7 +110,7 @@ where
         Ok(())
     } else {
         let error_information = SqliteErrorInformation {
-            message: ffi::code_to_str(result).to_string(),
+            message: crate::sqlite::connection::error_message(result).to_string(),
             native_code: result,
         };
         Err(DatabaseError(

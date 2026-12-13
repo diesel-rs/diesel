@@ -266,7 +266,7 @@ impl Connection for SqliteConnection {
     /// make sure to read the following notes:
     ///
     /// * The database is stored in memory by default.
-    /// * With `sqlite-wasm-rs` 0.6, enable its `wasm-bindgen` feature to use the
+    /// * With `sqlite-wasm-rs` 0.6 and 0.7, enable its `wasm-bindgen` feature to use the
     ///   built-in host functions, or provide your own.
     /// * Persistent VFS (Virtual File Systems) is optional,
     ///   see <https://github.com/Spxg/sqlite-wasm-rs> for details
@@ -873,8 +873,19 @@ impl SqliteConnection {
     }
 }
 
-fn error_message(err_code: libc::c_int) -> &'static str {
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+pub(in crate::sqlite) fn error_message(err_code: libc::c_int) -> &'static str {
     ffi::code_to_str(err_code)
+}
+
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
+#[allow(unsafe_code)]
+pub(in crate::sqlite) fn error_message(err_code: libc::c_int) -> &'static str {
+    // SAFETY: `sqlite3_errstr` accepts any code and never returns NULL. It returns a
+    // NUL-terminated string in static storage, "unknown error" for codes it does not know,
+    // that SQLite never mutates or frees, so the borrow can be `'static`.
+    let message = unsafe { core::ffi::CStr::from_ptr(ffi::sqlite3_errstr(err_code)) };
+    message.to_str().unwrap_or("unknown error")
 }
 
 /// Leaves a cached statement unreset after a failed step, so finalizing it fails.
