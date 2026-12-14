@@ -268,6 +268,7 @@ impl Connection for SqliteConnection {
     /// * The database is stored in memory by default.
     /// * With `sqlite-wasm-rs` 0.6 and 0.7, enable its `wasm-bindgen` feature to use the
     ///   built-in host functions, or provide your own.
+    /// * With `sqlite-wasm-rs` 0.7, keep its default `bindings` feature enabled.
     /// * Persistent VFS (Virtual File Systems) is optional,
     ///   see <https://github.com/Spxg/sqlite-wasm-rs> for details
     fn establish(database_url: &str) -> ConnectionResult<Self> {
