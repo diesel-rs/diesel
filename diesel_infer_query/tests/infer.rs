@@ -277,6 +277,15 @@ pub(crate) fn simple_inner_join() {
             ("posts", "id", IsNull::NotNullable),
         ],
     );
+
+    check_infer(
+        "CREATE VIEW test AS SELECT t.id, u.id FROM t JOIN u ON u.id = 1",
+        [IsNull::NotNullable, IsNull::NotNullable],
+        [
+            ("t", "id", IsNull::NotNullable),
+            ("u", "id", IsNull::NotNullable),
+        ],
+    );
 }
 
 #[test]
