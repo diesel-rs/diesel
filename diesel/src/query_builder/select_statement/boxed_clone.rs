@@ -646,14 +646,12 @@ mod tests {
         assert_boxed_query_send!(crate::mariadb::Mariadb);
     }
 
-    #[cfg(feature = "__sqlite-shared")]
     #[diesel_test_helper::test]
     fn then_order_by_walks_linearly() {
         use crate::backend::Backend;
         use crate::expression::{AppearsOnTable, Expression};
         use crate::query_builder::{AstPass, QueryBuilder, QueryFragment};
         use crate::result::QueryResult;
-        use crate::sqlite::Sqlite;
         use alloc::sync::Arc;
         use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -678,57 +676,110 @@ mod tests {
             }
         }
 
-        let visits = Arc::new(AtomicUsize::new(0));
-        let n = 100;
-        let mut query = users::table.select(users::id).into_boxed_clone::<Sqlite>();
-        for _ in 0..n {
-            query = query.then_order_by(CountingOrder {
-                visits: Arc::clone(&visits),
-                sql: "1",
-            });
+        macro_rules! assert_walks_linearly {
+            ($backend:ty, $expected_prefix:expr) => {{
+                let visits = Arc::new(AtomicUsize::new(0));
+                let n = 100;
+                let mut query = users::table.select(users::id).into_boxed_clone::<$backend>();
+                for _ in 0..n {
+                    query = query.then_order_by(CountingOrder {
+                        visits: Arc::clone(&visits),
+                        sql: "1",
+                    });
+                }
+
+                let mut qb = <$backend as Backend>::QueryBuilder::default();
+                QueryFragment::<$backend>::to_sql(&query, &mut qb, &<$backend>::default()).unwrap();
+
+                // Each clause should be visited at most twice per pass (once for is_noop, once for SQL).
+                assert_eq!(visits.load(Ordering::Relaxed), 2 * n);
+                let sql = qb.finish();
+                assert!(sql.starts_with($expected_prefix));
+                assert_eq!(sql.matches('1').count(), n);
+            }};
         }
 
-        let mut qb = crate::sqlite::SqliteQueryBuilder::new();
-        QueryFragment::<Sqlite>::to_sql(&query, &mut qb, &Sqlite).unwrap();
+        #[cfg(feature = "postgres_backend")]
+        assert_walks_linearly!(
+            crate::pg::Pg,
+            r#"SELECT "users"."id" FROM "users" ORDER BY "#
+        );
 
-        // Each clause should be visited at most twice per pass (once for is_noop, once for SQL).
-        assert_eq!(visits.load(Ordering::Relaxed), 2 * n);
-        let sql = qb.finish();
-        assert!(sql.starts_with("SELECT `users`.`id` FROM `users` ORDER BY "));
-        assert_eq!(sql.matches('1').count(), n);
+        #[cfg(feature = "__sqlite-shared")]
+        assert_walks_linearly!(
+            crate::sqlite::Sqlite,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
+
+        #[cfg(feature = "mysql_backend")]
+        assert_walks_linearly!(
+            crate::mysql::Mysql,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
+
+        #[cfg(feature = "mariadb_backend")]
+        assert_walks_linearly!(
+            crate::mariadb::Mariadb,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
     }
 
-    #[cfg(feature = "__sqlite-shared")]
     #[diesel_test_helper::test]
     fn then_order_by_clone_independence() {
-        use crate::sqlite::Sqlite;
+        macro_rules! assert_clone_independence {
+            ($backend:ty, $quote:expr, $p1:expr) => {{
+                let q = $quote;
+                let base = users::table
+                    .select(users::id)
+                    .into_boxed_clone::<$backend>()
+                    .then_order_by(users::id.asc());
+                let branch_a = base.clone().then_order_by(users::id.desc());
+                let branch_b = base.then_order_by(users::id.eq(1));
 
-        let base = users::table
-            .select(users::id)
-            .into_boxed_clone::<Sqlite>()
-            .then_order_by(users::id.asc());
-        let branch_a = base.clone().then_order_by(users::id.desc());
-        let branch_b = base.then_order_by(users::id.eq(1));
+                assert_eq!(
+                    crate::debug_query(&branch_a).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, {q}users{q}.{q}id{q} DESC -- binds: []"
+                    )
+                );
+                assert_eq!(
+                    crate::debug_query(&branch_b).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, ({q}users{q}.{q}id{q} = {}) -- binds: [1]",
+                        $p1
+                    )
+                );
 
-        assert_eq!(
-            crate::debug_query(&branch_a).to_string(),
-            "SELECT `users`.`id` FROM `users` ORDER BY `users`.`id` ASC, `users`.`id` DESC -- binds: []"
-        );
-        assert_eq!(
-            crate::debug_query(&branch_b).to_string(),
-            "SELECT `users`.`id` FROM `users` ORDER BY `users`.`id` ASC, (`users`.`id` = ?) -- binds: [1]"
-        );
+                // Cloning from a Multiple state keeps further then_order_by calls independent
+                let branch_a1 = branch_a.clone().then_order_by(users::id.eq(2));
+                let branch_a2 = branch_a.then_order_by(users::id.eq(3));
+                assert_eq!(
+                    crate::debug_query(&branch_a1).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, {q}users{q}.{q}id{q} DESC, ({q}users{q}.{q}id{q} = {}) -- binds: [2]",
+                        $p1
+                    )
+                );
+                assert_eq!(
+                    crate::debug_query(&branch_a2).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, {q}users{q}.{q}id{q} DESC, ({q}users{q}.{q}id{q} = {}) -- binds: [3]",
+                        $p1
+                    )
+                );
+            }};
+        }
 
-        // Cloning from a Multiple state keeps further then_order_by calls independent
-        let branch_a1 = branch_a.clone().then_order_by(users::id.eq(2));
-        let branch_a2 = branch_a.then_order_by(users::id.eq(3));
-        assert_eq!(
-            crate::debug_query(&branch_a1).to_string(),
-            "SELECT `users`.`id` FROM `users` ORDER BY `users`.`id` ASC, `users`.`id` DESC, (`users`.`id` = ?) -- binds: [2]"
-        );
-        assert_eq!(
-            crate::debug_query(&branch_a2).to_string(),
-            "SELECT `users`.`id` FROM `users` ORDER BY `users`.`id` ASC, `users`.`id` DESC, (`users`.`id` = ?) -- binds: [3]"
-        );
+        #[cfg(feature = "postgres_backend")]
+        assert_clone_independence!(crate::pg::Pg, '"', "$1");
+
+        #[cfg(feature = "__sqlite-shared")]
+        assert_clone_independence!(crate::sqlite::Sqlite, '`', "?");
+
+        #[cfg(feature = "mysql_backend")]
+        assert_clone_independence!(crate::mysql::Mysql, '`', "?");
+
+        #[cfg(feature = "mariadb_backend")]
+        assert_clone_independence!(crate::mariadb::Mariadb, '`', "?");
     }
 }

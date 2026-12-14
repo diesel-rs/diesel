@@ -50,21 +50,27 @@ where
     T: QueryFragment<DB>,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
-        let clauses = match self {
+        let mut clauses = match self {
             Self::None => return Ok(()),
             Self::Single(clause) => core::slice::from_ref(clause),
             Self::Multiple(clauses) => clauses.as_slice(),
+        }
+        .iter();
+
+        let first = loop {
+            match clauses.next() {
+                Some(clause) if clause.is_noop(out.backend())? => continue,
+                Some(clause) => break clause,
+                None => return Ok(()),
+            }
         };
-        let mut needs_comma = false;
+
+        out.push_sql(" ORDER BY ");
+        first.walk_ast(out.reborrow())?;
         for clause in clauses {
             if !clause.is_noop(out.backend())? {
-                if needs_comma {
-                    out.push_sql(", ");
-                } else {
-                    out.push_sql(" ORDER BY ");
-                }
+                out.push_sql(", ");
                 clause.walk_ast(out.reborrow())?;
-                needs_comma = true;
             }
         }
         Ok(())
