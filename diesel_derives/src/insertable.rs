@@ -37,7 +37,12 @@ fn derive_into_single_table(
     let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
 
     let mut generate_borrowed_insert = true;
-
+    // all fields plain (no `embed` / `serialize_as`): generate the cheaper direct form
+    let mut direct_form = true;
+    let mut direct_value_ty = Vec::with_capacity(model.fields().len());
+    let mut direct_value_expr = Vec::with_capacity(model.fields().len());
+    let mut ref_value_ty = Vec::with_capacity(model.fields().len());
+    let mut ref_value_expr = Vec::with_capacity(model.fields().len());
     let mut direct_field_ty = Vec::with_capacity(model.fields().len());
     let mut direct_field_assign = Vec::with_capacity(model.fields().len());
     let mut ref_field_ty = Vec::with_capacity(model.fields().len());
@@ -78,12 +83,37 @@ fn derive_into_single_table(
 
         match (field.serialize_as.as_ref(), field.embed()) {
             (None, true) => {
+                direct_form = false;
                 direct_field_ty.push(field_ty_embed(field, None));
                 direct_field_assign.push(field_expr_embed(field, None));
                 ref_field_ty.push(field_ty_embed(field, Some(quote!(&'insert))));
                 ref_field_assign.push(field_expr_embed(field, Some(quote!(&))));
             }
             (None, false) => {
+                direct_value_ty.push(value_ty(
+                    field,
+                    table_name,
+                    None,
+                    treat_none_as_default_value,
+                )?);
+                direct_value_expr.push(value_expr(
+                    field,
+                    table_name,
+                    false,
+                    treat_none_as_default_value,
+                )?);
+                ref_value_ty.push(value_ty(
+                    field,
+                    table_name,
+                    Some(quote!(&'insert)),
+                    treat_none_as_default_value,
+                )?);
+                ref_value_expr.push(value_expr(
+                    field,
+                    table_name,
+                    true,
+                    treat_none_as_default_value,
+                )?);
                 direct_field_ty.push(field_ty(
                     field,
                     table_name,
@@ -128,6 +158,7 @@ fn derive_into_single_table(
                 )?);
             }
             (Some(AttributeSpanWrapper { item: ty, .. }), false) => {
+                direct_form = false;
                 direct_field_ty.push(field_ty_serialize_as(
                     field,
                     table_name,
@@ -166,16 +197,32 @@ fn derive_into_single_table(
         .filter_map(|(type_to_check, bound)| {
             filter_bounds(&field_ty_bounds_guard, type_to_check, bound)
         });
-    let insert_owned = quote! {
-        impl #impl_generics diesel::insertable::Insertable<#table_name::table> for #struct_name #ty_generics
-        where
-            #where_clause
-            #(#field_ty_bounds,)*
-        {
-            type Values = <(#(#direct_field_ty,)*) as diesel::insertable::Insertable<#table_name::table>>::Values;
+    let insert_owned = if direct_form {
+        quote! {
+             impl #impl_generics diesel::insertable::Insertable<#table_name::table> for #struct_name #ty_generics
+            where
+                #where_clause
+                #(#field_ty_bounds,)*
+            {
+                type Values = diesel::internal::derives::insertable::Values<(#(#direct_value_ty,)*), #table_name::table>;
 
-            fn values(self) -> <(#(#direct_field_ty,)*) as diesel::insertable::Insertable<#table_name::table>>::Values {
-                diesel::insertable::Insertable::<#table_name::table>::values((#(#direct_field_assign,)*))
+                fn values(self) -> Self::Values {
+                    diesel::internal::derives::insertable::values_clause((#(#direct_value_expr,)*))
+                }
+            }
+        }
+    } else {
+        quote! {
+            impl #impl_generics diesel::insertable::Insertable<#table_name::table> for #struct_name #ty_generics
+            where
+                #where_clause
+                #(#field_ty_bounds,)*
+            {
+                type Values = <(#(#direct_field_ty,)*) as diesel::insertable::Insertable<#table_name::table>>::Values;
+
+                fn values(self) -> <(#(#direct_field_ty,)*) as diesel::insertable::Insertable<#table_name::table>>::Values {
+                    diesel::insertable::Insertable::<#table_name::table>::values((#(#direct_field_assign,)*))
+                }
             }
         }
     };
@@ -190,18 +237,34 @@ fn derive_into_single_table(
                 .filter_map(|(type_to_check, bound)| {
                     filter_bounds(&borrowed_field_ty_bounds_guard, type_to_check, bound)
                 });
+        if direct_form {
+            quote! {
+                impl #impl_generics diesel::insertable::Insertable<#table_name::table>
+                    for &'insert #struct_name #ty_generics
+                where
+                    #where_clause
+                    #(#borrowed_field_ty_bounds,)*
+                {
+                    type Values = diesel::internal::derives::insertable::Values<(#(#ref_value_ty,)*), #table_name::table>;
 
-        quote! {
-            impl #impl_generics diesel::insertable::Insertable<#table_name::table>
-                for &'insert #struct_name #ty_generics
-            where
-                #where_clause
-                #(#borrowed_field_ty_bounds,)*
-            {
-                type Values = <(#(#ref_field_ty,)*) as diesel::insertable::Insertable<#table_name::table>>::Values;
+                    fn values(self) -> Self::Values {
+                        diesel::internal::derives::insertable::values_clause((#(#ref_value_expr,)*))
+                    }
+                }
+            }
+        } else {
+            quote! {
+                impl #impl_generics diesel::insertable::Insertable<#table_name::table>
+                    for &'insert #struct_name #ty_generics
+                where
+                    #where_clause
+                    #(#borrowed_field_ty_bounds,)*
+                {
+                    type Values = <(#(#ref_field_ty,)*) as diesel::insertable::Insertable<#table_name::table>>::Values;
 
-                fn values(self) -> <(#(#ref_field_ty,)*) as diesel::insertable::Insertable<#table_name::table>>::Values {
-                    diesel::insertable::Insertable::<#table_name::table>::values((#(#ref_field_assign,)*))
+                    fn values(self) -> <(#(#ref_field_ty,)*) as diesel::insertable::Insertable<#table_name::table>>::Values {
+                        diesel::insertable::Insertable::<#table_name::table>::values((#(#ref_field_assign,)*))
+                    }
                 }
             }
         }
@@ -415,5 +478,56 @@ impl syn::visit_mut::VisitMut for LifetimeCollector {
             .push(std::mem::replace(i, syn::parse_quote!('static)));
 
         syn::visit_mut::visit_lifetime_mut(self, i);
+    }
+}
+
+/// Type of one field's value in the direct form of the derive
+fn value_ty(
+    field: &Field,
+    table_name: &Path,
+    lifetime: Option<TokenStream>,
+    treat_none_as_default_value: bool,
+) -> Result<TokenStream> {
+    let column_name = field.column_name()?.to_ident()?;
+    let span = Span::mixed_site().located_at(field.span);
+    if treat_none_as_default_value {
+        let inner_ty = inner_of_option_ty(&field.ty);
+        Ok(quote_spanned! {span=>
+            diesel::internal::derives::insertable::DefaultableColumnValue<#table_name::#column_name, #lifetime #inner_ty>
+        })
+    } else {
+        let ty = &field.ty;
+        Ok(quote_spanned! {span=>
+            diesel::internal::derives::insertable::ColumnValue<#table_name::#column_name, #lifetime #ty>
+        })
+    }
+}
+
+/// Expression building one field's value in the direct form of the derive
+fn value_expr(
+    field: &Field,
+    table_name: &Path,
+    borrowed: bool,
+    treat_none_as_default_value: bool,
+) -> Result<TokenStream> {
+    let field_name = &field.name;
+    let column_name = field.column_name()?.to_ident()?;
+    let column = quote!(#table_name::#column_name);
+    let value = if borrowed {
+        quote!(&self.#field_name)
+    } else {
+        quote!(self.#field_name)
+    };
+    if treat_none_as_default_value {
+        let option = match (is_option_ty(&field.ty), borrowed) {
+            (true, true) => quote!(self.#field_name.as_ref()),
+            (true, false) => quote!(self.#field_name),
+            (false, _) => quote!(std::option::Option::Some(#value)),
+        };
+        Ok(
+            quote!(diesel::internal::derives::insertable::defaultable_column_value::<#column, _>(#option)),
+        )
+    } else {
+        Ok(quote!(diesel::internal::derives::insertable::column_value::<#column, _>(#value)))
     }
 }
