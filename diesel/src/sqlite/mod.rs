@@ -24,7 +24,6 @@ pub use self::connection::BusyDecision;
 pub use self::connection::CommitDecision;
 pub use self::connection::ProgressDecision;
 pub use self::connection::SerializedDatabase;
-pub use self::connection::SqliteBindValue;
 pub use self::connection::SqliteConnection;
 pub use self::connection::SqliteLimit;
 pub use self::connection::SqliteTraceEvent;
@@ -37,10 +36,9 @@ pub use self::connection::borrowed_connection::BorrowedSqliteConnection;
 pub use self::connection::sqlite_blob::SqliteReadOnlyBlob;
 pub use self::connection::{AuthorizerContext, AuthorizerDecision};
 pub use self::connection::{CollationNeededContext, SqliteTextRep};
+pub use self::connection::{OwnedSqliteBindValue, SqliteBindValue};
 #[cfg(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes")]
-pub use self::connection::{
-    OwnedSqliteBindValue, SqliteBindCollector, SqliteBindCollectorData, SqliteBindValueRef,
-};
+pub use self::connection::{SqliteBindCollector, SqliteBindCollectorData, SqliteBindValueRef};
 pub use self::connection::{
     SqliteChangeEvent, SqliteChangeOp, SqliteChangeOps, SqliteUpdateRouter,
 };
