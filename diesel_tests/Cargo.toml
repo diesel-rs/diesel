@@ -33,7 +33,7 @@ diesel_test_helper = { path = "../diesel_test_helper" }
 # Something is dependent on it, so we use feature to override it.
 getrandom = { version = "0.4", features = ["wasm_js"] }
 wasm-bindgen-test = "0.3.78"
-sqlite-wasm-rs = { version = "0.6.1", features = ["wasm-bindgen"] }
+sqlite-wasm-rs = { version = "0.7.0", features = ["wasm-bindgen"] }
 
 [features]
 default = []

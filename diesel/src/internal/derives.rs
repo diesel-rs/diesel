@@ -198,4 +198,12 @@ pub mod enum_ {
 pub mod selectable {
     #[doc(hidden)]
     pub use crate::deserialize::SqlTypeLikeMarker;
+
+    #[doc(hidden)]
+    pub const fn __diesel_check_field<__T, __ST, __DB>()
+    where
+        __T: diesel::deserialize::FromSqlRow<__ST, __DB>,
+        __DB: diesel::backend::Backend,
+    {
+    }
 }

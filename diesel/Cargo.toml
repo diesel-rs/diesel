@@ -64,11 +64,11 @@ libc = { version = "0.2.0", optional = true }
 libsqlite3-sys = { version = ">=0.17.2, <0.42.0", optional = true, features = ["bundled_bindings"] }
 
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
-sqlite-wasm-rs = { version = ">=0.4.0, <0.7.0", optional = true, default-features = false }
+sqlite-wasm-rs = { version = ">=0.4.0, <0.8.0", optional = true, default-features = false }
 
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dev-dependencies]
 # Tests run in wasm-bindgen; applications choose their own host adapter.
-sqlite-wasm-rs = { version = "0.6.1", features = ["wasm-bindgen"] }
+sqlite-wasm-rs = { version = "0.7.0", features = ["wasm-bindgen"] }
 # Something is dependent on it, we use feature to override it.
 getrandom = { version = "0.4", features = ["wasm_js"] }
 # Keep in sync with the wasm-bindgen CLI in .github/workflows/ci.yml.

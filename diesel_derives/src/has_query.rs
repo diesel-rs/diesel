@@ -7,9 +7,8 @@ use crate::selectable::FieldSelectExpressionTyBuilder;
 
 fn generate_default_checks(
     model: &Model,
-    original_impl_generics: &syn::ImplGenerics<'_>,
-    original_where_clause: Option<&syn::WhereClause>,
     field_select_expression_type_builders: &[FieldSelectExpressionTyBuilder<'_>],
+    generics: &syn::Generics,
 ) -> syn::Result<TokenStream> {
     let checks = [
         (
@@ -17,42 +16,36 @@ fn generate_default_checks(
                 diesel::internal::derives::has_query::expand_pg!
             },
             parse_quote! {diesel::pg::Pg},
-            parse_quote! {_check_field_compatibility_pg},
         ),
         (
             quote::quote! {
                 diesel::internal::derives::has_query::expand_sqlite!
             },
             parse_quote! {diesel::sqlite::Sqlite},
-            parse_quote! {_check_field_compatibility_sqlite},
         ),
         (
             quote::quote! {
                 diesel::internal::derives::has_query::expand_mysql!
             },
             parse_quote! {diesel::mysql::Mysql},
-            parse_quote! {_check_field_compatibility_mysql},
         ),
         (
             quote::quote! {
                 diesel::internal::derives::has_query::expand_mariadb!
             },
             parse_quote! {diesel::mariadb::Mariadb},
-            parse_quote! {_check_field_compatibility_mariadb},
         ),
     ]
     .into_iter()
-    .map(|(backend_macro, backend_ty, function)| {
+    .map(|(backend_macro, backend_ty)| {
         let mut backend = Punctuated::new();
         backend.push(backend_ty);
 
         let check = super::selectable::generate_check_function(
             model,
-            original_impl_generics,
-            original_where_clause,
             field_select_expression_type_builders,
             &backend,
-            function,
+            generics,
         )?;
         Ok(quote::quote! {
             #backend_macro {#check}
