@@ -296,6 +296,52 @@ fn migration_generate_postgres_add_record() {
     test_generate_migration("postgres_add_record", Vec::new())
 }
 
+#[cfg(feature = "postgres")]
+#[test]
+fn migration_generate_quotes_unsafe_postgres_type_names() {
+    let p = project("unsafe_postgres_type_name")
+        .file(
+            "schema.rs",
+            "table! {\n    targets {\n        id -> Integer,\n    }\n}\n",
+        )
+        .build();
+    let db = crate::support::database(&p.database_url());
+
+    let result = p.command("setup").run();
+    assert!(result.is_success(), "Result was unsuccessful {:?}", result);
+
+    db.execute(
+        r#"
+        CREATE TYPE "TEXT; DROP TABLE targets; --" AS (val text);
+        CREATE TABLE targets (
+            id SERIAL PRIMARY KEY,
+            data "TEXT; DROP TABLE targets; --" NOT NULL
+        );
+        "#,
+    );
+
+    let result = p
+        .command("migration")
+        .arg("generate")
+        .arg("quote_type_name")
+        .arg("--version=12345")
+        .arg("--diff-schema=schema.rs")
+        .run();
+    assert!(result.is_success(), "Result was unsuccessful {:?}", result);
+
+    let down_sql = p.file_contents("migrations/12345_quote_type_name/down.sql");
+    assert!(
+        down_sql.contains(r#""TEXT; DROP TABLE targets; --""#),
+        "{down_sql}"
+    );
+
+    let result = p.command("migration").arg("run").run();
+    assert!(result.is_success(), "Result was unsuccessful {:?}", result);
+    let result = p.command("migration").arg("redo").run();
+    assert!(result.is_success(), "Result was unsuccessful {:?}", result);
+    assert!(db.table_exists("targets"));
+}
+
 #[cfg(any(feature = "postgres", feature = "mysql", feature = "mariadb"))]
 #[test]
 fn migration_generate_add_enum() {
