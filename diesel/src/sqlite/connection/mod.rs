@@ -26,6 +26,8 @@ mod owned_row;
 mod pragmas;
 mod raw;
 mod row;
+#[cfg(all(test, not(miri)))]
+mod sensitive;
 mod serialized_database;
 pub(in crate::sqlite) mod sqlite_blob;
 mod sqlite_value;
@@ -66,6 +68,7 @@ use crate::sqlite::Sqlite;
 #[cfg(not(miri))]
 use alloc::string::String;
 use core::ffi as libc;
+use core::ffi::CStr;
 use core::num::NonZeroI64;
 
 /// Connections for the SQLite backend. Unlike other backends, SQLite supported
@@ -226,24 +229,7 @@ unsafe impl Send for SqliteConnection {}
 
 impl SimpleConnection for SqliteConnection {
     fn batch_execute(&mut self, query: &str) -> QueryResult<()> {
-        if self.transaction_state.status.is_rolled_back_by_database() {
-            return Err(Error::TransactionRolledBackByDatabase);
-        }
-        self.instrumentation
-            .on_connection_event(InstrumentationEvent::StartQuery {
-                query: &StrQueryHelper::new(query),
-            });
-        let resp = self.raw_connection.exec(query);
-        self.instrumentation
-            .on_connection_event(InstrumentationEvent::FinishQuery {
-                query: &StrQueryHelper::new(query),
-                error: resp.as_ref().err(),
-            });
-        if resp.is_err() && self.raw_connection.is_autocommit() {
-            // SQLite ends the transaction on some failures, e.g. an aborting commit hook.
-            self.transaction_state.status.set_rolled_back_by_database();
-        }
-        resp
+        self.batch_execute_with_diagnostics(query, |connection| connection.exec(query))
     }
 }
 
@@ -554,6 +540,57 @@ impl SqliteConnection {
     /// ```
     pub fn in_transaction(&self) -> bool {
         !self.raw_connection.is_autocommit()
+    }
+
+    /// Runs uncached SQL to completion, reporting it to instrumentation and in error messages only as `[REDACTED]` while keeping authorization and error kinds.
+    ///
+    /// [`on_trace`](Self::on_trace) and [`on_authorize`](Self::on_authorize) callbacks still see the SQL, and erasing `query` afterwards is up to its owner.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if SQLite rejects execution.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use diesel::Connection;
+    /// # use diesel::sqlite::SqliteConnection;
+    /// # fn main() -> diesel::QueryResult<()> {
+    /// let mut connection = SqliteConnection::establish(":memory:").unwrap();
+    /// connection.batch_execute_sensitive(c"PRAGMA key = 'example'")?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn batch_execute_sensitive(&mut self, query: &CStr) -> QueryResult<()> {
+        self.batch_execute_with_diagnostics("[REDACTED]", |connection| {
+            connection.exec_sensitive(query)
+        })
+    }
+
+    fn batch_execute_with_diagnostics(
+        &mut self,
+        diagnostic_query: &str,
+        execute: impl FnOnce(&RawConnection) -> QueryResult<()>,
+    ) -> QueryResult<()> {
+        if self.transaction_state.status.is_rolled_back_by_database() {
+            return Err(Error::TransactionRolledBackByDatabase);
+        }
+        let diagnostic_query = StrQueryHelper::new(diagnostic_query);
+        self.instrumentation
+            .on_connection_event(InstrumentationEvent::StartQuery {
+                query: &diagnostic_query,
+            });
+        let result = execute(&self.raw_connection);
+        self.instrumentation
+            .on_connection_event(InstrumentationEvent::FinishQuery {
+                query: &diagnostic_query,
+                error: result.as_ref().err(),
+            });
+        // SQLite ends the transaction on some failures, e.g. an aborting commit hook.
+        if result.is_err() && self.raw_connection.is_autocommit() {
+            self.transaction_state.status.set_rolled_back_by_database();
+        }
+        result
     }
 
     fn transaction_sql<T, E, F>(&mut self, f: F, sql: &str) -> Result<T, E>

@@ -270,14 +270,31 @@ impl Statement {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum QuerySensitivity {
+    Public,
+    Sensitive,
+}
+
 pub(super) fn ensure_sqlite_ok(
     code: libc::c_int,
     raw_connection: *mut ffi::sqlite3,
 ) -> QueryResult<()> {
+    ensure_sqlite_ok_with_sensitivity(code, raw_connection, QuerySensitivity::Public)
+}
+
+pub(super) fn ensure_sqlite_ok_with_sensitivity(
+    code: libc::c_int,
+    raw_connection: *mut ffi::sqlite3,
+    sensitivity: QuerySensitivity,
+) -> QueryResult<()> {
     if code == ffi::SQLITE_OK {
         Ok(())
     } else {
-        Err(last_error(raw_connection))
+        Err(match sensitivity {
+            QuerySensitivity::Public => last_error(raw_connection),
+            QuerySensitivity::Sensitive => redacted_last_error(raw_connection),
+        })
     }
 }
 
@@ -288,9 +305,31 @@ fn last_error(raw_connection: *mut ffi::sqlite3) -> Error {
     )
 }
 
+/// Builds the error for the last failure without copying SQLite's message, which can quote the SQL.
+fn redacted_last_error(raw_connection: *mut ffi::sqlite3) -> Error {
+    let error_code = last_error_code(raw_connection);
+    // SAFETY: `raw_connection` is live, and SQLite keeps this non-null NUL-terminated message valid until the next call on the connection, which happens only after the message is consumed below.
+    let error_message = unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(raw_connection)) };
+    let error_kind = error_kind(error_code, error_message.to_bytes());
+    let error_information = Box::new(SqliteErrorInformation {
+        message: String::from("[REDACTED]"),
+        native_code: error_code,
+    });
+    DatabaseError(error_kind, error_information)
+}
+
 /// Builds the error for an extended result code and the message SQLite gave with it.
 pub(super) fn sqlite_error(error_code: libc::c_int, error_message: String) -> Error {
-    let error_kind = match error_code {
+    let error_kind = error_kind(error_code, error_message.as_bytes());
+    let error_information = Box::new(SqliteErrorInformation {
+        message: error_message,
+        native_code: error_code,
+    });
+    DatabaseError(error_kind, error_information)
+}
+
+fn error_kind(error_code: libc::c_int, error_message: &[u8]) -> DatabaseErrorKind {
+    match error_code {
         ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY => {
             DatabaseErrorKind::UniqueViolation
         }
@@ -299,19 +338,16 @@ pub(super) fn sqlite_error(error_code: libc::c_int, error_message: String) -> Er
         // which are actually foreign key violations. We check the error message
         // to distinguish from user-defined trigger failures.
         ffi::SQLITE_CONSTRAINT_TRIGGER
-            if error_message.contains("FOREIGN KEY constraint failed") =>
+            if error_message
+                .windows(b"FOREIGN KEY constraint failed".len())
+                .any(|bytes| bytes == b"FOREIGN KEY constraint failed") =>
         {
             DatabaseErrorKind::ForeignKeyViolation
         }
         ffi::SQLITE_CONSTRAINT_NOTNULL => DatabaseErrorKind::NotNullViolation,
         ffi::SQLITE_CONSTRAINT_CHECK => DatabaseErrorKind::CheckViolation,
         _ => DatabaseErrorKind::Unknown,
-    };
-    let error_information = Box::new(SqliteErrorInformation {
-        message: error_message,
-        native_code: error_code,
-    });
-    DatabaseError(error_kind, error_information)
+    }
 }
 
 pub(super) fn last_error_message(conn: *mut ffi::sqlite3) -> String {
