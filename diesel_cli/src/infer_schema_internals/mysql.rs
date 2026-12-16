@@ -1,12 +1,10 @@
-use std::borrow::Cow;
-
 use diesel::mysql::{Mysql, MysqlConnection};
+use diesel::sql_types::Bool;
 use diesel::*;
 
 use super::data_structures::*;
 use super::information_schema::DefaultSchema;
 use super::table_data::TableName;
-use crate::infer_schema_internals::mysql_like::{column_query, information_schema};
 use crate::print_schema::ColumnSorting;
 
 /// Even though this is using `information_schema`, MySQL needs non-ANSI columns
@@ -53,33 +51,7 @@ pub fn get_table_data(
     table: &TableName,
     column_sorting: &ColumnSorting,
 ) -> QueryResult<Vec<ColumnInformation>> {
-    use information_schema::columns::dsl::*;
-
-    let schema_name = match table.schema {
-        Some(ref name) => Cow::Borrowed(name),
-        None => Cow::Owned(Mysql::default_schema(conn)?),
-    };
-
-    let query = column_query::query(&table.sql_name, &schema_name);
-    let mut table_columns = match column_sorting {
-        ColumnSorting::OrdinalPosition => query
-            .order(ordinal_position)
-            .load::<ColumnInformation>(conn),
-        ColumnSorting::Name => query.order(column_name).load::<ColumnInformation>(conn),
-    }?;
-    for c in &mut table_columns {
-        if c.max_length.is_some() && !c.type_name.contains('(') {
-            // Mysql returns something in character_maximum_length regardless
-            // of whether it's specified at field creation time
-            // In addition there is typically a shared limitation at row level,
-            // so it's typically not even the real max.
-            // This basically means no max.
-            // https://dev.mysql.com/doc/refman/8.0/en/column-count-limit.html
-            // https://chartio.com/resources/tutorials/understanding-strorage-sizes-for-mysql-text-data-types/
-            c.max_length = None;
-        }
-    }
-    Ok(table_columns)
+    super::mysql_like::get_table_data(conn, table, column_sorting, false.as_sql::<Bool>())
 }
 
 #[cfg(test)]

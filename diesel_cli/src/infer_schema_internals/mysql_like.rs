@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use diesel::deserialize::FromStaticSqlRow;
+use diesel::expression::{ValidGrouping, is_aggregate};
 use diesel::query_dsl::methods::LoadQuery;
 use diesel::*;
 use heck::ToUpperCamelCase;
@@ -9,6 +10,7 @@ use heck::ToUpperCamelCase;
 use super::data_structures::*;
 use super::table_data::TableName;
 use crate::infer_schema_internals::information_schema::DefaultSchema;
+use crate::print_schema::ColumnSorting;
 
 #[diesel::declare_sql_function]
 extern "SQL" {
@@ -21,66 +23,122 @@ extern "SQL" {
 
 impl<ST, DB: mysql_like::MysqlLikeBackend> Queryable<ST, DB> for ColumnInformation
 where
-    (
-        String,
-        String,
-        Option<String>,
-        String,
-        Option<u64>,
-        Option<String>,
-        String,
-    ): FromStaticSqlRow<ST, DB>,
+    (String, String, String, Option<u64>, Option<String>, String): FromStaticSqlRow<ST, DB>,
 {
-    type Row = (
-        String,
-        String,
-        Option<String>,
-        String,
-        Option<u64>,
-        Option<String>,
-        String,
-    );
+    type Row = (String, String, String, Option<u64>, Option<String>, String);
 
     fn build(row: Self::Row) -> deserialize::Result<Self> {
         Ok(ColumnInformation::new(
             row.0,
             row.1,
-            row.2,
+            None,
             0,
-            row.3 == "YES",
+            row.2 == "YES",
+            row.3,
             row.4,
-            row.5,
-            row.6.to_lowercase().contains("auto_increment"),
+            row.5.to_lowercase().contains("auto_increment"),
         ))
     }
 }
 
 pub(super) mod column_query {
-    use diesel::helper_types::AsExprOf;
-    use diesel::sql_types::{Nullable, Text};
-    use diesel::{ExpressionMethods, IntoSql, QueryDsl, dsl};
+    use diesel::dsl::LeftJoinQuerySource;
+    use diesel::expression::{ValidGrouping, is_aggregate};
+    use diesel::helper_types::{self, AsExprOf};
+    use diesel::prelude::{BoolExpressionMethods, Expression, JoinOnDsl, SelectableExpression};
+    use diesel::sql_types::{BigInt, Bool, Nullable, Text, Unsigned, VarChar};
+    use diesel::{ExpressionMethods, QueryDsl, dsl};
 
+    use super::information_schema::check_constraints::dsl::{
+        check_constraints, constraint_name, constraint_schema, table_name as cc_table_name,
+    };
     use super::information_schema::columns::dsl::*;
     use super::null_if_text;
 
+    pub(super) type ColumnQuerySource = LeftJoinQuerySource<
+        columns,
+        check_constraints,
+        helper_types::And<
+            helper_types::And<
+                helper_types::Eq<cc_table_name, table_name>,
+                helper_types::Eq<constraint_schema, table_schema>,
+            >,
+            helper_types::Eq<constraint_name, column_name>,
+        >,
+    >;
+
+    pub(super) type SelectSource<'a> = helper_types::LeftJoin<
+        helper_types::Filter<
+            helper_types::Filter<columns, helper_types::Eq<table_name, &'a str>>,
+            helper_types::Eq<table_schema, &'a str>,
+        >,
+        helper_types::On<
+            check_constraints,
+            helper_types::And<
+                helper_types::And<
+                    helper_types::Eq<cc_table_name, table_name>,
+                    helper_types::Eq<constraint_schema, table_schema>,
+                >,
+                helper_types::Eq<constraint_name, column_name>,
+            >,
+        >,
+    >;
+
     #[dsl::auto_type(type_case = "PascalCase")]
-    pub(in crate::infer_schema_internals) fn query<'a>(table: &'a str, schema: &'a str) -> _ {
-        let type_schema: AsExprOf<Option<String>, Nullable<Text>> =
-            None::<String>.into_sql::<Nullable<Text>>();
+    pub(in crate::infer_schema_internals) fn base_query<'a, Expr>(
+        table: &'a str,
+        schema: &'a str,
+        is_json_expr: Expr,
+    ) -> _
+    where
+        ColumnInformationAndJsonSelect<Expr>: Expression<SqlType = ColumnInformationAndJsonSqlType>,
+        ColumnInformationAndJsonSelect<Expr>: SelectableExpression<ColumnQuerySource>,
+        ColumnInformationAndJsonSelect<Expr>: ValidGrouping<(), IsAggregate = is_aggregate::No>,
+    {
         columns
-            .select((
-                column_name,
-                column_type,
-                type_schema,
-                __is_nullable,
-                character_maximum_length,
-                // MySQL comments are not nullable and are empty strings if not set
-                null_if_text(column_comment, ""),
-                extra,
-            ))
             .filter(table_name.eq(table))
             .filter(table_schema.eq(schema))
+            .left_join(
+                check_constraints.on(cc_table_name
+                    .eq(table_name)
+                    .and(constraint_schema.eq(table_schema))
+                    .and(constraint_name.eq(column_name))),
+            )
+            .select((
+                (
+                    column_name,
+                    column_type,
+                    __is_nullable,
+                    character_maximum_length,
+                    null_if_text(column_comment, ""),
+                    extra,
+                ),
+                is_json_expr,
+            ))
     }
+
+    pub(super) type ColumnInformationAndJsonSelect<Expr> = (
+        (
+            column_name,
+            column_type,
+            __is_nullable,
+            character_maximum_length,
+            null_if_text<column_comment, AsExprOf<&'static str, Text>>,
+            extra,
+        ),
+        Expr,
+    );
+    pub(super) type ColumnInformationAndJsonSqlType = (
+        (
+            VarChar,
+            VarChar,
+            VarChar,
+            Nullable<Unsigned<BigInt>>,
+            Nullable<Text>,
+            VarChar,
+        ),
+        Bool,
+    );
 }
 
 mod comment_query {
@@ -95,6 +153,70 @@ mod comment_query {
             .filter(table_name.eq(table))
             .filter(table_schema.eq(schema))
     }
+}
+
+pub fn get_table_data<DB, Expr>(
+    conn: &mut mysql_like::MysqlLikeConnection<DB>,
+    table: &TableName,
+    column_sorting: &ColumnSorting,
+    is_json_expr: Expr,
+) -> QueryResult<Vec<ColumnInformation>>
+where
+    DB: mysql_like::MysqlLikeBackend + DefaultSchema,
+    column_query::ColumnInformationAndJsonSelect<Expr>:
+        Expression<SqlType = column_query::ColumnInformationAndJsonSqlType>,
+    column_query::ColumnInformationAndJsonSelect<Expr>:
+        SelectableExpression<column_query::ColumnQuerySource>,
+    column_query::ColumnInformationAndJsonSelect<Expr>:
+        ValidGrouping<(), IsAggregate = is_aggregate::No>,
+    for<'a> column_query::SelectSource<'a>:
+        query_dsl::methods::SelectDsl<column_query::ColumnInformationAndJsonSelect<Expr>>,
+    for<'a> column_query::BaseQuery<'a, Expr>:
+        query_dsl::methods::OrderDsl<information_schema::columns::column_name>,
+    for<'a> column_query::BaseQuery<'a, Expr>:
+        query_dsl::methods::OrderDsl<information_schema::columns::ordinal_position>,
+    for<'a> helper_types::Order<
+        column_query::BaseQuery<'a, Expr>,
+        information_schema::columns::ordinal_position,
+    >: LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, (ColumnInformation, bool)>,
+    for<'a> helper_types::Order<
+        column_query::BaseQuery<'a, Expr>,
+        information_schema::columns::column_name,
+    >: LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, (ColumnInformation, bool)>,
+{
+    use information_schema::columns::dsl::{column_name, ordinal_position};
+
+    let schema_name = match table.schema {
+        Some(ref name) => Cow::Borrowed(name),
+        None => Cow::Owned(DB::default_schema(conn)?),
+    };
+
+    let query = column_query::base_query(&table.sql_name, &schema_name, is_json_expr);
+
+    let table_columns: Vec<(ColumnInformation, bool)> = match column_sorting {
+        ColumnSorting::OrdinalPosition => query.order(ordinal_position).load(conn),
+        ColumnSorting::Name => query.order(column_name).load(conn),
+    }?;
+    let table_columns = table_columns
+        .into_iter()
+        .map(|(mut c, is_json)| {
+            if c.max_length.is_some() && !c.type_name.contains('(') {
+                // Mysql returns something in character_maximum_length regardless
+                // of whether it's specified at field creation time
+                // In addition there is typically a shared limitation at row level,
+                // so it's typically not even the real max.
+                // This basically means no max.
+                // https://dev.mysql.com/doc/refman/8.0/en/column-count-limit.html
+                // https://chartio.com/resources/tutorials/understanding-strorage-sizes-for-mysql-text-data-types/
+                c.max_length = None;
+            }
+            if is_json && c.type_name == "longtext" {
+                c.type_name = "json".to_owned();
+            }
+            c
+        })
+        .collect();
+    Ok(table_columns)
 }
 
 pub(in crate::infer_schema_internals) mod information_schema {

@@ -1,14 +1,12 @@
-use std::borrow::Cow;
-
 use diesel::dsl::sql;
 use diesel::mariadb::{Mariadb, MariadbConnection};
-use diesel::sql_types::{Nullable, Text};
+use diesel::sql_types::Text;
 use diesel::*;
 
 use super::data_structures::*;
 use super::information_schema::DefaultSchema;
 use super::table_data::TableName;
-use crate::infer_schema_internals::mysql_like::{column_query, information_schema, null_if_text};
+use crate::infer_schema_internals::mysql_like::information_schema;
 use crate::print_schema::ColumnSorting;
 
 /// Even though this is using `information_schema`, Mariadb needs non-ANSI columns
@@ -56,70 +54,32 @@ pub fn get_table_data(
     table: &TableName,
     column_sorting: &ColumnSorting,
 ) -> QueryResult<Vec<ColumnInformation>> {
-    use information_schema::check_constraints::dsl::{
-        check_clause, check_constraints, constraint_name, constraint_schema,
-        table_name as cc_table_name,
-    };
-    use information_schema::columns::dsl::*;
+    use information_schema::check_constraints::dsl::check_clause;
 
-    let schema_name = match table.schema {
-        Some(ref name) => Cow::Borrowed(name),
-        None => Cow::Owned(Mariadb::default_schema(conn)?),
-    };
+    /*
+    In MariaDB, the JSON type is an alias for LONGTEXT with a json_valid(`column_name`) check constraint. 
+    Since additional column constraints can overwrite this JSON constraint, 
+    and fully parsing constraints to identify JSON columns is outside the scope of this implementation, 
+    we check for the constraint named after the column that equals json_valid(`column_name`). 
+    MariaDB automatically creates this constraint.
 
-    let query = column_query::query(&table.sql_name, &schema_name)
-        .left_join(
-            check_constraints.on(cc_table_name
-                .eq(table_name)
-                .and(constraint_schema.eq(table_schema))
-                .and(constraint_name.eq(column_name))),
-        )
-        .select((
-            (
-                column_name,
-                column_type,
-                None::<String>.into_sql::<Nullable<Text>>(),
-                __is_nullable,
-                character_maximum_length,
-                // MySQL comments are not nullable and are empty strings if not set
-                null_if_text(column_comment, ""),
-                extra,
-            ),
-            check_clause
-                .assume_not_null()
-                .is_not_null()
-                .and(check_clause.assume_not_null().eq(sql::<Text>(
-                    "CONCAT('json_valid(`',`columns`.`column_name`,'`)')",
-                ))),
-        ));
-    let table_columns = match column_sorting {
-        ColumnSorting::OrdinalPosition => query
-            .order(ordinal_position)
-            .load::<(ColumnInformation, bool)>(conn),
-        ColumnSorting::Name => query
-            .order(column_name)
-            .load::<(ColumnInformation, bool)>(conn),
-    }?;
-    let table_columns = table_columns
-        .into_iter()
-        .map(|(mut c, is_json)| {
-            if c.max_length.is_some() && !c.type_name.contains('(') {
-                // Mysql returns something in character_maximum_length regardless
-                // of whether it's specified at field creation time
-                // In addition there is typically a shared limitation at row level,
-                // so it's typically not even the real max.
-                // This basically means no max.
-                // https://dev.mysql.com/doc/refman/8.0/en/column-count-limit.html
-                // https://chartio.com/resources/tutorials/understanding-strorage-sizes-for-mysql-text-data-types/
-                c.max_length = None;
-            }
-            if is_json && c.type_name == "longtext" {
-                c.type_name = "json".to_owned();
-            }
-            c
-        })
-        .collect();
-    Ok(table_columns)
+    Relevant Mariadb Issues:
+    https://jira.mariadb.org/browse/MDEV-13916
+    https://jira.mariadb.org/browse/MDEV-39985
+    https://github.com/MariaDB/server/blob/b565b3e7e041c480fd8013e3beec6b99544d6bf8/sql/field.cc#L9280-L9289 
+
+    Once https://jira.mariadb.org/browse/MDEV-38740 lands this should be redundant for newer Mariadb Versions.
+    */
+
+    let is_json_expr =
+        check_clause
+            .assume_not_null()
+            .is_not_null()
+            .and(check_clause.assume_not_null().eq(sql::<Text>(
+                "CONCAT('json_valid(`',REPLACE(`columns`.`column_name`,'`','``'),'`)')",
+            )));
+
+    super::mysql_like::get_table_data(conn, table, column_sorting, is_json_expr)
 }
 
 #[cfg(test)]
