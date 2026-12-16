@@ -51,7 +51,13 @@ pub fn get_table_data(
     table: &TableName,
     column_sorting: &ColumnSorting,
 ) -> QueryResult<Vec<ColumnInformation>> {
-    super::mysql_like::get_table_data(conn, table, column_sorting, false.as_sql::<Bool>())
+    let schema_name = super::mysql_like::column_query::get_schema_name(table, conn)?;
+
+    let query = super::mysql_like::column_query::base_query(&table.sql_name, &schema_name).select(
+        super::mysql_like::column_query::select_clause(false.as_sql::<Bool>()),
+    );
+
+    super::mysql_like::get_table_data(conn, column_sorting, query)
 }
 
 #[cfg(test)]

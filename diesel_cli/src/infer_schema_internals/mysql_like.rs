@@ -2,8 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use diesel::deserialize::FromStaticSqlRow;
-use diesel::expression::{ValidGrouping, is_aggregate};
-use diesel::query_dsl::methods::LoadQuery;
+use diesel::query_dsl::methods::{LoadQuery, OrderDsl};
 use diesel::*;
 use heck::ToUpperCamelCase;
 
@@ -42,79 +41,53 @@ where
 }
 
 pub(super) mod column_query {
-    use diesel::dsl::LeftJoinQuerySource;
-    use diesel::expression::{ValidGrouping, is_aggregate};
-    use diesel::helper_types::{self, AsExprOf};
-    use diesel::prelude::{BoolExpressionMethods, Expression, JoinOnDsl, SelectableExpression};
-    use diesel::sql_types::{BigInt, Bool, Nullable, Text, Unsigned, VarChar};
-    use diesel::{ExpressionMethods, QueryDsl, dsl};
 
-    use super::information_schema::check_constraints::dsl::{
-        check_constraints, constraint_name, constraint_schema, table_name as cc_table_name,
-    };
+    use std::borrow::Cow;
+
+    use diesel::helper_types::AsExprOf;
+    use diesel::mysql_like::MysqlLikeBackend;
+    use diesel::prelude::QueryResult;
+    use diesel::sql_types::Text;
+    use diesel::{ExpressionMethods, QueryDsl, dsl, mysql_like};
+
+    use crate::infer_schema_internals::TableName;
+    use crate::infer_schema_internals::information_schema::DefaultSchema;
+
     use super::information_schema::columns::dsl::*;
     use super::null_if_text;
 
-    pub(super) type ColumnQuerySource = LeftJoinQuerySource<
-        columns,
-        check_constraints,
-        helper_types::And<
-            helper_types::And<
-                helper_types::Eq<cc_table_name, table_name>,
-                helper_types::Eq<constraint_schema, table_schema>,
-            >,
-            helper_types::Eq<constraint_name, column_name>,
-        >,
-    >;
-
-    pub(super) type SelectSource<'a> = helper_types::LeftJoin<
-        helper_types::Filter<
-            helper_types::Filter<columns, helper_types::Eq<table_name, &'a str>>,
-            helper_types::Eq<table_schema, &'a str>,
-        >,
-        helper_types::On<
-            check_constraints,
-            helper_types::And<
-                helper_types::And<
-                    helper_types::Eq<cc_table_name, table_name>,
-                    helper_types::Eq<constraint_schema, table_schema>,
-                >,
-                helper_types::Eq<constraint_name, column_name>,
-            >,
-        >,
-    >;
+    pub fn get_schema_name<'a, DB>(
+        table: &'a TableName,
+        conn: &mut mysql_like::MysqlLikeConnection<DB>,
+    ) -> QueryResult<Cow<'a, str>>
+    where
+        DB: MysqlLikeBackend + DefaultSchema,
+    {
+        Ok(match table.schema {
+            Some(ref name) => Cow::Borrowed(name),
+            None => Cow::Owned(DB::default_schema(conn)?),
+        })
+    }
 
     #[dsl::auto_type(type_case = "PascalCase")]
-    pub(in crate::infer_schema_internals) fn base_query<'a, Expr>(
-        table: &'a str,
-        schema: &'a str,
-        is_json_expr: Expr,
-    ) -> _
-    where
-        ColumnInformationAndJsonSelect<Expr>: Expression<SqlType = ColumnInformationAndJsonSqlType>,
-        ColumnInformationAndJsonSelect<Expr>: SelectableExpression<ColumnQuerySource>,
-        ColumnInformationAndJsonSelect<Expr>: ValidGrouping<(), IsAggregate = is_aggregate::No>,
-    {
+    pub(in crate::infer_schema_internals) fn base_query<'a>(table: &'a str, schema: &'a str) -> _ {
         columns
             .filter(table_name.eq(table))
             .filter(table_schema.eq(schema))
-            .left_join(
-                check_constraints.on(cc_table_name
-                    .eq(table_name)
-                    .and(constraint_schema.eq(table_schema))
-                    .and(constraint_name.eq(column_name))),
-            )
-            .select((
-                (
-                    column_name,
-                    column_type,
-                    __is_nullable,
-                    character_maximum_length,
-                    null_if_text(column_comment, ""),
-                    extra,
-                ),
-                is_json_expr,
-            ))
+    }
+
+    pub fn select_clause<Expr>(is_json_expr: Expr) -> ColumnInformationAndJsonSelect<Expr> {
+        (
+            (
+                column_name,
+                column_type,
+                __is_nullable,
+                character_maximum_length,
+                null_if_text(column_comment, ""),
+                extra,
+            ),
+            is_json_expr,
+        )
     }
 
     pub(super) type ColumnInformationAndJsonSelect<Expr> = (
@@ -127,17 +100,6 @@ pub(super) mod column_query {
             extra,
         ),
         Expr,
-    );
-    pub(super) type ColumnInformationAndJsonSqlType = (
-        (
-            VarChar,
-            VarChar,
-            VarChar,
-            Nullable<Unsigned<BigInt>>,
-            Nullable<Text>,
-            VarChar,
-        ),
-        Bool,
     );
 }
 
@@ -155,43 +117,21 @@ mod comment_query {
     }
 }
 
-pub fn get_table_data<DB, Expr>(
+pub fn get_table_data<'a, DB, Query>(
     conn: &mut mysql_like::MysqlLikeConnection<DB>,
-    table: &TableName,
     column_sorting: &ColumnSorting,
-    is_json_expr: Expr,
+    query: Query,
 ) -> QueryResult<Vec<ColumnInformation>>
 where
     DB: mysql_like::MysqlLikeBackend + DefaultSchema,
-    column_query::ColumnInformationAndJsonSelect<Expr>:
-        Expression<SqlType = column_query::ColumnInformationAndJsonSqlType>,
-    column_query::ColumnInformationAndJsonSelect<Expr>:
-        SelectableExpression<column_query::ColumnQuerySource>,
-    column_query::ColumnInformationAndJsonSelect<Expr>:
-        ValidGrouping<(), IsAggregate = is_aggregate::No>,
-    for<'a> column_query::SelectSource<'a>:
-        query_dsl::methods::SelectDsl<column_query::ColumnInformationAndJsonSelect<Expr>>,
-    for<'a> column_query::BaseQuery<'a, Expr>:
-        query_dsl::methods::OrderDsl<information_schema::columns::column_name>,
-    for<'a> column_query::BaseQuery<'a, Expr>:
-        query_dsl::methods::OrderDsl<information_schema::columns::ordinal_position>,
-    for<'a> helper_types::Order<
-        column_query::BaseQuery<'a, Expr>,
-        information_schema::columns::ordinal_position,
-    >: LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, (ColumnInformation, bool)>,
-    for<'a> helper_types::Order<
-        column_query::BaseQuery<'a, Expr>,
-        information_schema::columns::column_name,
-    >: LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, (ColumnInformation, bool)>,
+    Query: OrderDsl<information_schema::columns::ordinal_position>,
+    Query: OrderDsl<information_schema::columns::column_name>,
+    helper_types::Order<Query, information_schema::columns::ordinal_position>:
+        LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, (ColumnInformation, bool)>,
+    helper_types::Order<Query, information_schema::columns::column_name>:
+        LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, (ColumnInformation, bool)>,
 {
     use information_schema::columns::dsl::{column_name, ordinal_position};
-
-    let schema_name = match table.schema {
-        Some(ref name) => Cow::Borrowed(name),
-        None => Cow::Owned(DB::default_schema(conn)?),
-    };
-
-    let query = column_query::base_query(&table.sql_name, &schema_name, is_json_expr);
 
     let table_columns: Vec<(ColumnInformation, bool)> = match column_sorting {
         ColumnSorting::OrdinalPosition => query.order(ordinal_position).load(conn),

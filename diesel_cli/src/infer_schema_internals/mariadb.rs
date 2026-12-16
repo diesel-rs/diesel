@@ -54,19 +54,23 @@ pub fn get_table_data(
     table: &TableName,
     column_sorting: &ColumnSorting,
 ) -> QueryResult<Vec<ColumnInformation>> {
-    use information_schema::check_constraints::dsl::check_clause;
+    use information_schema::check_constraints::dsl::{
+        check_clause, check_constraints, constraint_name, constraint_schema,
+        table_name as cc_table_name,
+    };
+    use information_schema::columns::dsl::{column_name, table_name, table_schema};
 
     /*
-    In MariaDB, the JSON type is an alias for LONGTEXT with a json_valid(`column_name`) check constraint. 
-    Since additional column constraints can overwrite this JSON constraint, 
-    and fully parsing constraints to identify JSON columns is outside the scope of this implementation, 
-    we check for the constraint named after the column that equals json_valid(`column_name`). 
+    In MariaDB, the JSON type is an alias for LONGTEXT with a json_valid(`column_name`) check constraint.
+    Since additional column constraints can overwrite this JSON constraint,
+    and fully parsing constraints to identify JSON columns is outside the scope of this implementation,
+    we check for the constraint named after the column that equals json_valid(`column_name`).
     MariaDB automatically creates this constraint.
 
     Relevant Mariadb Issues:
     https://jira.mariadb.org/browse/MDEV-13916
     https://jira.mariadb.org/browse/MDEV-39985
-    https://github.com/MariaDB/server/blob/b565b3e7e041c480fd8013e3beec6b99544d6bf8/sql/field.cc#L9280-L9289 
+    https://github.com/MariaDB/server/blob/b565b3e7e041c480fd8013e3beec6b99544d6bf8/sql/field.cc#L9280-L9289
 
     Once https://jira.mariadb.org/browse/MDEV-38740 lands this should be redundant for newer Mariadb Versions.
     */
@@ -79,7 +83,18 @@ pub fn get_table_data(
                 "CONCAT('json_valid(`',REPLACE(`columns`.`column_name`,'`','``'),'`)')",
             )));
 
-    super::mysql_like::get_table_data(conn, table, column_sorting, is_json_expr)
+    let schema_name = super::mysql_like::column_query::get_schema_name(table, conn)?;
+
+    let query = super::mysql_like::column_query::base_query(&table.sql_name, &schema_name)
+        .left_join(
+            check_constraints.on(cc_table_name
+                .eq(table_name)
+                .and(constraint_schema.eq(table_schema))
+                .and(constraint_name.eq(column_name))),
+        )
+        .select(super::mysql_like::column_query::select_clause(is_json_expr));
+
+    super::mysql_like::get_table_data(conn, column_sorting, query)
 }
 
 #[cfg(test)]
