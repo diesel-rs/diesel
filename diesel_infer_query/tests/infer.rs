@@ -325,6 +325,69 @@ fn functions() {
 }
 
 #[test]
+fn grouped_aggregates() {
+    // Every group contains at least one row, so these aggregates over a
+    // non-nullable argument cannot return NULL.
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n), min(n), max(n), avg(n) FROM t GROUP BY g",
+        [
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+        ],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+
+    // Without GROUP BY the whole input is one group that may be empty.
+    check_infer(
+        "CREATE VIEW test AS SELECT sum(n), min(n), max(n), avg(n) FROM t",
+        [
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+        ],
+        [("t", "n", IsNull::NotNullable)],
+    );
+
+    // A nullable argument can be NULL in every row of a group.
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) FROM t GROUP BY g",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::IsNullable),
+        ],
+    );
+
+    // FILTER can leave a group with no matching rows.
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) FILTER (WHERE n > 0) FROM t GROUP BY g",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+
+    // Grouping sets with the empty set produce a grand-total row even for
+    // empty input, so the aggregate can still be NULL there.
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) FROM t GROUP BY GROUPING SETS ((g), ())",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+}
+
+#[test]
 fn wildcard_select() {
     check_infer(
         "CREATE VIEW test AS SELECT * FROM users",

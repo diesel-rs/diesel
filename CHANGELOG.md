@@ -26,6 +26,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `SqliteConnection`, also wrapped in diesel-async's `SyncConnectionWrapper`, and `PgConnection` are now considered broken by connection pools when the database has a transaction open that Diesel's transaction manager does not track, for example one opened by executing `BEGIN` as SQL text
 * `DebugQuery`'s `Display` and `Debug` implementations no longer return a formatting error for a query that cannot be built, for example an update with an empty changeset. They render the build error instead, so an instrumentation that formats `StartQuery` no longer panics and the call returns the original error such as `EmptyChangeset`
 * Fixed `diesel_infer_query::parse_view_def` misparsing PostgreSQL array casts such as `'{}'::text[]` as SQLite. It now takes an explicit `Dialect` (`PostgreSql`, `SQLite`, `MySql` or `MariaDb`) matching the backend the view definition came from
+* `diesel print-schema` with `experimental_infer_nullable_for_views` no longer infers `sum()`, `min()`, `max()` or `avg()` over a `NOT NULL` column as nullable when the view query has a plain `GROUP BY`, since every group then contains at least one row. Without `GROUP BY`, with `FILTER`, or with grouping sets that include the empty set, these aggregates stay nullable
 
 ### Changed
 

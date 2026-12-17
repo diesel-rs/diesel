@@ -20,6 +20,7 @@ ViewData {
                         source_id: None,
                     },
                 ],
+                grouped: false,
             },
         },
         SelectField {
@@ -38,6 +39,7 @@ ViewData {
                         via_left_join: false,
                     },
                 ],
+                grouped: false,
             },
         },
     ],
