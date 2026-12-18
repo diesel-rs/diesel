@@ -1976,6 +1976,15 @@ pub trait RunQueryDsl<Conn>: Sized {
     /// This method only returns the first row that was affected, even if more
     /// rows are affected.
     ///
+    /// Note that this method does not check whether the query returns exactly
+    /// one row, and it does not add a `LIMIT 1` clause to the query. If the
+    /// query returns more than one row, the first row is returned and the
+    /// remaining rows are ignored. Use [`first`] if you want to append
+    /// `LIMIT 1` to the query, or [`get_results`] if you expect multiple rows.
+    ///
+    /// [`first`]: crate::query_dsl::RunQueryDsl::first()
+    /// [`get_results`]: crate::query_dsl::RunQueryDsl::get_results()
+    ///
     /// # Example
     ///
     /// ```rust
