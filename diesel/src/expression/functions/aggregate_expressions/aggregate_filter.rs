@@ -7,6 +7,7 @@ use super::prefix::NoPrefix;
 use crate::Expression;
 use crate::QueryResult;
 use crate::backend::{Backend, SqlDialect, sql_dialect};
+use crate::expression::NonAggregate;
 use crate::query_builder::QueryFragment;
 use crate::query_builder::where_clause::NoWhereClause;
 use crate::query_builder::where_clause::WhereAnd;
@@ -54,7 +55,7 @@ pub trait FilterDsl<P> {
 impl<P, T, ST> FilterDsl<P> for T
 where
     T: IsAggregateFunction,
-    P: Expression<SqlType = ST>,
+    P: Expression<SqlType = ST> + NonAggregate,
     ST: BoolOrNullableBool,
 {
     type Output =
@@ -74,7 +75,7 @@ where
 impl<Fn, P, Prefix, Order, F, Window, ST> FilterDsl<P>
     for AggregateExpression<Fn, Prefix, Order, Filter<F>, Window>
 where
-    P: Expression<SqlType = ST>,
+    P: Expression<SqlType = ST> + NonAggregate,
     ST: BoolOrNullableBool,
     F: WhereAnd<P>,
     Filter<<F as WhereAnd<P>>::Output>: ValidAggregateFilterForWindow<Fn, Window>,
@@ -96,7 +97,7 @@ where
 impl<Fn, P, Prefix, Order, Window, ST> FilterDsl<P>
     for AggregateExpression<Fn, Prefix, Order, NoFilter, Window>
 where
-    P: Expression<SqlType = ST>,
+    P: Expression<SqlType = ST> + NonAggregate,
     ST: BoolOrNullableBool,
     NoWhereClause: WhereAnd<P>,
     Filter<<NoWhereClause as WhereAnd<P>>::Output>: ValidAggregateFilterForWindow<Fn, Window>,
