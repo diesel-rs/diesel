@@ -10,6 +10,17 @@ pub trait TupleSize {
     const SIZE: usize;
 }
 
+/// Renders `error` followed by each error of its `source()` chain, separated by `": "`.
+#[cfg(any(test, feature = "__sqlite-shared"))]
+pub(crate) fn format_error(error: &dyn core::error::Error) -> alloc::string::String {
+    use alloc::string::ToString;
+
+    core::iter::successors(Some(error), |error| error.source())
+        .map(|error| error.to_string())
+        .collect::<alloc::vec::Vec<_>>()
+        .join(": ")
+}
+
 #[cfg(not(feature = "std"))]
 pub(crate) mod std_compat {
     #[cfg(feature = "hashbrown")]

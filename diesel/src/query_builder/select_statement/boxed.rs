@@ -165,6 +165,11 @@ impl<'a, ST, QS, DB, GB> BoxedQueryHelper<'a, QS, DB> for BoxedSelectStatement<'
         BoxedLimitOffsetClause<'a, DB>: QueryFragment<DB>,
         'b: 'c,
     {
+        if self.select.is_noop(out.backend())? {
+            return Err(crate::result::Error::QueryBuilderError(
+                alloc::boxed::Box::new(crate::result::EmptyQuery),
+            ));
+        }
         out.push_sql("SELECT ");
         self.distinct.walk_ast(out.reborrow())?;
         self.select.walk_ast(out.reborrow())?;
@@ -173,7 +178,9 @@ impl<'a, ST, QS, DB, GB> BoxedQueryHelper<'a, QS, DB> for BoxedSelectStatement<'
         self.group_by.walk_ast(out.reborrow())?;
         self.having.walk_ast(out.reborrow())?;
 
-        if let Some(ref order) = self.order {
+        if let Some(ref order) = self.order
+            && !order.is_noop(out.backend())?
+        {
             out.push_sql(" ORDER BY ");
             order.walk_ast(out.reborrow())?;
         }
@@ -245,7 +252,7 @@ impl<'a, ST, QS, DB, Rhs, Kind, On, GB> InternalJoinDsl<Rhs, Kind, On>
 where
     QS: QuerySource,
     Rhs: QuerySource,
-    JoinOn<Join<QS, Rhs, Kind>, On>: QuerySource,
+    JoinOn<Join<QS, Rhs, Kind>, On>: QuerySource + ValidJoinOn,
     BoxedSelectStatement<'a, ST, FromClause<JoinOn<Join<QS, Rhs, Kind>, On>>, DB, GB>: AsQuery,
 {
     type Output = BoxedSelectStatement<'a, ST, FromClause<JoinOn<Join<QS, Rhs, Kind>, On>>, DB, GB>;

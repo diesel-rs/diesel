@@ -146,8 +146,23 @@ fn check_infer<const N: usize>(
     expected: [IsNull; N],
     resolver: impl Into<Resolver>,
 ) {
+    check_infer_with_dialect(
+        def,
+        expected,
+        resolver,
+        diesel_infer_query::Dialect::PostgreSql,
+    );
+}
+
+#[track_caller]
+fn check_infer_with_dialect<const N: usize>(
+    def: &'static str,
+    expected: [IsNull; N],
+    resolver: impl Into<Resolver>,
+    dialect: diesel_infer_query::Dialect,
+) {
     let mut resolver = resolver.into();
-    let res = diesel_infer_query::parse_view_def(def);
+    let res = diesel_infer_query::parse_view_def(def, dialect);
 
     assert!(
         res.is_ok(),
@@ -407,7 +422,7 @@ fn similar_to() {
 
 #[test]
 fn regexp() {
-    check_infer(
+    check_infer_with_dialect(
         "CREATE VIEW test AS SELECT 'abc' REGEXP 'abc', NULL REGEXP 'abc', 'abc' REGEXP NULL,\
          'abc' RLIKE 'abc', NULL RLIKE 'abc'",
         [
@@ -418,6 +433,7 @@ fn regexp() {
             IsNull::IsNullable,
         ],
         (),
+        diesel_infer_query::Dialect::SQLite,
     )
 }
 
@@ -876,6 +892,7 @@ fn unnamed_derived_expression_is_unresolved() {
     let mut resolver = Resolver::from(());
     let mut view = diesel_infer_query::parse_view_def(
         "CREATE VIEW v AS SELECT s.\"1 + 2\" AS a FROM (SELECT 1 + 2) s",
+        diesel_infer_query::Dialect::PostgreSql,
     )
     .unwrap();
     view.resolve_references(&mut resolver).unwrap();

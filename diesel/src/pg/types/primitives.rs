@@ -152,7 +152,7 @@ impl Queryable<sql_types::Binary, Pg> for *const [u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
 
     #[diesel_test_helper::test]
     fn cchar_to_sql() {

@@ -305,6 +305,11 @@ where
     LC: QueryFragment<DB>,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
+        if self.select.is_noop(out.backend())? {
+            return Err(crate::result::Error::QueryBuilderError(
+                alloc::boxed::Box::new(crate::result::EmptyQuery),
+            ));
+        }
         out.push_sql("SELECT ");
         self.distinct.walk_ast(out.reborrow())?;
         self.select.walk_ast(out.reborrow())?;
