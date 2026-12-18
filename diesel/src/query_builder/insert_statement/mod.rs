@@ -386,6 +386,15 @@ where
 {
 }
 
+// A wrapped (No) batch is undecorated exactly like the plain `BatchInsert`
+// it wraps, so `.on_conflict(…)` stays available on it.
+impl<T, Table, QId, const STATIC_QUERY_ID: bool> UndecoratedInsertRecord<Table>
+    for batch_insert::SingleQueryBatch<T, Table, QId, STATIC_QUERY_ID>
+where
+    T: UndecoratedInsertRecord<Table>,
+{
+}
+
 impl<T, Table> UndecoratedInsertRecord<Table> for Vec<T> where [T]: UndecoratedInsertRecord<Table> {}
 
 impl<Lhs, Rhs> UndecoratedInsertRecord<Lhs::Table> for Eq<Lhs, Rhs> where Lhs: Column {}

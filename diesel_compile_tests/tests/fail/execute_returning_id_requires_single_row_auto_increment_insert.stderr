@@ -1,10 +1,10 @@
-error[E0277]: `BatchInsert<Vec<_>, table, (), false>` may insert zero or several rows
+error[E0277]: `SingleQueryBatch<Vec<_>, table, (), false>` may insert zero or several rows
    --> tests/fail/execute_returning_id_requires_single_row_auto_increment_insert.rs:24:10
     |
  LL |         .execute_returning_id(&mut conn)
     |          ^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
     |
-    = help: the trait `SingleRowInsertValues<users::table>` is not implemented for `BatchInsert<Vec<_>, table, (), false>`
+    = help: the trait `SingleRowInsertValues<users::table>` is not implemented for `SingleQueryBatch<Vec<_>, table, (), false>`
     = note: the database client reports one generated id per statement, so this operation supports only single-row inserts
 help: the following other types implement trait `SingleRowInsertValues<Tab>`
    --> ROOT/diesel/src/query_builder/insert_statement/mod.rs
