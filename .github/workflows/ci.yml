@@ -491,10 +491,14 @@ jobs:
           CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
         run: cd examples/sqlite/wasm && cargo test --target wasm32-unknown-unknown
 
-  sqlite_bundled:
-    name: Check sqlite bundled + Sqlite with asan
+  bundled:
+    name: Check ${{ matrix.backend }} bundled + ${{ matrix.backend }} with asan
     runs-on: ubuntu-latest
     needs: [rustfmt_and_clippy]
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite, postgres, mysql]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -508,46 +512,10 @@ jobs:
       - name: Cache cargo registry
         uses: Swatinem/rust-cache@v2.8.2
         with:
-          key: sqlite_bundled-cargo-${{ hashFiles('**/Cargo.toml') }}
-
-      - name: Test diesel-cli
-        run: cargo +stable test --manifest-path diesel_cli/Cargo.toml --no-default-features --features "sqlite-bundled"
-
-      - name: Run diesel_tests with ASAN enabled
-        env:
-          RUSTC_BOOTSTRAP: 1
-          RUSTFLAGS: -Zsanitizer=address
-          ASAN_OPTIONS: detect_stack_use_after_return=1
-        run: cargo +stable -Z build-std test --manifest-path diesel_tests/Cargo.toml --no-default-features --features "sqlite libsqlite3-sys libsqlite3-sys/bundled libsqlite3-sys/with-asan" --target x86_64-unknown-linux-gnu
-
-      - name: Run diesel tests with ASAN enabled
-        env:
-          RUSTC_BOOTSTRAP: 1
-          RUSTDOCFLAGS: -Zsanitizer=address
-          RUSTFLAGS: -Zsanitizer=address
-          ASAN_OPTIONS: detect_stack_use_after_return=1
-        run: cargo +stable -Z build-std test --manifest-path diesel/Cargo.toml --no-default-features --features "sqlite extras __with_asan_tests" --target x86_64-unknown-linux-gnu
-
-  postgres_bundled:
-    name: Check postgres bundled + Postgres with asan
-    runs-on: ubuntu-latest
-    needs: [rustfmt_and_clippy]
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup rust toolchain
-        run: |
-          rustup update stable
-          rustup override set stable
-          rustup component add rust-src
-          rustup component add rustfmt
-      - name: Cache cargo registry
-        uses: Swatinem/rust-cache@v2.8.2
-        with:
-          key: postgres_bundled-cargo-${{ hashFiles('**/Cargo.toml') }}
+          key: ${{ matrix.backend }}_bundled-cargo-${{ hashFiles('**/Cargo.toml') }}
 
       - name: Install postgres (Linux)
+        if: matrix.backend == 'postgres'
         env:
           PG_VERSION: 19
         run: |
@@ -566,43 +534,8 @@ jobs:
           sudo service postgresql restart && sleep 3
           echo "PG_DATABASE_URL=postgres://postgres:postgres@localhost/" >> $GITHUB_ENV
 
-      - name: Test diesel-cli
-        run: cargo +stable test --manifest-path diesel_cli/Cargo.toml --no-default-features --features "postgres-bundled"
-
-      - name: Run diesel_tests with ASAN enabled
-        env:
-          RUSTC_BOOTSTRAP: 1
-          RUSTFLAGS: -Zsanitizer=address
-          ASAN_OPTIONS: detect_stack_use_after_return=1
-        run: cargo +stable -Z build-std test --manifest-path diesel_tests/Cargo.toml --no-default-features --features "postgres pq-sys pq-sys/bundled pq-src/with-asan" --target x86_64-unknown-linux-gnu
-
-      - name: Run diesel tests with ASAN enabled
-        env:
-          RUSTC_BOOTSTRAP: 1
-          RUSTDOCFLAGS: -Zsanitizer=address
-          RUSTFLAGS: -Zsanitizer=address
-          ASAN_OPTIONS: detect_stack_use_after_return=1
-        run: cargo +stable -Z build-std test --manifest-path diesel/Cargo.toml --no-default-features --features "postgres extras __with_asan_tests" --target x86_64-unknown-linux-gnu
-
-  mysql_bundled:
-    name: Check mysql bundled + Mysql with asan
-    runs-on: ubuntu-latest
-    needs: [rustfmt_and_clippy]
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup rust toolchain
-        run: |
-          rustup update stable
-          rustup override set stable
-          rustup component add rust-src
-          rustup component add rustfmt
-      - name: Cache cargo registry
-        uses: Swatinem/rust-cache@v2.8.2
-        with:
-          key: mysql_bundled-cargo-${{ hashFiles('**/Cargo.toml') }}
       - name: Install Mysql (Linux)
+        if: matrix.backend == 'mysql'
         run: |
           sudo apt-get -o DPkg::Lock::Timeout=300 update
           sudo apt-get -o DPkg::Lock::Timeout=300 -y install libmysqlclient-dev llvm libtirpc-dev
@@ -613,35 +546,10 @@ jobs:
           echo "MYSQL_EXAMPLE_DATABASE_URL=mysql://root:root@127.0.0.1/diesel_example" >> $GITHUB_ENV
           echo "MYSQL_UNIT_TEST_DATABASE_URL=mysql://root:root@127.0.0.1/diesel_unit_test" >> $GITHUB_ENV
 
-      - name: Test diesel-cli
+      - name: Run diesel_cli, diesel and diesel_tests (with ASAN)
         env:
-          RUST_TEST_THREADS: 1
-        run: cargo +stable test --manifest-path diesel_cli/Cargo.toml --no-default-features --features "mysql-bundled"
-
-      - name: Run diesel_tests with ASAN enabled
-        env:
-          RUSTC_BOOTSTRAP: 1
-          RUSTFLAGS: -Zsanitizer=address
-          RUST_TEST_THREADS: 1
-          ASAN_OPTIONS: symbolize=1,detect_stack_use_after_return=1
-          ASAN_SYMBOLIZER_PATH: /usr/bin/llvm-symbolizer
-          LSAN_OPTIONS: suppressions=/tmp/suppr.txt
-        run: |
-          echo "leak:mysql_server_init" > /tmp/suppr.txt
-          cargo +stable -Z build-std test --manifest-path diesel_tests/Cargo.toml --no-default-features --features "mysql mysqlclient-sys mysqlclient-sys/bundled mysqlclient-src/with-asan" --target x86_64-unknown-linux-gnu
-
-      - name: Run diesel tests with ASAN enabled
-        env:
-          RUSTC_BOOTSTRAP: 1
-          RUSTDOCFLAGS: -Zsanitizer=address
-          RUSTFLAGS: -Zsanitizer=address
-          RUST_TEST_THREADS: 1
-          ASAN_OPTIONS: symbolize=1,detect_stack_use_after_return=1
-          ASAN_SYMBOLIZER_PATH: /usr/bin/llvm-symbolizer
-          LSAN_OPTIONS: suppressions=/tmp/suppr.txt
-        run: |
-          echo "leak:mysql_server_init" > /tmp/suppr.txt
-          cargo +stable -Z build-std test --manifest-path diesel/Cargo.toml --no-default-features --features "mysql extras __with_asan_tests" --target x86_64-unknown-linux-gnu
+          BACKEND: ${{ matrix.backend }}
+        run: cargo +stable xtask run-tests "$BACKEND" --sanitizer address --no-example-schema-check
 
   minimal_rust_version:
     name: Check Minimal supported rust version (1.88.0)
