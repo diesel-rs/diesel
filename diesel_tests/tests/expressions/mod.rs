@@ -513,3 +513,29 @@ fn test_operator_precedence() {
 
     assert_eq!(Ok(true), source.first(connection));
 }
+
+#[cfg(feature = "postgres")]
+#[derive(Clone, diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+#[diesel(postgres_type(name = "person\"row", schema = "pg_temp"))]
+struct QualifiedPerson;
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
+fn null_of_casts_null_to_the_named_type() {
+    use diesel::connection::SimpleConnection;
+
+    let connection = &mut connection();
+    connection
+        .batch_execute("CREATE TYPE pg_temp.\"person\"\"row\" AS (name text)")
+        .unwrap();
+    let query = diesel::select(null_of::<QualifiedPerson>().is_null());
+    assert_eq!(
+        diesel::debug_query::<diesel::pg::Pg, _>(&query).to_string(),
+        "SELECT (NULL::\"pg_temp\".\"person\"\"row\" IS NULL) -- binds: []"
+    );
+    assert_eq!(query.get_result::<bool>(connection), Ok(true));
+    assert_eq!(
+        diesel::select(null_of::<sql_types::Integer>()).get_result::<Option<i32>>(connection),
+        Ok(None)
+    );
+}
