@@ -93,6 +93,7 @@ pub mod view {
         }
     }
     impl diesel::internal::table_macro::PlainQuerySource for view {}
+    impl diesel::internal::table_macro::UserQuerySource for view {}
     impl<DB> diesel::query_builder::QueryFragment<DB> for view
     where
         DB: diesel::backend::Backend,
