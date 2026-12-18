@@ -25,18 +25,20 @@ use diesel::result::{DatabaseErrorKind, Error};
 use diesel::sql_types::TypeMetadata;
 use diesel::{ConnectionError, ConnectionResult, QueryResult};
 use futures_core::future::BoxFuture;
-use futures_core::stream::BoxStream;
+use futures_core::stream::{BoxStream, Stream};
 use futures_util::TryFutureExt;
 use futures_util::future::Either;
-use futures_util::stream::TryStreamExt;
 use futures_util::{FutureExt, StreamExt};
+use pin_project_lite::pin_project;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
-use tokio_postgres::Statement;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::types::Type;
+use tokio_postgres::{RowStream, Statement};
 
 pub use self::transaction_builder::TransactionBuilder;
 
@@ -175,7 +177,7 @@ pub struct AsyncPgConnection {
     notification_rx: Option<mpsc::UnboundedReceiver<QueryResult<diesel::pg::PgNotification>>>,
     shutdown_channel: Option<oneshot::Sender<()>>,
     // a sync mutex is fine here as we only hold it for a really short time
-    instrumentation: Arc<std::sync::Mutex<DynInstrumentation>>,
+    instrumentation: SharedInstrumentation,
 }
 
 impl SimpleAsyncConnection for AsyncPgConnection {
@@ -280,7 +282,7 @@ impl AsyncConnection for AsyncPgConnection {
         instrumentation.on_connection_event(InstrumentationEvent::start_establish_connection(
             database_url,
         ));
-        let instrumentation = Arc::new(std::sync::Mutex::new(instrumentation));
+        let instrumentation = SharedInstrumentation::new(instrumentation);
         let (client, connection) = tokio_postgres::connect(database_url, tokio_postgres::NoTls)
             .await
             .map_err(ErrorHelper)?;
@@ -292,17 +294,14 @@ impl AsyncConnection for AsyncPgConnection {
             Some(error_rx),
             Some(notification_rx),
             Some(shutdown_tx),
-            Arc::clone(&instrumentation),
+            instrumentation.clone(),
         )
         .await;
 
-        instrumentation
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .on_connection_event(InstrumentationEvent::finish_establish_connection(
-                database_url,
-                r.as_ref().err(),
-            ));
+        instrumentation.record_event(InstrumentationEvent::finish_establish_connection(
+            database_url,
+            r.as_ref().err(),
+        ));
         r
     }
 
@@ -311,18 +310,11 @@ impl AsyncConnection for AsyncPgConnection {
     }
 
     fn instrumentation(&mut self) -> &mut dyn Instrumentation {
-        // there should be no other pending future when this is called
-        // that means there is only one instance of this arc and
-        // we can simply access the inner data
-        if let Some(instrumentation) = Arc::get_mut(&mut self.instrumentation) {
-            &mut **(instrumentation.get_mut().unwrap_or_else(|p| p.into_inner()))
-        } else {
-            panic!("Cannot access shared instrumentation")
-        }
+        self.instrumentation.as_dyn_mut()
     }
 
     fn set_instrumentation(&mut self, instrumentation: impl Instrumentation) {
-        self.instrumentation = Arc::new(std::sync::Mutex::new(instrumentation.into()));
+        self.instrumentation = SharedInstrumentation::new(instrumentation.into());
     }
 
     fn set_prepared_statement_cache_size(&mut self, size: CacheSize) {
@@ -342,13 +334,167 @@ async fn load_prepared(
     conn: &tokio_postgres::Client,
     stmt: Statement,
     binds: Vec<ToSqlHelper>,
-) -> QueryResult<BoxStream<'static, QueryResult<PgRow>>> {
-    let res = conn.query_raw(&stmt, binds).await.map_err(ErrorHelper)?;
+) -> QueryResult<RowStream> {
+    conn.query_raw(&stmt, binds)
+        .await
+        .map_err(ErrorHelper)
+        .map_err(Into::into)
+}
 
-    Ok(res
-        .map_err(|e| diesel::result::Error::from(ErrorHelper(e)))
-        .map_ok(PgRow::new)
-        .boxed())
+/// Shared handle to a connection's `DynInstrumentation`.
+///
+/// `AsyncPgConnection::Stream` is `'static`, so a live row stream can outlive
+/// the `&mut AsyncPgConnection` borrow and retain a clone of this handle.
+/// Callbacks must not synchronously drop or poll another stream belonging to
+/// the same connection, as doing so would re-acquire the same mutex.
+#[derive(Clone)]
+struct SharedInstrumentation(Arc<std::sync::Mutex<DynInstrumentation>>);
+
+impl SharedInstrumentation {
+    fn new(instrumentation: DynInstrumentation) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(instrumentation)))
+    }
+
+    fn as_dyn_mut(&mut self) -> &mut dyn Instrumentation {
+        // When no owned row stream holds a clone, return the underlying
+        // instrumentation directly so callers can still downcast it.
+        // Fall back to the shared wrapper while a stream is still alive so
+        // callers like `AnsiTransactionManager` do not panic; downcasting
+        // returns `None` until all live streams finish or are dropped.
+        // Note: `SharedInstrumentation` never creates `Weak` references.
+        if Arc::strong_count(&self.0) == 1 {
+            let inner = Arc::get_mut(&mut self.0)
+                .expect("Arc is uniquely owned when strong_count == 1 and no Weak exists");
+            &mut **(inner.get_mut().unwrap_or_else(|p| p.into_inner()))
+        } else {
+            self
+        }
+    }
+
+    fn record_event(&self, event: InstrumentationEvent<'_>) {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .on_connection_event(event);
+    }
+}
+
+impl Instrumentation for SharedInstrumentation {
+    fn on_connection_event(&mut self, event: InstrumentationEvent<'_>) {
+        self.record_event(event);
+    }
+}
+
+/// Decides when a successful query reports `FinishQuery`.
+trait FinishOnSuccess: Sized {
+    type Output: Send;
+
+    fn finish_on_success(self, sql: String, instrumentation: SharedInstrumentation)
+    -> Self::Output;
+}
+
+/// `execute` has its complete result once the future resolves.
+impl FinishOnSuccess for usize {
+    type Output = usize;
+
+    fn finish_on_success(
+        self,
+        sql: String,
+        instrumentation: SharedInstrumentation,
+    ) -> Self::Output {
+        instrumentation.record_event(InstrumentationEvent::finish_query(
+            &StrQueryHelper::new(&sql),
+            None,
+        ));
+        self
+    }
+}
+
+/// `load` only has the first response here. Rows, and errors such as a
+/// statement timeout, can still arrive while the stream is read.
+impl FinishOnSuccess for RowStream {
+    type Output = BoxStream<'static, QueryResult<PgRow>>;
+
+    fn finish_on_success(
+        self,
+        sql: String,
+        instrumentation: SharedInstrumentation,
+    ) -> Self::Output {
+        Box::pin(InstrumentedRowStream {
+            inner: self,
+            finish_query: Some(FinishQueryState {
+                sql,
+                instrumentation,
+            }),
+        })
+    }
+}
+
+struct FinishQueryState {
+    sql: String,
+    instrumentation: SharedInstrumentation,
+}
+
+impl FinishQueryState {
+    fn finish(self, error: Option<&Error>) {
+        self.instrumentation
+            .record_event(InstrumentationEvent::finish_query(
+                &StrQueryHelper::new(&self.sql),
+                error,
+            ));
+    }
+}
+
+pin_project! {
+    /// Reports `FinishQuery` once for a `load`: with the first error, at the end
+    /// of the stream, or with no error when dropped before its end.
+    struct InstrumentedRowStream {
+        #[pin]
+        inner: RowStream,
+        finish_query: Option<FinishQueryState>,
+    }
+
+    impl PinnedDrop for InstrumentedRowStream {
+        fn drop(this: Pin<&mut Self>) {
+            // The caller stopped reading before the end of the stream. Skip invoking
+            // user callbacks while unwinding so a callback panic cannot abort the process.
+            if let Some(state) = this.project().finish_query.take()
+                && !std::thread::panicking()
+            {
+                state.finish(None);
+            }
+        }
+    }
+}
+
+impl Stream for InstrumentedRowStream {
+    type Item = QueryResult<PgRow>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.project();
+        let item = std::task::ready!(this.inner.poll_next(cx));
+        let item = match item {
+            Some(Ok(row)) => Some(Ok(PgRow::new(row))),
+            Some(Err(error)) => {
+                let error = Error::from(ErrorHelper(error));
+                if let Some(state) = this.finish_query.take() {
+                    state.finish(Some(&error));
+                }
+                Some(Err(error))
+            }
+            None => {
+                if let Some(state) = this.finish_query.take() {
+                    state.finish(None);
+                }
+                None
+            }
+        };
+        Poll::Ready(item)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
 }
 
 async fn execute_prepared(
@@ -469,9 +615,7 @@ impl AsyncPgConnection {
             None,
             None,
             None,
-            Arc::new(std::sync::Mutex::new(
-                DynInstrumentation::default_instrumentation(),
-            )),
+            SharedInstrumentation::new(DynInstrumentation::default_instrumentation()),
         )
         .await
     }
@@ -492,9 +636,7 @@ impl AsyncPgConnection {
             Some(error_rx),
             Some(notification_rx),
             Some(shutdown_tx),
-            Arc::new(std::sync::Mutex::new(
-                DynInstrumentation::default_instrumentation(),
-            )),
+            SharedInstrumentation::new(DynInstrumentation::default_instrumentation()),
         )
         .await
     }
@@ -504,7 +646,7 @@ impl AsyncPgConnection {
         connection_future: Option<broadcast::Receiver<Arc<tokio_postgres::Error>>>,
         notification_rx: Option<mpsc::UnboundedReceiver<QueryResult<diesel::pg::PgNotification>>>,
         shutdown_channel: Option<oneshot::Sender<()>>,
-        instrumentation: Arc<std::sync::Mutex<DynInstrumentation>>,
+        instrumentation: SharedInstrumentation,
     ) -> ConnectionResult<Self> {
         let mut conn = Self {
             conn,
@@ -550,11 +692,11 @@ impl AsyncPgConnection {
         &'a self,
         query: T,
         callback: fn(&'a tokio_postgres::Client, Statement, Vec<ToSqlHelper>) -> F,
-    ) -> BoxFuture<'a, QueryResult<R>>
+    ) -> BoxFuture<'a, QueryResult<R::Output>>
     where
         T: QueryFragment<diesel::pg::Pg> + QueryId,
         F: Future<Output = QueryResult<R>> + Send + 'a,
-        R: Send,
+        R: Send + FinishOnSuccess,
     {
         self.record_instrumentation(InstrumentationEvent::start_query(&diesel::debug_query(
             &query,
@@ -589,10 +731,10 @@ impl AsyncPgConnection {
         to_sql_result: QueryResult<()>,
         query_builder: PgQueryBuilder,
         bind_data: BindData,
-    ) -> BoxFuture<'a, QueryResult<R>>
+    ) -> BoxFuture<'a, QueryResult<R::Output>>
     where
         F: Future<Output = QueryResult<R>> + Send + 'a,
-        R: Send,
+        R: Send + FinishOnSuccess,
     {
         let raw_connection = &self.conn;
         let stmt_cache = &self.stmt_cache;
@@ -671,7 +813,7 @@ impl AsyncPgConnection {
                     safe_to_cache: is_safe_to_cache_prepared,
                     bind_count: bind_collector.binds.len(),
                 };
-                let instrumentation = Arc::clone(&instrumentation);
+                let instrumentation = instrumentation.clone();
                 stmt_cache
                     .cached_statement_non_generic(
                         query_id,
@@ -683,8 +825,7 @@ impl AsyncPgConnection {
                         &mut move |event: InstrumentationEvent<'_>| {
                             // we wrap this lock into another callback to prevent locking
                             // the instrumentation longer than necessary
-                            instrumentation.lock().unwrap_or_else(|e| e.into_inner())
-                                .on_connection_event(event);
+                            instrumentation.record_event(event);
                         },
                     )
                     .await?
@@ -702,26 +843,26 @@ impl AsyncPgConnection {
                 callback(raw_connection, stmt.clone(), binds).await
             };
             let res = res.await;
-            let mut tm = tm.lock().await;
-            let r = update_transaction_manager_status(res, &mut tm);
-            instrumentation
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .on_connection_event(InstrumentationEvent::finish_query(
-                    &StrQueryHelper::new(&sql),
-                    r.as_ref().err(),
-                ));
-
-            r
+            let res = {
+                let mut tm = tm.lock().await;
+                update_transaction_manager_status(res, &mut tm)
+            };
+            match res {
+                Ok(result) => Ok(result.finish_on_success(sql, instrumentation)),
+                Err(error) => {
+                    instrumentation.record_event(InstrumentationEvent::finish_query(
+                        &StrQueryHelper::new(&sql),
+                        Some(&error),
+                    ));
+                    Err(error)
+                }
+            }
         }
         .boxed()
     }
 
     fn record_instrumentation(&self, event: InstrumentationEvent<'_>) {
-        self.instrumentation
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .on_connection_event(event);
+        self.instrumentation.record_event(event);
     }
 
     /// See Postgres documentation for SQL commands [NOTIFY][] and [LISTEN][]
