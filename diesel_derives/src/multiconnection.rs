@@ -21,7 +21,7 @@ pub fn derive(item: DeriveInput) -> TokenStream {
             })
             .collect::<Vec<_>>();
         let backend = generate_backend(&connection_types, &helper);
-        let query_builder = generate_querybuilder(&connection_types, &helper);
+        let query_builder = generate_querybuilder(&connection_types, &helper.conn_backend);
         let bind_collector = generate_bind_collector(&connection_types, &helper);
         let row = generate_row(&connection_types, &helper);
         let connection = generate_connection_impl(&connection_types, &item.ident, &helper);
@@ -251,9 +251,7 @@ fn generate_connection_impl(
             where
                 T: diesel::query_builder::QueryFragment<Self::Backend> + diesel::query_builder::QueryId,
             {
-                match self {
-                    #(#execute_returning_count_var,)*
-                }
+                self.__diesel_execute_returning_count_erased(erase_query(source))
             }
         })
     };
@@ -325,8 +323,28 @@ fn generate_connection_impl(
                     T: diesel::query_builder::Query + diesel::query_builder::QueryFragment<Self::Backend> + diesel::query_builder::QueryId + 'query,
                     Self::Backend: diesel::expression::QueryMetadata<T::SqlType>,
                 {
+                    self.__diesel_load_erased(erase_query(source))
+                }
+
+            }
+
+            // Not generic over the query: compiled once instead of once per query type
+            impl MultiConnection {
+                fn __diesel_load_erased<'conn, 'query>(
+                    &'conn mut self,
+                    source: Box<dyn diesel::query_builder::QueryFragment<MultiBackend> + 'query>,
+                ) -> diesel::result::QueryResult<super::row::MultiCursor<'conn, 'query>> {
+                     match self {
+                         #(#load_var_impl,)*
+                     }
+                 }
+
+                fn __diesel_execute_returning_count_erased(
+                    &mut self,
+                    source: Box<dyn diesel::query_builder::QueryFragment<MultiBackend> + '_>,
+                ) -> diesel::result::QueryResult<usize> {
                     match self {
-                        #(#load_var_impl,)*
+                        #(#execute_returning_count_var,)*
                     }
                 }
             }
@@ -602,19 +620,27 @@ fn generate_connection_impl(
             }
         }
 
-        impl<T, C> diesel::query_builder::QueryId for SerializedQuery<T, C>
+        // `SerializedQuery` renders its SQL at runtime anyway, so the backend connections
+        // gain nothing from the concrete query type. Boxing it means `load`,
+        // `execute_returning_count`, the statement cache and the bind handling of every
+        // backend are instantiated once per backend, not once per query and backend.
+        #[allow(dead_code)] // unused for async connections
+        fn erase_query<'q, T>(t: T) -> Box<dyn diesel::query_builder::QueryFragment<MultiBackend> + 'q>
         where
-            T: diesel::query_builder::QueryId,
-        {
-            type QueryId = <T as diesel::query_builder::QueryId>::QueryId;
-
-            const HAS_STATIC_QUERY_ID: bool = <T as diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID;
+            T: diesel::query_builder::QueryFragment<MultiBackend> + 'q,
+         {
+            Box::new(t)
         }
 
-        impl<T, C> diesel::query_builder::Query for SerializedQuery<T, C>
-        where
-            T: diesel::query_builder::Query
-        {
+        // The query type is not known after `erase_query`, so there is no static query id:
+        // the statement cache keys prepared statements by their SQL instead.
+        impl<T, C> diesel::query_builder::QueryId for SerializedQuery<T, C> {
+            type QueryId = ();
+
+            const HAS_STATIC_QUERY_ID: bool = false;
+         }
+
+        impl<T, C> diesel::query_builder::Query for SerializedQuery<T, C> {
             // we use untyped here as this does not really matter
             // + that type is supported for all backends
             type SqlType = diesel::sql_types::Untyped;
@@ -1175,6 +1201,18 @@ fn generate_bind_collector(
 
         impl<'a> MultiBindCollector<'a> {
             #(#multi_bind_collector_accessor)*
+
+            // Not generic over the bind type: compiled once instead of once per bind type
+            fn push_serialized_value(
+                &mut self,
+                out: multi_connection_impl::bind_collector::BindValue<'a>,
+                metadata_lookup: &mut (dyn std::any::Any + 'static),
+            ) -> diesel::QueryResult<()> {
+                match self {
+                    #(#push_to_inner_collector)*
+                }
+                Ok(())
+            }
         }
 
         trait PushBoundValueToCollectorDB<DB: diesel::backend::Backend> {
@@ -1350,22 +1388,12 @@ fn generate_bind_collector(
                         // case. Therefore we need to handle that explicitly here.
                         //
                         let metadata = <MultiBackend as diesel::sql_types::HasSqlType<T>>::metadata(metadata_lookup);
-                        match (self, metadata) {
-                            #(#push_null_to_inner_collector)*
-                            _ => {
-                                unreachable!("We have matching metadata")
-                            },
-                        }
-                       return Ok(());
+                        return diesel::query_builder::BindCollector::push_null_value(self, metadata);
                     } else {
                         out.into_inner()
                     }
                 };
-                match self {
-                    #(#push_to_inner_collector)*
-                }
-
-                Ok(())
+                self.push_serialized_value(out, metadata_lookup)
             }
 
             fn push_null_value(&mut self, metadata: super::backend::MultiTypeMetadata) -> diesel::QueryResult<()> {
@@ -1491,13 +1519,8 @@ fn generate_queryfragment_impls(
 
 fn generate_querybuilder(
     connection_types: &[ConnectionVariant],
-    helper: &MultiHelper,
+    conn_backend: &TokenStream,
 ) -> TokenStream {
-    let MultiHelper {
-        multi_conn_helper,
-        conn_backend,
-        ..
-    } = helper;
     let variants = connection_types.iter().map(|c| {
         let ident = c.name;
         let ty = c.ty;
@@ -1634,6 +1657,7 @@ fn generate_querybuilder(
     let insert_values_impl_variants = connection_types.iter().map(|c| {
         let ident = c.name;
         let lower_ident = syn::Ident::new(&ident.to_string().to_lowercase(), c.name.span());
+        let lookup_fn = quote::format_ident!("lookup_{}", lower_ident);
         let ty = c.ty;
         quote::quote! {
             super::backend::MultiBackend::#ident(_) => {
@@ -1643,10 +1667,7 @@ fn generate_querybuilder(
                         super::bind_collector::MultiBindCollector::#lower_ident,
                         super::query_builder::MultiQueryBuilder::#lower_ident,
                         super::backend::MultiBackend::#lower_ident,
-                        |l| {
-                            <#ty as #multi_conn_helper>::from_any(l)
-                                .expect("It's possible to downcast the metadata lookup type to the correct type")
-                        },
+                        super::backend::#lookup_fn,
                     ),
                 )
             }
@@ -2054,6 +2075,7 @@ fn generate_backend(connection_types: &[ConnectionVariant], helper: &MultiHelper
     let query_fragment_impl_variants = connection_types.iter().map(|c| {
         let ident = c.name;
         let lower_ident = syn::Ident::new(&ident.to_string().to_lowercase(), c.name.span());
+        let lookup_fn = quote::format_ident!("lookup_{}", lower_ident);
         let ty = c.ty;
         quote::quote! {
             super::backend::MultiBackend::#ident(_) => {
@@ -2063,10 +2085,7 @@ fn generate_backend(connection_types: &[ConnectionVariant], helper: &MultiHelper
                         super::bind_collector::MultiBindCollector::#lower_ident,
                         super::query_builder::MultiQueryBuilder::#lower_ident,
                         super::backend::MultiBackend::#lower_ident,
-                        |l| {
-                            <#ty as #multi_conn_helper>::from_any(l)
-                                .expect("It's possible to downcast the metadata lookup type to the correct type")
-                        },
+                        super::backend::#lookup_fn,
                     ),
                 )
             }
@@ -2093,6 +2112,22 @@ fn generate_backend(connection_types: &[ConnectionVariant], helper: &MultiHelper
 
     });
 
+    // One conversion function per backend. A closure written inside the generic
+    // `walk_variant_ast` would be a new type for every `T`, and with it every
+    // `cast_database` call would be instantiated again.
+    let lookup_fns = connection_types.iter().map(|c| {
+        let ty = c.ty;
+        let lookup_fn = quote::format_ident!("lookup_{}", c.name.to_string().to_lowercase());
+        quote::quote! {
+            pub(super) fn #lookup_fn<'a>(
+                l: &'a mut (dyn std::any::Any + 'static),
+            ) -> &'a mut <<#ty as #conn_backend>::Backend as diesel::sql_types::TypeMetadata>::MetadataLookup {
+                <#ty as #multi_conn_helper>::from_any(l)
+                    .expect("It's possible to downcast the metadata lookup type to the correct type")
+            }
+        }
+    });
+
     let lookup_sql_type_bounds = connection_types.iter().map(|c| {
         let ty = c.ty;
         quote::quote! {
@@ -2104,6 +2139,8 @@ fn generate_backend(connection_types: &[ConnectionVariant], helper: &MultiHelper
         pub enum MultiBackend {
             #(#backend_variants,)*
         }
+
+        #(#lookup_fns)*
 
         impl MultiBackend {
             #(#into_variant_functions)*
