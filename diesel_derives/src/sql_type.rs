@@ -149,7 +149,7 @@ fn pg_tokens(item: &DeriveInput, model: &Model) -> Option<TokenStream> {
         let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
 
         let metadata_fn = match ty {
-            PostgresType::Fixed(oid, array_oid) => quote!(
+            PostgresType::Fixed(oid, array_oid, _) => quote!(
                 fn metadata(_: &mut Self::MetadataLookup) -> diesel::pg::PgTypeMetadata {
                     diesel::pg::PgTypeMetadata::new(#oid, #array_oid)
                 }
@@ -168,7 +168,34 @@ fn pg_tokens(item: &DeriveInput, model: &Model) -> Option<TokenStream> {
             ),
         };
 
+        let (type_name, schema) = match ty {
+            PostgresType::Fixed(_, _, name) => (name.as_ref(), None),
+            PostgresType::Lookup(name, schema) => (Some(name), schema.as_ref()),
+        };
+        let type_name_impl = type_name.map(|name| {
+            let schema = schema.map(|schema| {
+                quote! {
+                    output.push_identifier(#schema)?;
+                    output.push_sql(".");
+                }
+            });
+            quote! {
+                impl #impl_generics diesel::sql_types::PgTypeName
+                    for #struct_name #ty_generics
+                    #where_clause
+                {
+                    fn walk_type_name<__Backend: diesel::backend::Backend>(
+                        mut output: diesel::query_builder::AstPass<'_, '_, __Backend>,
+                    ) -> diesel::QueryResult<()> {
+                        #schema
+                        output.push_identifier(#name)
+                    }
+                }
+            }
+        });
+
         quote! {
+            #type_name_impl
             diesel::internal::derives::sql_type::expand_pg! {
                 impl #impl_generics diesel::sql_types::HasSqlType<#struct_name #ty_generics>
                     for diesel::pg::Pg
