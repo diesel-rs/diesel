@@ -13,7 +13,7 @@ use crate::query_builder::insert_statement::InsertFromSelect;
 use crate::query_builder::limit_clause::LimitClause;
 use crate::query_builder::limit_offset_clause::BoxedCloneLimitOffsetClause;
 use crate::query_builder::offset_clause::OffsetClause;
-use crate::query_builder::order_clause::OrderClause;
+use crate::query_builder::order_clause::{BoxedOrderClause, OrderClause};
 use crate::query_builder::where_clause::{BoxedCloneWhereClause, WhereAnd, WhereOr};
 use crate::query_builder::*;
 use crate::query_dsl::methods::*;
@@ -52,7 +52,7 @@ pub struct BoxedCloneSelectStatement<'a, ST, QS, DB, GB = ()> {
     /// The where clause of the query
     where_clause: BoxedCloneWhereClause<'a, DB>,
     /// The order clause of the query
-    order: Option<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>,
+    order: BoxedOrderClause<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>,
     /// The combined limit/offset clause of the query
     limit_offset: BoxedCloneLimitOffsetClause<'a, DB>,
     /// The group by clause of the query
@@ -69,7 +69,7 @@ impl<ST, QS: Clone, DB, GB> Clone for BoxedCloneSelectStatement<'_, ST, QS, DB, 
             from: self.from.clone(),
             distinct: Arc::clone(&self.distinct),
             where_clause: self.where_clause.clone(),
-            order: self.order.as_ref().map(Arc::clone),
+            order: self.order.clone(),
             limit_offset: self.limit_offset.clone(),
             group_by: Arc::clone(&self.group_by),
             having: Arc::clone(&self.having),
@@ -85,7 +85,7 @@ impl<'a, ST, QS: QuerySource, DB, GB> BoxedCloneSelectStatement<'a, ST, FromClau
         from: FromClause<QS>,
         distinct: Arc<dyn QueryFragment<DB> + Send + Sync + 'a>,
         where_clause: BoxedCloneWhereClause<'a, DB>,
-        order: Option<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>,
+        order: BoxedOrderClause<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>,
         limit_offset: BoxedCloneLimitOffsetClause<'a, DB>,
         group_by: G,
         having: Arc<dyn QueryFragment<DB> + Send + Sync + 'a>,
@@ -121,7 +121,7 @@ impl<'a, ST, DB, GB> BoxedCloneSelectStatement<'a, ST, NoFromClause, DB, GB> {
         from: NoFromClause,
         distinct: Arc<dyn QueryFragment<DB> + Send + Sync + 'a>,
         where_clause: BoxedCloneWhereClause<'a, DB>,
-        order: Option<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>,
+        order: BoxedOrderClause<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>,
         limit_offset: BoxedCloneLimitOffsetClause<'a, DB>,
         group_by: G,
         having: Arc<dyn QueryFragment<DB> + Send + Sync + 'a>,
@@ -198,13 +198,7 @@ impl<'a, ST, QS, DB, GB> BoxedCloneQueryHelper<'a, QS, DB>
         where_clause_handler(&self.where_clause, out.reborrow())?;
         self.group_by.walk_ast(out.reborrow())?;
         self.having.walk_ast(out.reborrow())?;
-
-        if let Some(ref order) = self.order
-            && !order.is_noop(out.backend())?
-        {
-            out.push_sql(" ORDER BY ");
-            order.walk_ast(out.reborrow())?;
-        }
+        self.order.walk_ast(out.reborrow())?;
         self.limit_offset.walk_ast(out.reborrow())?;
         Ok(())
     }
@@ -466,17 +460,14 @@ where
 impl<'a, ST, QS, DB, Order, GB> ThenOrderDsl<Order>
     for BoxedCloneSelectStatement<'a, ST, FromClause<QS>, DB, GB>
 where
-    DB: Backend + 'a,
+    DB: Backend,
     QS: QuerySource,
     Order: QueryFragment<DB> + AppearsOnTable<QS> + Send + Sync + 'a,
 {
     type Output = Self;
 
     fn then_order_by(mut self, order: Order) -> Self::Output {
-        self.order = match self.order {
-            Some(old) => Some(Arc::new((old, order))),
-            None => Some(Arc::new(order)),
-        };
+        self.order.push(Arc::new(order));
         self
     }
 }
@@ -653,5 +644,142 @@ mod tests {
 
         #[cfg(feature = "mariadb")]
         assert_boxed_query_send!(crate::mariadb::Mariadb);
+    }
+
+    #[diesel_test_helper::test]
+    fn then_order_by_walks_linearly() {
+        use crate::backend::Backend;
+        use crate::expression::{AppearsOnTable, Expression};
+        use crate::query_builder::{AstPass, QueryBuilder, QueryFragment};
+        use crate::result::QueryResult;
+        use alloc::sync::Arc;
+        use core::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingOrder {
+            visits: Arc<AtomicUsize>,
+            sql: &'static str,
+        }
+
+        impl Expression for CountingOrder {
+            type SqlType = crate::sql_types::Integer;
+        }
+
+        impl AppearsOnTable<users::table> for CountingOrder {}
+
+        impl<DB: Backend> QueryFragment<DB> for CountingOrder {
+            fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
+                self.visits.fetch_add(1, Ordering::Relaxed);
+                if !self.sql.is_empty() {
+                    out.push_sql(self.sql);
+                }
+                Ok(())
+            }
+        }
+
+        macro_rules! assert_walks_linearly {
+            ($backend:ty, $expected_prefix:expr) => {{
+                let visits = Arc::new(AtomicUsize::new(0));
+                let n = 100;
+                let mut query = users::table.select(users::id).into_boxed_clone::<$backend>();
+                for _ in 0..n {
+                    query = query.then_order_by(CountingOrder {
+                        visits: Arc::clone(&visits),
+                        sql: "1",
+                    });
+                }
+
+                let mut qb = <$backend as Backend>::QueryBuilder::default();
+                QueryFragment::<$backend>::to_sql(&query, &mut qb, &<$backend>::default()).unwrap();
+
+                // Each clause should be visited at most twice per pass (once for is_noop, once for SQL).
+                assert_eq!(visits.load(Ordering::Relaxed), 2 * n);
+                let sql = qb.finish();
+                assert!(sql.starts_with($expected_prefix));
+                assert_eq!(sql.matches('1').count(), n);
+            }};
+        }
+
+        #[cfg(feature = "postgres_backend")]
+        assert_walks_linearly!(
+            crate::pg::Pg,
+            r#"SELECT "users"."id" FROM "users" ORDER BY "#
+        );
+
+        #[cfg(feature = "__sqlite-shared")]
+        assert_walks_linearly!(
+            crate::sqlite::Sqlite,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
+
+        #[cfg(feature = "mysql_backend")]
+        assert_walks_linearly!(
+            crate::mysql::Mysql,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
+
+        #[cfg(feature = "mariadb_backend")]
+        assert_walks_linearly!(
+            crate::mariadb::Mariadb,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
+    }
+
+    #[diesel_test_helper::test]
+    fn then_order_by_clone_independence() {
+        macro_rules! assert_clone_independence {
+            ($backend:ty, $quote:expr, $p1:expr) => {{
+                let q = $quote;
+                let base = users::table
+                    .select(users::id)
+                    .into_boxed_clone::<$backend>()
+                    .then_order_by(users::id.asc());
+                let branch_a = base.clone().then_order_by(users::id.desc());
+                let branch_b = base.then_order_by(users::id.eq(1));
+
+                assert_eq!(
+                    crate::debug_query(&branch_a).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, {q}users{q}.{q}id{q} DESC -- binds: []"
+                    )
+                );
+                assert_eq!(
+                    crate::debug_query(&branch_b).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, ({q}users{q}.{q}id{q} = {}) -- binds: [1]",
+                        $p1
+                    )
+                );
+
+                // Cloning from a Multiple state keeps further then_order_by calls independent
+                let branch_a1 = branch_a.clone().then_order_by(users::id.eq(2));
+                let branch_a2 = branch_a.then_order_by(users::id.eq(3));
+                assert_eq!(
+                    crate::debug_query(&branch_a1).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, {q}users{q}.{q}id{q} DESC, ({q}users{q}.{q}id{q} = {}) -- binds: [2]",
+                        $p1
+                    )
+                );
+                assert_eq!(
+                    crate::debug_query(&branch_a2).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, {q}users{q}.{q}id{q} DESC, ({q}users{q}.{q}id{q} = {}) -- binds: [3]",
+                        $p1
+                    )
+                );
+            }};
+        }
+
+        #[cfg(feature = "postgres_backend")]
+        assert_clone_independence!(crate::pg::Pg, '"', "$1");
+
+        #[cfg(feature = "__sqlite-shared")]
+        assert_clone_independence!(crate::sqlite::Sqlite, '`', "?");
+
+        #[cfg(feature = "mysql_backend")]
+        assert_clone_independence!(crate::mysql::Mysql, '`', "?");
+
+        #[cfg(feature = "mariadb_backend")]
+        assert_clone_independence!(crate::mariadb::Mariadb, '`', "?");
     }
 }
