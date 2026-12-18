@@ -4,6 +4,7 @@ use std::fmt::Display;
 use clap::{Parser, ValueEnum};
 
 mod clippy;
+mod compile_tests;
 mod semver_checks;
 mod tests;
 mod tidy;
@@ -29,6 +30,11 @@ enum Commands {
     /// This command will execute `cargo semver-checks` to verify that
     /// no breaking changes are included
     SemverChecks(semver_checks::SemverArgs),
+    /// Run the compile tests in `diesel_compile_tests`
+    ///
+    /// These check the error messages diesel emits for code that should
+    /// not compile. Use `--bless` to update the expected output
+    CompileTests(compile_tests::CompileTestArgs),
 }
 
 impl Commands {
@@ -38,6 +44,7 @@ impl Commands {
             Commands::Clippy(clippy) => clippy.run(),
             Commands::Tidy(tidy) => tidy.run(),
             Commands::SemverChecks(semver) => semver.run(),
+            Commands::CompileTests(compile_tests) => compile_tests.run(),
         }
     }
 }
