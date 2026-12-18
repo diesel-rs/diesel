@@ -1,3 +1,4 @@
+pub(crate) use self::private::ValidJoinOn;
 use super::{AppearsInFromClause, Plus, QueryRelation};
 use crate::backend::Backend;
 use crate::backend::DieselReserveSpecialization;
@@ -104,7 +105,7 @@ impl<Left, Right> QuerySource for Join<Left, Right, Inner>
 where
     Left: QuerySource + AppendSelection<Right::DefaultSelection>,
     Right: QuerySource,
-    Left::Output: AppearsOnTable<Self>,
+    Left::Output: Expression,
     Self: Clone,
 {
     type FromClause = Self;
@@ -134,7 +135,7 @@ impl<Left, Right> QuerySource for Join<Left, Right, LeftOuter>
 where
     Left: QuerySource + AppendSelection<Nullable<Right::DefaultSelection>>,
     Right: QuerySource,
-    Left::Output: AppearsOnTable<Self>,
+    Left::Output: Expression,
     Self: Clone,
 {
     type FromClause = Self;
@@ -172,7 +173,7 @@ impl<DB: Backend> nodes::MiddleFragment<DB> for OnKeyword {
 impl<Join, On> QuerySource for JoinOn<Join, On>
 where
     Join: QuerySource,
-    On: AppearsOnTable<Join::FromClause> + Clone,
+    On: Expression + Clone,
     On::SqlType: BoolOrNullableBool,
     Join::DefaultSelection: SelectableExpression<Self>,
 {
@@ -449,9 +450,12 @@ impl<T: QueryRelation> ToInnerJoin for T {
 
 mod private {
     use crate::backend::Backend;
+    use crate::expression::nullable::Nullable;
     use crate::expression::{Expression, ValidGrouping};
     use crate::query_builder::{AstPass, QueryFragment, SelectClauseExpression};
-    use crate::{AppearsOnTable, QueryResult, SelectableExpression};
+    use crate::{AppearsOnTable, QueryResult, QuerySource, SelectableExpression};
+
+    use super::{AppendSelection, Inner, Join, JoinOn, LeftOuter};
 
     #[derive(Debug, crate::query_builder::QueryId, Copy, Clone)]
     pub struct SkipSelectableExpressionBoundCheckWrapper<T>(pub(super) T);
@@ -516,5 +520,37 @@ mod private {
         fn tuple_append(self, right: Selection) -> Self::Output {
             self.0.tuple_append(right)
         }
+    }
+
+    pub trait AppendJoinSelection<Left, Right> {
+        type Output;
+    }
+
+    impl<Left, Right> AppendJoinSelection<Left, Right> for Inner
+    where
+        Right: QuerySource,
+        Left: AppendSelection<Right::DefaultSelection>,
+    {
+        type Output = Left::Output;
+    }
+
+    impl<Left, Right> AppendJoinSelection<Left, Right> for LeftOuter
+    where
+        Right: QuerySource,
+        Left: AppendSelection<Nullable<Right::DefaultSelection>>,
+    {
+        type Output = Left::Output;
+    }
+
+    pub trait ValidJoinOn {}
+
+    impl<Left, Right, J, On> ValidJoinOn for JoinOn<Join<Left, Right, J>, On>
+    where
+        Left: QuerySource,
+        Right: QuerySource,
+        J: AppendJoinSelection<Left, Right>,
+        J::Output: AppearsOnTable<Join<Left, Right, J>>,
+        On: AppearsOnTable<Join<Left, Right, J>>,
+    {
     }
 }

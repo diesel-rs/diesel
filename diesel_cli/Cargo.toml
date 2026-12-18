@@ -1,6 +1,6 @@
 [package]
 name = "diesel_cli"
-version = "2.4.0"
+version = "2.4.1"
 license = "MIT OR Apache-2.0"
 description = "Provides the CLI for the Diesel crate"
 readme = "README.md"
@@ -21,6 +21,7 @@ include = [
     "src/infer_schema_internals/load_foreign_keys.sql",
     "src/setup_sql/postgres/initial_setup/down.sql",
     "src/setup_sql/postgres/initial_setup/up.sql",
+    "src/infer_schema_internals/load_materialized_view_columns.sql",
 ]
 
 [package.metadata.wix]

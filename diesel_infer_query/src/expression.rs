@@ -27,13 +27,13 @@ pub(crate) fn infer_expr(
                     .values()
                     .next()
                     .expect("We checked there is only one value");
+                let via_left_join = table.contains_left_join(query_source_lookup)?;
                 Ok(Expression::Field {
                     schema: table.schema.map(|s| s.to_owned()),
                     query_source: table.name.map(|s| s.to_owned()),
                     field_name: id.value.clone(),
                     source_id: table.source_id,
-                    // no joins here so we should be fine
-                    via_left_join: false,
+                    via_left_join,
                 })
             } else {
                 Err(Error::UnsupportedSql {

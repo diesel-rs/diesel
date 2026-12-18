@@ -26,6 +26,8 @@ mod owned_row;
 mod pragmas;
 mod raw;
 mod row;
+#[cfg(all(test, not(miri)))]
+mod sensitive;
 mod serialized_database;
 pub(in crate::sqlite) mod sqlite_blob;
 mod sqlite_value;
@@ -54,7 +56,7 @@ pub use self::trace::{SqliteTraceEvent, SqliteTraceFlags};
 pub use self::update_hook::{
     SqliteChangeEvent, SqliteChangeOp, SqliteChangeOps, SqliteUpdateRouter,
 };
-use super::{BorrowedSqliteConnection, SqliteAggregateFunction};
+use super::{BorrowedSqliteConnection, SqliteAggregateFunction, SqliteWindowFunction};
 use crate::connection::instrumentation::{DynInstrumentation, StrQueryHelper};
 use crate::connection::statement_cache::StatementCache;
 use crate::connection::*;
@@ -66,6 +68,7 @@ use crate::sqlite::Sqlite;
 #[cfg(not(miri))]
 use alloc::string::String;
 use core::ffi as libc;
+use core::ffi::CStr;
 use core::num::NonZeroI64;
 
 /// Connections for the SQLite backend. Unlike other backends, SQLite supported
@@ -226,21 +229,7 @@ unsafe impl Send for SqliteConnection {}
 
 impl SimpleConnection for SqliteConnection {
     fn batch_execute(&mut self, query: &str) -> QueryResult<()> {
-        self.instrumentation
-            .on_connection_event(InstrumentationEvent::StartQuery {
-                query: &StrQueryHelper::new(query),
-            });
-        let resp = self.raw_connection.exec(query);
-        self.instrumentation
-            .on_connection_event(InstrumentationEvent::FinishQuery {
-                query: &StrQueryHelper::new(query),
-                error: resp.as_ref().err(),
-            });
-        if resp.is_err() && self.raw_connection.is_autocommit() {
-            // SQLite ends the transaction on some failures, e.g. an aborting commit hook.
-            self.transaction_state.status = TransactionManagerStatus::Valid(Default::default());
-        }
-        resp
+        self.batch_execute_with_diagnostics(query, |connection| connection.exec(query))
     }
 }
 
@@ -263,8 +252,9 @@ impl Connection for SqliteConnection {
     /// make sure to read the following notes:
     ///
     /// * The database is stored in memory by default.
-    /// * With `sqlite-wasm-rs` 0.6, enable its `wasm-bindgen` feature to use the
+    /// * With `sqlite-wasm-rs` 0.6 and 0.7, enable its `wasm-bindgen` feature to use the
     ///   built-in host functions, or provide your own.
+    /// * With `sqlite-wasm-rs` 0.7, keep its default `bindings` feature enabled.
     /// * Persistent VFS (Virtual File Systems) is optional,
     ///   see <https://github.com/Spxg/sqlite-wasm-rs> for details
     fn establish(database_url: &str) -> ConnectionResult<Self> {
@@ -300,6 +290,10 @@ impl Connection for SqliteConnection {
         Self: Sized,
     {
         &mut self.transaction_state
+    }
+
+    fn has_open_database_transaction(&self) -> bool {
+        self.in_transaction()
     }
 
     fn instrumentation(&mut self) -> &mut dyn Instrumentation {
@@ -516,6 +510,89 @@ impl SqliteConnection {
         NonZeroI64::new(self.raw_connection.last_insert_rowid())
     }
 
+    /// Returns whether SQLite has a transaction open on this connection,
+    /// which is the case whenever [autocommit mode] is disabled.
+    ///
+    /// The answer comes from SQLite itself, so it also covers transactions
+    /// opened or closed by SQL text such as `BEGIN`, `SAVEPOINT` or `COMMIT`,
+    /// and transactions SQLite rolled back on its own. Diesel's transaction
+    /// manager does not track those.
+    ///
+    /// [autocommit mode]: https://www.sqlite.org/c3ref/get_autocommit.html
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// # include!("../../doctest_setup.rs");
+    /// # fn main() {
+    /// #     run_test().unwrap();
+    /// # }
+    /// # fn run_test() -> QueryResult<()> {
+    /// use diesel::connection::SimpleConnection;
+    /// let conn = &mut SqliteConnection::establish(":memory:").unwrap();
+    /// assert!(!conn.in_transaction());
+    /// conn.batch_execute("BEGIN")?;
+    /// assert!(conn.in_transaction());
+    /// conn.batch_execute("COMMIT")?;
+    /// assert!(!conn.in_transaction());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn in_transaction(&self) -> bool {
+        !self.raw_connection.is_autocommit()
+    }
+
+    /// Runs uncached SQL to completion, reporting it to instrumentation and in error messages only as `[REDACTED]` while keeping authorization and error kinds.
+    ///
+    /// [`on_trace`](Self::on_trace) and [`on_authorize`](Self::on_authorize) callbacks still see the SQL, and erasing `query` afterwards is up to its owner.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if SQLite rejects execution.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use diesel::Connection;
+    /// # use diesel::sqlite::SqliteConnection;
+    /// # fn main() -> diesel::QueryResult<()> {
+    /// let mut connection = SqliteConnection::establish(":memory:").unwrap();
+    /// connection.batch_execute_sensitive(c"PRAGMA key = 'example'")?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn batch_execute_sensitive(&mut self, query: &CStr) -> QueryResult<()> {
+        self.batch_execute_with_diagnostics("[REDACTED]", |connection| {
+            connection.exec_sensitive(query)
+        })
+    }
+
+    fn batch_execute_with_diagnostics(
+        &mut self,
+        diagnostic_query: &str,
+        execute: impl FnOnce(&RawConnection) -> QueryResult<()>,
+    ) -> QueryResult<()> {
+        if self.transaction_state.status.is_rolled_back_by_database() {
+            return Err(Error::TransactionRolledBackByDatabase);
+        }
+        let diagnostic_query = StrQueryHelper::new(diagnostic_query);
+        self.instrumentation
+            .on_connection_event(InstrumentationEvent::StartQuery {
+                query: &diagnostic_query,
+            });
+        let result = execute(&self.raw_connection);
+        self.instrumentation
+            .on_connection_event(InstrumentationEvent::FinishQuery {
+                query: &diagnostic_query,
+                error: result.as_ref().err(),
+            });
+        // SQLite ends the transaction on some failures, e.g. an aborting commit hook.
+        if result.is_err() && self.raw_connection.is_autocommit() {
+            self.transaction_state.status.set_rolled_back_by_database();
+        }
+        result
+    }
+
     fn transaction_sql<T, E, F>(&mut self, f: F, sql: &str) -> Result<T, E>
     where
         F: FnOnce(&mut Self) -> Result<T, E>,
@@ -541,6 +618,9 @@ impl SqliteConnection {
     where
         T: QueryFragment<Sqlite> + QueryId + 'query,
     {
+        if self.transaction_state.status.is_rolled_back_by_database() {
+            return Err(Error::TransactionRolledBackByDatabase);
+        }
         self.instrumentation
             .on_connection_event(InstrumentationEvent::StartQuery {
                 query: &crate::debug_query(&source),
@@ -567,7 +647,12 @@ impl SqliteConnection {
             }
         };
 
-        StatementUse::bind(statement, source, &mut *self.instrumentation)
+        StatementUse::bind(
+            statement,
+            source,
+            &mut *self.instrumentation,
+            &mut self.transaction_state,
+        )
     }
 
     /// Serialize the current SQLite database into a byte buffer.
@@ -578,8 +663,9 @@ impl SqliteConnection {
     /// # Returns
     ///
     /// This function returns a [`SerializedDatabase`] wrapping the serialized
-    /// bytes. If SQLite fails to allocate the buffer holding them, the failure
-    /// is reported by [`SerializedDatabase::try_as_slice`].
+    /// bytes. If SQLite fails to read the database (for example because another
+    /// connection locks it) or to allocate the buffer holding the bytes, the
+    /// failure is reported by [`SerializedDatabase::try_as_slice`].
     pub fn serialize_database_to_buffer(&mut self) -> SerializedDatabase {
         self.raw_connection.serialize()
     }
@@ -825,8 +911,19 @@ impl SqliteConnection {
     }
 }
 
-fn error_message(err_code: libc::c_int) -> &'static str {
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+pub(in crate::sqlite) fn error_message(err_code: libc::c_int) -> &'static str {
     ffi::code_to_str(err_code)
+}
+
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
+#[allow(unsafe_code)]
+pub(in crate::sqlite) fn error_message(err_code: libc::c_int) -> &'static str {
+    // SAFETY: `sqlite3_errstr` accepts any code and never returns NULL. It returns a
+    // NUL-terminated string in static storage, "unknown error" for codes it does not know,
+    // that SQLite never mutates or frees, so the borrow can be `'static`.
+    let message = unsafe { core::ffi::CStr::from_ptr(ffi::sqlite3_errstr(err_code)) };
+    message.to_str().unwrap_or("unknown error")
 }
 
 /// Leaves a cached statement unreset after a failed step, so finalizing it fails.
@@ -879,7 +976,7 @@ mod tests {
     use crate::prelude::*;
     use crate::sql_types::{Integer, Text};
     #[cfg(not(miri))]
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
 
     fn connection() -> SqliteConnection {
         SqliteConnection::establish(":memory:").unwrap()
@@ -924,6 +1021,104 @@ mod tests {
             .get_result(connection)
             .unwrap();
         assert_eq!(count, 1);
+    }
+
+    #[diesel_test_helper::test]
+    fn in_transaction_follows_transaction_control_sql() {
+        let connection = &mut connection();
+        assert!(!connection.in_transaction());
+
+        connection.batch_execute("BEGIN").unwrap();
+        assert!(connection.in_transaction());
+        connection.batch_execute("COMMIT").unwrap();
+        assert!(!connection.in_transaction());
+
+        // The query DSL cannot express transaction control, and the prepared
+        // statement path is the one under test here.
+        crate::sql_query("BEGIN").execute(connection).unwrap();
+        assert!(connection.in_transaction());
+        crate::sql_query("ROLLBACK").execute(connection).unwrap();
+        assert!(!connection.in_transaction());
+
+        connection.batch_execute("SAVEPOINT outer_sp").unwrap();
+        assert!(connection.in_transaction());
+        connection.batch_execute("ROLLBACK TO outer_sp").unwrap();
+        assert!(connection.in_transaction());
+        connection.batch_execute("RELEASE outer_sp").unwrap();
+        assert!(!connection.in_transaction());
+    }
+
+    // The failing statement makes Diesel read SQLite's error message, which miri
+    // cannot track when running with a native libsqlite3 (`-Zmiri-native-lib`).
+    #[cfg(not(miri))]
+    #[diesel_test_helper::test]
+    fn in_transaction_is_false_after_sqlite_rolls_back() {
+        let connection = &mut connection();
+        connection
+            .batch_execute(
+                "CREATE TABLE unique_value(value INTEGER UNIQUE ON CONFLICT ROLLBACK);
+                 INSERT INTO unique_value VALUES (1);
+                 BEGIN",
+            )
+            .unwrap();
+        assert!(connection.in_transaction());
+
+        assert!(
+            connection
+                .batch_execute("INSERT INTO unique_value VALUES (1)")
+                .is_err()
+        );
+        assert!(!connection.in_transaction());
+    }
+
+    #[diesel_test_helper::test]
+    fn in_transaction_follows_managed_transactions() {
+        let connection = &mut connection();
+
+        connection
+            .transaction::<_, Error, _>(|connection| {
+                assert!(connection.in_transaction());
+                connection.transaction::<_, Error, _>(|connection| {
+                    assert!(connection.in_transaction());
+                    Ok(())
+                })?;
+                assert!(connection.in_transaction());
+                Ok(())
+            })
+            .unwrap();
+        assert!(!connection.in_transaction());
+
+        let result = connection.transaction::<(), _, _>(|connection| {
+            assert!(connection.in_transaction());
+            Err(Error::RollbackTransaction)
+        });
+        assert_eq!(result, Err(Error::RollbackTransaction));
+        assert!(!connection.in_transaction());
+    }
+
+    #[diesel_test_helper::test]
+    fn is_broken_with_an_open_transaction_unless_it_is_a_test_transaction() {
+        fn is_broken(connection: &mut SqliteConnection) -> bool {
+            AnsiTransactionManager::is_broken_transaction_manager(connection)
+        }
+
+        let connection = &mut connection();
+        assert!(!is_broken(connection));
+
+        connection.batch_execute("BEGIN").unwrap();
+        assert!(is_broken(connection));
+        connection.batch_execute("COMMIT").unwrap();
+        assert!(!is_broken(connection));
+
+        connection.batch_execute("SAVEPOINT outer_sp").unwrap();
+        assert!(is_broken(connection));
+        connection.batch_execute("RELEASE outer_sp").unwrap();
+        assert!(!is_broken(connection));
+
+        connection.begin_test_transaction().unwrap();
+        assert!(!is_broken(connection));
+        connection.batch_execute("SAVEPOINT inner_sp").unwrap();
+        assert!(!is_broken(connection));
     }
 
     #[diesel_test_helper::test]
@@ -1279,6 +1474,46 @@ mod tests {
         assert!(serialized.try_as_slice().unwrap().is_empty());
     }
 
+    #[cfg(not(any(all(target_family = "wasm", target_os = "unknown"), miri)))]
+    #[diesel_test_helper::test]
+    fn database_serialize_reports_a_locked_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("serialize.db");
+        let path = path.to_str().unwrap();
+        let conn = &mut SqliteConnection::establish(path).unwrap();
+        conn.batch_execute("CREATE TABLE serialize_notes (id INTEGER PRIMARY KEY)")
+            .unwrap();
+
+        // A second connection holds an exclusive lock (rollback journal mode).
+        let other = &mut SqliteConnection::establish(path).unwrap();
+        other.batch_execute("BEGIN EXCLUSIVE").unwrap();
+
+        let serialized = conn.serialize_database_to_buffer();
+        let error = serialized.try_as_slice().unwrap_err();
+
+        assert_eq!(format_error(&error), "database is locked");
+        let crate::result::Error::DatabaseError(_, info) = &error else {
+            panic!("expected a database error, got {error:?}");
+        };
+        assert_eq!(info.native_code(), Some(ffi::SQLITE_BUSY));
+
+        #[cfg(feature = "std")]
+        {
+            let payload = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+                core::hint::black_box(serialized.len());
+            }))
+            .expect_err("accessing a failed serialization did not panic");
+            let message = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .unwrap_or_default();
+            assert_eq!(
+                message,
+                "Cannot access the serialized database: database is locked"
+            );
+        }
+    }
+
     #[cfg(all(
         feature = "std",
         not(all(target_family = "wasm", target_os = "unknown")),
@@ -1293,7 +1528,7 @@ mod tests {
         use super::super::{SerializedDatabase, ffi};
         use crate::connection::{Connection, SimpleConnection};
         use crate::sqlite::SqliteConnection;
-        use crate::test_helpers::format_error;
+        use crate::util::format_error;
 
         const MIN_DATABASE_BYTES: i64 = 1_048_576;
 
@@ -1390,7 +1625,7 @@ mod tests {
         use crate::connection::{Connection, SimpleConnection};
         use crate::query_dsl::RunQueryDsl;
         use crate::sqlite::{AuthorizerContext, AuthorizerDecision, SqliteConnection};
-        use crate::test_helpers::format_error;
+        use crate::util::format_error;
 
         #[track_caller]
         fn assert_no_panic_output(stderr: &str, table_name: &str) {
@@ -1687,6 +1922,74 @@ mod tests {
             .execute(conn)
             .unwrap();
         assert_eq!(conn.last_insert_rowid(), NonZeroI64::new(1));
+    }
+
+    // Reads the statement status through the native library.
+    #[cfg(not(miri))] // ffi call
+    #[diesel_test_helper::test]
+    #[allow(unsafe_code)]
+    fn cached_statement_with_limit_bind_is_not_reprepared() {
+        diesel::table! {
+            reprepare_test (id) {
+                id -> Integer,
+                value -> Integer,
+            }
+        }
+
+        // SQLite 3.48.0 to 3.54.0 prepare a statement again each time a new
+        // value is bound to `LIMIT ?`. Diesel cannot prevent that.
+        // SAFETY: `sqlite3_libversion_number` has no preconditions.
+        let version = unsafe { ffi::sqlite3_libversion_number() };
+        if (3_048_000..3_054_001).contains(&version) {
+            return;
+        }
+
+        let conn = &mut connection();
+        conn.batch_execute(
+            "CREATE TABLE reprepare_test (id INTEGER PRIMARY KEY, value INTEGER NOT NULL);
+             INSERT INTO reprepare_test VALUES (1, 10), (2, 20), (3, 30);",
+        )
+        .unwrap();
+
+        // `first()` binds the limit as a parameter: `... WHERE id = ? LIMIT ?`
+        let run_first = |conn: &mut SqliteConnection| {
+            let row: (i32, i32) = reprepare_test::table.find(2).first(conn).unwrap();
+            assert_eq!(row, (2, 20));
+        };
+        // Sums the reprepare counters of all statements of the connection.
+        // If `reset` is true, it also sets the counters to zero.
+        let reprepares = |conn: &mut SqliteConnection, reset: bool| {
+            let db = conn.raw_connection.internal_connection.as_ptr();
+            let mut count = 0;
+            // SAFETY: `db` is a live connection. `sqlite3_next_stmt` returns
+            // the statements of that connection, which stay alive while `conn` does.
+            unsafe {
+                let mut stmt = ffi::sqlite3_next_stmt(db, core::ptr::null_mut());
+                while !stmt.is_null() {
+                    count += ffi::sqlite3_stmt_status(
+                        stmt,
+                        ffi::SQLITE_STMTSTATUS_REPREPARE,
+                        reset.into(),
+                    );
+                    stmt = ffi::sqlite3_next_stmt(db, stmt);
+                }
+            }
+            count
+        };
+
+        // The first execution prepares and caches the statement. SQLite can
+        // prepare it again when the first values are bound.
+        run_first(conn);
+        reprepares(conn, true);
+
+        for _ in 0..10 {
+            run_first(conn);
+        }
+        assert_eq!(
+            reprepares(conn, false),
+            0,
+            "the cached statement was prepared again"
+        );
     }
 
     #[diesel_test_helper::test]

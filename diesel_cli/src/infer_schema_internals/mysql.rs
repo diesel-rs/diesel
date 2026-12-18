@@ -1,9 +1,11 @@
 use diesel::mysql::{Mysql, MysqlConnection};
+use diesel::sql_types::Bool;
 use diesel::*;
 
 use super::data_structures::*;
 use super::information_schema::DefaultSchema;
 use super::table_data::TableName;
+use crate::print_schema::ColumnSorting;
 
 /// Even though this is using `information_schema`, MySQL needs non-ANSI columns
 /// in order to do this.
@@ -44,13 +46,25 @@ pub fn load_foreign_key_constraints(
     ))
 }
 
+pub fn get_table_data(
+    conn: &mut MysqlConnection,
+    table: &TableName,
+    column_sorting: &ColumnSorting,
+) -> QueryResult<Vec<ColumnInformation>> {
+    let schema_name = super::mysql_like::column_query::get_schema_name(table, conn)?;
+
+    let query = super::mysql_like::column_query::base_query(&table.sql_name, &schema_name).select(
+        super::mysql_like::column_query::select_clause(false.as_sql::<Bool>()),
+    );
+
+    super::mysql_like::get_table_data(conn, column_sorting, query)
+}
+
 #[cfg(test)]
 use super::mysql_like::{
     determine_column_type, determine_type_name, determine_unsigned, get_enum_variants,
-    get_table_comment, get_table_data,
+    get_table_comment,
 };
-#[cfg(test)]
-use crate::print_schema::ColumnSorting;
 
 #[test]
 fn values_which_already_map_to_type_are_returned_unchanged() {
@@ -147,13 +161,14 @@ mod test {
             "id",
             "varchar(255)",
             None,
+            0,
             false,
             Some(255),
             Some("column comment".to_string()),
             false,
         );
         let id_without_comment =
-            ColumnInformation::new("id", "varchar(255)", None, false, Some(255), None, false);
+            ColumnInformation::new("id", "varchar(255)", None, 0, false, Some(255), None, false);
         assert_eq!(
             Ok(vec![id_with_comment]),
             get_table_data(&mut connection, &table_1, &ColumnSorting::OrdinalPosition)

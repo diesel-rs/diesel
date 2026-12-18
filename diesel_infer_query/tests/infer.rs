@@ -146,8 +146,23 @@ fn check_infer<const N: usize>(
     expected: [IsNull; N],
     resolver: impl Into<Resolver>,
 ) {
+    check_infer_with_dialect(
+        def,
+        expected,
+        resolver,
+        diesel_infer_query::Dialect::PostgreSql,
+    );
+}
+
+#[track_caller]
+fn check_infer_with_dialect<const N: usize>(
+    def: &'static str,
+    expected: [IsNull; N],
+    resolver: impl Into<Resolver>,
+    dialect: diesel_infer_query::Dialect,
+) {
     let mut resolver = resolver.into();
-    let res = diesel_infer_query::parse_view_def(def);
+    let res = diesel_infer_query::parse_view_def(def, dialect);
 
     assert!(
         res.is_ok(),
@@ -244,6 +259,36 @@ pub(crate) fn simple_left_join() {
 }
 
 #[test]
+pub(crate) fn duplicate_alias_left_join_unqualified_column() {
+    check_infer_with_dialect(
+        "CREATE VIEW test AS SELECT bv FROM a AS x LEFT JOIN b AS x ON 1 = 0",
+        [IsNull::IsNullable],
+        [
+            ("a", "id", IsNull::NotNullable),
+            ("a", "av", IsNull::NotNullable),
+            ("b", "id", IsNull::NotNullable),
+            ("b", "bv", IsNull::NotNullable),
+        ],
+        diesel_infer_query::Dialect::SQLite,
+    );
+}
+
+#[test]
+pub(crate) fn alias_shadowing_left_joined_table_unqualified_column() {
+    check_infer_with_dialect(
+        "CREATE VIEW test AS SELECT bv FROM a AS b LEFT JOIN b ON 1 = 0",
+        [IsNull::IsNullable],
+        [
+            ("a", "id", IsNull::NotNullable),
+            ("a", "av", IsNull::NotNullable),
+            ("b", "id", IsNull::NotNullable),
+            ("b", "bv", IsNull::NotNullable),
+        ],
+        diesel_infer_query::Dialect::SQLite,
+    );
+}
+
+#[test]
 pub(crate) fn simple_inner_join() {
     check_infer(
         "CREATE VIEW test AS SELECT users.id, posts.id FROM users INNER JOIN posts ON posts.user_id = users.id",
@@ -260,6 +305,15 @@ pub(crate) fn simple_inner_join() {
         [
             ("users", "id", IsNull::NotNullable),
             ("posts", "id", IsNull::NotNullable),
+        ],
+    );
+
+    check_infer(
+        "CREATE VIEW test AS SELECT t.id, u.id FROM t JOIN u ON u.id = 1",
+        [IsNull::NotNullable, IsNull::NotNullable],
+        [
+            ("t", "id", IsNull::NotNullable),
+            ("u", "id", IsNull::NotNullable),
         ],
     );
 }
@@ -407,7 +461,7 @@ fn similar_to() {
 
 #[test]
 fn regexp() {
-    check_infer(
+    check_infer_with_dialect(
         "CREATE VIEW test AS SELECT 'abc' REGEXP 'abc', NULL REGEXP 'abc', 'abc' REGEXP NULL,\
          'abc' RLIKE 'abc', NULL RLIKE 'abc'",
         [
@@ -418,6 +472,7 @@ fn regexp() {
             IsNull::IsNullable,
         ],
         (),
+        diesel_infer_query::Dialect::SQLite,
     )
 }
 
@@ -876,6 +931,7 @@ fn unnamed_derived_expression_is_unresolved() {
     let mut resolver = Resolver::from(());
     let mut view = diesel_infer_query::parse_view_def(
         "CREATE VIEW v AS SELECT s.\"1 + 2\" AS a FROM (SELECT 1 + 2) s",
+        diesel_infer_query::Dialect::PostgreSql,
     )
     .unwrap();
     view.resolve_references(&mut resolver).unwrap();

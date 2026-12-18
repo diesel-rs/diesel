@@ -1,9 +1,13 @@
+use diesel::dsl::sql;
 use diesel::mariadb::{Mariadb, MariadbConnection};
+use diesel::sql_types::Text;
 use diesel::*;
 
 use super::data_structures::*;
 use super::information_schema::DefaultSchema;
 use super::table_data::TableName;
+use crate::infer_schema_internals::mysql_like::information_schema;
+use crate::print_schema::ColumnSorting;
 
 /// Even though this is using `information_schema`, Mariadb needs non-ANSI columns
 /// in order to do this.
@@ -45,13 +49,59 @@ pub fn load_foreign_key_constraints(
     ))
 }
 
+pub fn get_table_data(
+    conn: &mut MariadbConnection,
+    table: &TableName,
+    column_sorting: &ColumnSorting,
+) -> QueryResult<Vec<ColumnInformation>> {
+    use information_schema::check_constraints::dsl::{
+        check_clause, check_constraints, constraint_name, constraint_schema,
+        table_name as cc_table_name,
+    };
+    use information_schema::columns::dsl::{column_name, table_name, table_schema};
+
+    /*
+    In MariaDB, the JSON type is an alias for LONGTEXT with a json_valid(`column_name`) check constraint.
+    Since additional column constraints can overwrite this JSON constraint,
+    and fully parsing constraints to identify JSON columns is outside the scope of this implementation,
+    we check for the constraint named after the column that equals json_valid(`column_name`).
+    MariaDB automatically creates this constraint.
+
+    Relevant Mariadb Issues:
+    https://jira.mariadb.org/browse/MDEV-13916
+    https://jira.mariadb.org/browse/MDEV-39985
+    https://github.com/MariaDB/server/blob/b565b3e7e041c480fd8013e3beec6b99544d6bf8/sql/field.cc#L9280-L9289
+
+    Once https://jira.mariadb.org/browse/MDEV-38740 lands this should be redundant for newer Mariadb Versions.
+    */
+
+    let is_json_expr =
+        check_clause
+            .assume_not_null()
+            .is_not_null()
+            .and(check_clause.assume_not_null().eq(sql::<Text>(
+                "CONCAT('json_valid(`',REPLACE(`columns`.`column_name`,'`','``'),'`)')",
+            )));
+
+    let schema_name = super::mysql_like::column_query::get_schema_name(table, conn)?;
+
+    let query = super::mysql_like::column_query::base_query(&table.sql_name, &schema_name)
+        .left_join(
+            check_constraints.on(cc_table_name
+                .eq(table_name)
+                .and(constraint_schema.eq(table_schema))
+                .and(constraint_name.eq(column_name))),
+        )
+        .select(super::mysql_like::column_query::select_clause(is_json_expr));
+
+    super::mysql_like::get_table_data(conn, column_sorting, query)
+}
+
 #[cfg(test)]
 use super::mysql_like::{
     determine_column_type, determine_type_name, determine_unsigned, get_enum_variants,
-    get_table_comment, get_table_data,
+    get_table_comment,
 };
-#[cfg(test)]
-use crate::print_schema::ColumnSorting;
 
 #[test]
 fn values_which_already_map_to_type_are_returned_unchanged() {
@@ -148,13 +198,14 @@ mod test {
             "id",
             "varchar(255)",
             None,
+            0,
             false,
             Some(255),
             Some("column comment".to_string()),
             false,
         );
         let id_without_comment =
-            ColumnInformation::new("id", "varchar(255)", None, false, Some(255), None, false);
+            ColumnInformation::new("id", "varchar(255)", None, 0, false, Some(255), None, false);
         assert_eq!(
             Ok(vec![id_with_comment]),
             get_table_data(&mut connection, &table_1, &ColumnSorting::OrdinalPosition)
