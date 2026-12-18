@@ -15,25 +15,29 @@ const _: () = {
             <users::r#name as diesel::Expression>::SqlType,
         >,
     {
-        type Values = <(
-            std::option::Option<diesel::dsl::Eq<users::r#id, i32>>,
-            std::option::Option<diesel::dsl::Eq<users::r#name, String>>,
-        ) as diesel::insertable::Insertable<users::table>>::Values;
-        fn values(
-            self,
-        ) -> <(
-            std::option::Option<diesel::dsl::Eq<users::r#id, i32>>,
-            std::option::Option<diesel::dsl::Eq<users::r#name, String>>,
-        ) as diesel::insertable::Insertable<users::table>>::Values {
-            diesel::insertable::Insertable::<
-                users::table,
-            >::values((
-                std::option::Option::Some(
-                    diesel::ExpressionMethods::eq(users::r#id, self.id),
-                ),
-                std::option::Option::Some(
-                    diesel::ExpressionMethods::eq(users::r#name, self.name),
-                ),
+        type Values = diesel::internal::derives::insertable::Values<
+            (
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    users::r#id,
+                    i32,
+                >,
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    users::r#name,
+                    String,
+                >,
+            ),
+            users::table,
+        >;
+        fn values(self) -> Self::Values {
+            diesel::internal::derives::insertable::values_clause((
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    users::r#id,
+                    _,
+                >(std::option::Option::Some(self.id)),
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    users::r#name,
+                    _,
+                >(std::option::Option::Some(self.name)),
             ))
         }
     }
@@ -46,25 +50,29 @@ const _: () = {
             <users::r#name as diesel::Expression>::SqlType,
         >,
     {
-        type Values = <(
-            std::option::Option<diesel::dsl::Eq<users::r#id, &'insert i32>>,
-            std::option::Option<diesel::dsl::Eq<users::r#name, &'insert String>>,
-        ) as diesel::insertable::Insertable<users::table>>::Values;
-        fn values(
-            self,
-        ) -> <(
-            std::option::Option<diesel::dsl::Eq<users::r#id, &'insert i32>>,
-            std::option::Option<diesel::dsl::Eq<users::r#name, &'insert String>>,
-        ) as diesel::insertable::Insertable<users::table>>::Values {
-            diesel::insertable::Insertable::<
-                users::table,
-            >::values((
-                std::option::Option::Some(
-                    diesel::ExpressionMethods::eq(users::r#id, &self.id),
-                ),
-                std::option::Option::Some(
-                    diesel::ExpressionMethods::eq(users::r#name, &self.name),
-                ),
+        type Values = diesel::internal::derives::insertable::Values<
+            (
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    users::r#id,
+                    &'insert i32,
+                >,
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    users::r#name,
+                    &'insert String,
+                >,
+            ),
+            users::table,
+        >;
+        fn values(self) -> Self::Values {
+            diesel::internal::derives::insertable::values_clause((
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    users::r#id,
+                    _,
+                >(std::option::Option::Some(&self.id)),
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    users::r#name,
+                    _,
+                >(std::option::Option::Some(&self.name)),
             ))
         }
     }
