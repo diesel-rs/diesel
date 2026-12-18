@@ -1,4 +1,4 @@
-pub(crate) use self::private::ValidJoinOn;
+pub(crate) use self::private::{ValidJoin, ValidJoinOn};
 use super::{AppearsInFromClause, Plus, QueryRelation};
 use crate::backend::Backend;
 use crate::backend::DieselReserveSpecialization;
@@ -540,6 +540,17 @@ mod private {
         Left: AppendSelection<Nullable<Right::DefaultSelection>>,
     {
         type Output = Left::Output;
+    }
+
+    pub trait ValidJoin {}
+
+    impl<Left, Right, J> ValidJoin for Join<Left, Right, J>
+    where
+        Left: QuerySource,
+        Right: QuerySource,
+        J: AppendJoinSelection<Left, Right>,
+        J::Output: AppearsOnTable<Join<Left, Right, J>>,
+    {
     }
 
     pub trait ValidJoinOn {}
