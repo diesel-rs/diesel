@@ -2,6 +2,7 @@
 //! `Time`, `Datetime` and `Timestamp` fields. It is enabled with the `jiff` feature.
 
 use jiff::civil;
+use jiff::tz::TimeZone;
 
 use super::{MysqlTime, MysqlTimestampType};
 use crate::deserialize::{self, FromSql};
@@ -62,6 +63,21 @@ impl<DB: MysqlLikeBackend> ToSql<Timestamp, DB> for civil::DateTime {
 impl<DB: MysqlLikeBackend> FromSql<Timestamp, DB> for civil::DateTime {
     fn from_sql(bytes: MysqlValue<'_>) -> deserialize::Result<Self> {
         <civil::DateTime as FromSql<Datetime, DB>>::from_sql(bytes)
+    }
+}
+
+impl<DB: MysqlLikeBackend> ToSql<Timestamp, DB> for jiff::Timestamp {
+    fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, DB>) -> serialize::Result {
+        let datetime = self.to_zoned_datetime(TimeZone::UTC).datetime();
+        <civil::DateTime as ToSql<Datetime, DB>>::to_sql(&datetime, &mut out.reborrow())
+    }
+}
+
+impl<DB: MysqlLikeBackend> FromSql<Timestamp, DB> for jiff::Timestamp {
+    fn from_sql(bytes: MysqlValue<'_>) -> deserialize::Result<Self> {
+        let dt = <civil::DateTime as FromSql<Datetime, DB>>::from_sql(bytes)?;
+        let zoned = dt.to_zoned_datetime(TimeZone::UTC)?;
+        Ok(zoned.timestamp())
     }
 }
 
@@ -135,9 +151,9 @@ impl<DB: MysqlLikeBackend> FromSql<Date, DB> for civil::Date {
 
 #[cfg(test)]
 mod tests {
-    use jiff::SignedDuration;
     use jiff::civil::{self, date, datetime, time};
     use jiff::tz::Offset;
+    use jiff::{SignedDuration, TimestampRound};
 
     use crate::dsl::{now, sql};
     use crate::prelude::*;
@@ -298,5 +314,16 @@ mod tests {
             .unwrap();
         let query = select(sql::<Date>("CAST('0000-00-00' AS DATE)"));
         assert!(query.get_result::<civil::Date>(connection).is_err());
+    }
+
+    #[diesel_test_helper::test]
+    fn timestamp_roundtrip() {
+        let connection = &mut connection();
+        let timestamp = jiff::Timestamp::now();
+        let timestamp = timestamp
+            .round(TimestampRound::new().smallest(jiff::Unit::Microsecond))
+            .unwrap();
+        let query = select(timestamp.as_sql::<Timestamp>());
+        assert_eq!(Ok(timestamp), query.get_result(connection));
     }
 }
