@@ -45,12 +45,13 @@ LL | |     <Self as AsQuery>::SqlType: TypedExpressionType,
     |
    ::: ROOT/diesel/src/query_source/rows_from.rs
     |
-LL | /         impl<Members, OrdinalityMode, Argument: Expression>
-LL | |             crate::query_dsl::methods::$trait_name<Argument> for RowsFrom<Members, Ordinal...
+LL | /         impl<Members, LateralScope, OrdinalityMode, Argument: Expression>
+LL | |             crate::query_dsl::methods::$trait_name<Argument>
+LL | |             for RowsFrom<Members, LateralScope, OrdinalityMode>
 LL | |         where
 LL | |             Self: AsQuery,
 LL | |             <Self as AsQuery>::Query: crate::query_dsl::methods::$trait_name<Argument>,
-    | |_______________________________________________________________________________________^ `RowsFrom<Members, OrdinalityMode>` implements `DistinctOnDsl<Argument>`
+    | |_______________________________________________________________________________________^ `RowsFrom<Members, LateralScope, OrdinalityMode>` implements `DistinctOnDsl<Argument>`
 ...
 LL |   delegate_method!(DistinctOnDsl, distinct_on, selection);
     |   ------------------------------------------------------- in this macro invocation
@@ -103,12 +104,13 @@ LL | |     <Self as AsQuery>::SqlType: TypedExpressionType,
     |
    ::: ROOT/diesel/src/query_source/rows_from.rs
     |
-LL | /         impl<Members, OrdinalityMode, Argument: Expression>
-LL | |             crate::query_dsl::methods::$trait_name<Argument> for RowsFrom<Members, Ordinal...
+LL | /         impl<Members, LateralScope, OrdinalityMode, Argument: Expression>
+LL | |             crate::query_dsl::methods::$trait_name<Argument>
+LL | |             for RowsFrom<Members, LateralScope, OrdinalityMode>
 LL | |         where
 LL | |             Self: AsQuery,
 LL | |             <Self as AsQuery>::Query: crate::query_dsl::methods::$trait_name<Argument>,
-    | |_______________________________________________________________________________________^ `RowsFrom<Members, OrdinalityMode>` implements `DistinctOnDsl<Argument>`
+    | |_______________________________________________________________________________________^ `RowsFrom<Members, LateralScope, OrdinalityMode>` implements `DistinctOnDsl<Argument>`
 ...
 LL |   delegate_method!(DistinctOnDsl, distinct_on, selection);
     |   ------------------------------------------------------- in this macro invocation
