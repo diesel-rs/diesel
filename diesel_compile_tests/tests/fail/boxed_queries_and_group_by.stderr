@@ -183,8 +183,8 @@ LL |   impl<F, S, D, W, O, LOf, G, H, Expr> GroupByDsl<Expr> for SelectStatement
     | |
 LL | | where
 LL | |     SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>: SelectQuery,
-LL | |     Expr: Expression + AppearsOnTable<F>,
-    | |_________________________________________^
+LL | |     Expr: Expression + AppearsOnTable<F> + NonAggregate,
+    | |________________________________________________________^
  
     
 error[E0277]: the trait bound `BoxedSelectStatement<'_, _, _, _>: QueryRelation` is not satisfied
