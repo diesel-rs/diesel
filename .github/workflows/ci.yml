@@ -406,7 +406,7 @@ jobs:
         shell: bash
         run: |
           rustc +stable --version
-          cargo +stable test --manifest-path diesel_compile_tests/Cargo.toml
+          cargo +stable xtask compile-tests
 
   rustfmt_and_clippy:
     name: Check rustfmt style && run clippy
