@@ -2321,7 +2321,7 @@ const AUTO_TYPE_DEFAULT_FUNCTION_TYPE_CASE: dsl_auto_type::Case = dsl_auto_type:
 ///
 /// Functions returning PostgreSQL `record` use `#[query_source(relation, column_definitions)]`, which renders the view's column names and PostgreSQL type names in declaration order.
 ///
-/// PostgreSQL non-record calls support `with_ordinality()` and `ordinality()` for the one-based row position.
+/// PostgreSQL calls support `with_ordinality()` and `ordinality()` for the one-based row position, and `diesel::query_source::rows_from` zips base-type and record calls with nullable fields.
 ///
 /// A polymorphic declaration may name a generic parameter with `#[query_source(R)]` and return `R::SqlType`.
 /// Bound `R` by `diesel::query_source::TableFunctionRelation`, or by `diesel::query_source::SingleColumnRelation<ColumnSqlType = ST>` for a single-column result linked to an argument's SQL type `ST`.

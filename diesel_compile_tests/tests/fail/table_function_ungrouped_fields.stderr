@@ -1,5 +1,5 @@
 error[E0277]: the trait bound `Ordinality<numbers::view>: ValidGrouping<numbers::columns::value>` is not satisfied
-  --> tests/fail/table_function_ungrouped_fields.rs:11:43
+  --> tests/fail/table_function_ungrouped_fields.rs:12:43
    |
 LL |     let _ = call.group_by(numbers::value).select(ordinal);
    |                                           ^^^^^^ unsatisfied trait bound
@@ -22,4 +22,30 @@ LL | |     From::Count: SubselectFieldGrouping<Self, GroupBy>,
    | |_______________________________________________________^ `ValidGrouping<SubselectGroupBy<GroupBy, From>>`
    = note: required for `SelectStatement<FromClause<_>, _, _, _, _, _, _>` to implement `SelectDsl<Ordinality<numbers::view>>`
 
-   For more information about this error, try `rustc --explain E0277`.
+   
+error[E0277]: the trait bound `RowsFromField<view, value>: ValidGrouping<_>` is not satisfied
+   --> tests/fail/table_function_ungrouped_fields.rs:19:37
+    |
+ LL |     let _ = rows.group_by(grouping).select(field);
+    |                                     ^^^^^^ unsatisfied trait bound
+    |
+    = help: the trait `ValidGrouping<SqlLiteral<diesel::sql_types::Integer>>` is not implemented for `RowsFromField<numbers::view, numbers::columns::value>`
+help: `RowsFromField<NamingRelation, Column>` implements trait `ValidGrouping<GroupByClause>`
+   --> ROOT/diesel/src/query_source/rows_from.rs
+    |
+LL |   impl<NamingRelation, Column> ValidGrouping<()> for RowsFromField<NamingRelation, Column> {
+    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ValidGrouping<()>`
+...
+LL |   impl<NamingRelation, Column> ValidGrouping<Self> for RowsFromField<NamingRelation, Column> {
+    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ValidGrouping<RowsFromField<NamingRelation, Column>>`
+...
+LL | / impl<NamingRelation, Column, GroupBy, From> ValidGrouping<SubselectGroupBy<GroupBy, From>>
+LL | |     for RowsFromField<NamingRelation, Column>
+LL | | where
+LL | |     Column: QueryRelationField,
+LL | |     From: TableFunctionColumnCount<RowsFromMember<NamingRelation, Column::QueryRelation>>,
+LL | |     From::Count: SubselectFieldGrouping<Self, GroupBy>,
+    | |_______________________________________________________^ `ValidGrouping<SubselectGroupBy<GroupBy, From>>`
+    = note: required for `SelectStatement<FromClause<_>, _, _, _, _, _, _>` to implement `SelectDsl<RowsFromField<numbers::view, numbers::columns::value>>`
+ 
+    For more information about this error, try `rustc --explain E0277`.
