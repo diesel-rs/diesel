@@ -53,9 +53,24 @@ use diesel::migration::{Migration, MigrationSource};
 /// # Ok(())
 /// # }
 /// ```
-#[derive(Default, Clone)]
 pub struct CombinedMigrationSource<DB> {
     sources: Vec<Arc<dyn MigrationSource<DB> + Send + Sync>>,
+}
+
+impl<DB> Clone for CombinedMigrationSource<DB> {
+    fn clone(&self) -> Self {
+        Self {
+            sources: self.sources.clone(),
+        }
+    }
+}
+
+impl<DB> Default for CombinedMigrationSource<DB> {
+    fn default() -> Self {
+        Self {
+            sources: Default::default(),
+        }
+    }
 }
 
 impl<DB> CombinedMigrationSource<DB>
