@@ -8,12 +8,14 @@ error[E0277]: `bool` cannot be used as a subselect
 help: the following other types implement trait `diesel::expression::subselect::ValidSubselectGrouping<GB>`
    --> ROOT/diesel/src/query_source/correlated_select.rs
     |
- LL | / impl<Query, R, F, GB> ValidSubselectGrouping<GB> for CorrelatedSelect<Query, FunctionCall...
- LL | | where
- LL | |     Query: ValidSubselectGrouping<GB>,
+ LL | / impl<Query, R, F, OrdinalityMode, GB> ValidSubselectGrouping<GB>
+ LL | |     for CorrelatedSelect<
+ LL | |         Query,
+ LL | |         FunctionCall<R, F, crate::query_builder::NoFromClause, OrdinalityMode>,
+...   |
  LL | |     F: crate::expression::ValidGrouping<GB>,
  LL | |     Query::IsAggregate: crate::expression::MixedAggregates<F::IsAggregate>,
-    | |___________________________________________________________________________^ `CorrelatedSelect<Query, FunctionCall<R, F>>`
+    | |___________________________________________________________________________^ `CorrelatedSelect<Query, _>`
     |
    ::: ROOT/diesel/src/query_builder/combination_clause.rs
     |
@@ -70,12 +72,14 @@ help: the trait `diesel::expression::subselect::ValidSubselectGrouping<()>` is n
 help: the following other types implement trait `diesel::expression::subselect::ValidSubselectGrouping<GB>`
    --> ROOT/diesel/src/query_source/correlated_select.rs
     |
- LL | / impl<Query, R, F, GB> ValidSubselectGrouping<GB> for CorrelatedSelect<Query, FunctionCall...
- LL | | where
- LL | |     Query: ValidSubselectGrouping<GB>,
+ LL | / impl<Query, R, F, OrdinalityMode, GB> ValidSubselectGrouping<GB>
+ LL | |     for CorrelatedSelect<
+ LL | |         Query,
+ LL | |         FunctionCall<R, F, crate::query_builder::NoFromClause, OrdinalityMode>,
+...   |
  LL | |     F: crate::expression::ValidGrouping<GB>,
  LL | |     Query::IsAggregate: crate::expression::MixedAggregates<F::IsAggregate>,
-    | |___________________________________________________________________________^ `CorrelatedSelect<Query, FunctionCall<R, F>>`
+    | |___________________________________________________________________________^ `CorrelatedSelect<Query, _>`
     |
    ::: ROOT/diesel/src/query_builder/combination_clause.rs
     |

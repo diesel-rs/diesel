@@ -514,6 +514,12 @@ pub mod helper_types {
     /// Represents the return type of [`.correlated()`](crate::query_source::FunctionCall::correlated).
     pub type Correlated<Call> = <Call as crate::query_source::CorrelatedDsl>::Output;
 
+    /// Represents the return type of [`.with_ordinality()`](crate::query_source::FunctionCall::with_ordinality).
+    pub type WithOrdinality<Call> = <Call as crate::query_source::WithOrdinalityDsl>::Output;
+
+    /// Represents the return type of [`.ordinality()`](crate::query_source::FunctionCall::ordinality).
+    pub type Ordinality<Call> = <Call as crate::query_source::OrdinalityDsl>::Output;
+
     /// Represents the return type of [`rhs.on(on)`](crate::query_dsl::JoinOnDsl::on)
     pub type On<Source, On> = joins::OnClauseWrapper<Source, On>;
 
