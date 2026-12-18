@@ -259,6 +259,36 @@ pub(crate) fn simple_left_join() {
 }
 
 #[test]
+pub(crate) fn duplicate_alias_left_join_unqualified_column() {
+    check_infer_with_dialect(
+        "CREATE VIEW test AS SELECT bv FROM a AS x LEFT JOIN b AS x ON 1 = 0",
+        [IsNull::IsNullable],
+        [
+            ("a", "id", IsNull::NotNullable),
+            ("a", "av", IsNull::NotNullable),
+            ("b", "id", IsNull::NotNullable),
+            ("b", "bv", IsNull::NotNullable),
+        ],
+        diesel_infer_query::Dialect::SQLite,
+    );
+}
+
+#[test]
+pub(crate) fn alias_shadowing_left_joined_table_unqualified_column() {
+    check_infer_with_dialect(
+        "CREATE VIEW test AS SELECT bv FROM a AS b LEFT JOIN b ON 1 = 0",
+        [IsNull::IsNullable],
+        [
+            ("a", "id", IsNull::NotNullable),
+            ("a", "av", IsNull::NotNullable),
+            ("b", "id", IsNull::NotNullable),
+            ("b", "bv", IsNull::NotNullable),
+        ],
+        diesel_infer_query::Dialect::SQLite,
+    );
+}
+
+#[test]
 pub(crate) fn simple_inner_join() {
     check_infer(
         "CREATE VIEW test AS SELECT users.id, posts.id FROM users INNER JOIN posts ON posts.user_id = users.id",
