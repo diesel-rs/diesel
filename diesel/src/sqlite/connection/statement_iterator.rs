@@ -310,4 +310,51 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(rest, [2, 3]);
     }
+
+    #[diesel_test_helper::test]
+    #[cfg(all(
+        feature = "returning_clauses_for_sqlite_3_35",
+        not(miri),
+        not(all(target_family = "wasm", target_os = "unknown"))
+    ))]
+    fn get_result_reports_insert_returning_commit_error() {
+        crate::table! {
+            returning_reset_items (id) {
+                id -> Integer,
+                name -> Text,
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let url = dir.path().join("returning_reset.db");
+        let url = url.to_str().unwrap();
+        let writer = &mut SqliteConnection::establish(url).unwrap();
+        writer
+            .batch_execute(
+                "PRAGMA journal_mode = DELETE;
+                 CREATE TABLE returning_reset_items (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     name TEXT NOT NULL
+                 )",
+            )
+            .unwrap();
+
+        let reader = &mut SqliteConnection::establish(url).unwrap();
+        reader
+            .batch_execute("BEGIN; SELECT count(*) FROM returning_reset_items")
+            .unwrap();
+
+        let result = crate::insert_into(returning_reset_items::table)
+            .values(returning_reset_items::name.eq("locked"))
+            .returning(returning_reset_items::id)
+            .get_result::<i32>(writer);
+        let error = result.expect_err("the locked insert must not report success");
+        assert_eq!(error.to_string(), "database is locked");
+
+        reader.batch_execute("ROLLBACK").unwrap();
+        assert_eq!(
+            Ok(0_i64),
+            returning_reset_items::table.count().get_result(writer)
+        );
+    }
 }
