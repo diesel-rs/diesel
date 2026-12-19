@@ -1,4 +1,5 @@
 use super::Bencher;
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 use super::consts;
 use diesel::insert_into;
 use diesel::prelude::{

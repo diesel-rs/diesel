@@ -378,7 +378,7 @@ jobs:
           RUST: ${{ matrix.rust }}
           BACKEND: ${{ matrix.backend }}
         shell: bash
-        run: cargo +$RUST test --manifest-path diesel_bench/Cargo.toml --no-default-features --features "$BACKEND" --bench benchmarks
+        run: cargo +$RUST xtask bench "$BACKEND" --variant diesel-async --test
 
   compile_tests:
     name: Compiletests

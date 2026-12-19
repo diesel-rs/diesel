@@ -72,7 +72,7 @@ jobs:
       - name: Benchmark PR ${{ matrix.backend }}
         env:
           BACKEND: ${{ matrix.backend }}
-        run: cargo +stable bench --manifest-path diesel_bench/Cargo.toml --no-default-features --features "$BACKEND" -- --save-baseline changes > pr_$BACKEND.txt
+        run: cargo +stable xtask bench "$BACKEND" --variant diesel-async -- --save-baseline changes > pr_$BACKEND.txt
 
       - name: Upload PR ${{ matrix.backend }} Benchmark Results
         uses: actions/upload-artifact@v6.0.0
@@ -99,7 +99,7 @@ jobs:
       - name: Benchmark base ${{ matrix.backend }}
         env:
           BACKEND: ${{ matrix.backend }}
-        run: cargo +stable bench --manifest-path diesel_bench/Cargo.toml --no-default-features --features "$BACKEND" -- --save-baseline main > base_$BACKEND.txt
+        run: cargo +stable xtask bench "$BACKEND" --variant diesel-async -- --save-baseline main > base_$BACKEND.txt
 
       - name: Upload base ${{ matrix.backend }} Benchmark Results
         uses: actions/upload-artifact@v6.0.0

@@ -29,21 +29,25 @@ By default only diesels own benchmarks are executed. To run the benchmark do the
 
 ```sh
 $ DATABASE_URL=your://database/url diesel migration run --migration-dir ../migrations/$backend
-$ DATABASE_URL=your://database/url cargo bench --features "$backend"
+$ DATABASE_URL=your://database/url cargo xtask bench $backend 
 ```
 
-To enable other crates add the following features:
+You can add the following other crates
 
-* `SQLx: ` `sqlx-bench sqlx/$backend $backend`
-* `Rustorm`: `rustorm rustorm/with-$backend rustorm_dao $backend`
-* `SeaORM`: `sea-orm sea-orm/sqlx-$backend sqlx tokio criterion/async_tokio futures $backend`
-* `Quaint`: `quaint quaint/$backend tokio quaint/serde-support serde $backend`
-* `Postgres`: `rust_postgres $backend`
-* `Rusqlite`: `rusqlite $backend`
-* `Mysql`: `rust-mysql $backend`
-* `diesel-async`: `diesel-async diesel-async/$backend $backend tokio`
-* `wtx`: `$backend tokio/rt-multi-thread wtx`
-* `Laravel for Rust`: `laravel-rust laravel-rust/database-$backend $backend` (use `laravel-rust/database-mysql` for `mariadb`)
+* `SQLx`
+* `Rustorm`
+* `SeaORM`
+* `Postgres`
+* `tokio-postgres`
+* `Rusqlite`
+* `Mysql`
+* `diesel-async`
+* `wtx`
+* `zero-postgres`
+* `zero-mysql"
+* `Laravel for Rust`
+
+by adding the relevant `--variant $crate-name` flag to the command above. See `cargo xtask bench --help` for the full list
 
 ## Benchmarks
 
