@@ -3,6 +3,8 @@ use cargo_metadata::Metadata;
 use std::process::Command;
 use std::process::Stdio;
 
+mod sanitizer;
+
 #[derive(clap::Args, Debug)]
 pub(crate) struct TestArgs {
     /// Run tests for a specific backend
@@ -31,6 +33,14 @@ pub(crate) struct TestArgs {
     /// sqlite.
     #[clap(long = "miri")]
     miri: bool,
+    /// run the tests of `diesel` and `diesel_tests` with a sanitizer, as CI
+    /// does. This builds the bundled database client library with the
+    /// sanitizer and rebuilds the standard library with `-Zbuild-std`, which
+    /// needs the `rust-src` component. The `diesel_cli` tests run first
+    /// against the bundled client library, without the sanitizer. Supports
+    /// sqlite, postgres and mysql, and only runs on linux.
+    #[clap(long = "sanitizer")]
+    sanitizer: Option<sanitizer::Sanitizer>,
     /// additional flags passed to the cargo nextest/test invocations while
     /// running the unit/integration tests and the doc tests.
     ///
@@ -43,6 +53,22 @@ pub(crate) struct TestArgs {
 
 impl TestArgs {
     pub(crate) fn run(mut self) {
+        if let Some(sanitizer) = self.sanitizer
+            && (self.miri || self.wasm)
+        {
+            eprintln!("The {sanitizer} sanitizer cannot be combined with `--miri` or `--wasm`");
+            std::process::exit(1);
+        }
+        if let Some(sanitizer) = self.sanitizer
+            && std::env::consts::OS != "linux"
+        {
+            eprintln!(
+                "Running the tests with the {sanitizer} sanitizer is unsupported on {}, \
+                 it is only supported on linux",
+                std::env::consts::OS
+            );
+            std::process::exit(1);
+        }
         let metadata = crate::utils::workspace_metadata();
         let success = if matches!(self.backend, Backend::All) {
             let mut success = true;
@@ -220,6 +246,9 @@ impl TestArgs {
                 }
                 Backend::All => unreachable!(),
             }
+        }
+        if let Some(sanitizer) = self.sanitizer {
+            return self.run_sanitizer_tests(sanitizer, metadata);
         }
         let backend = &self.backend;
         if matches!(backend, Backend::Postgres | Backend::Mysql | Backend::Mariadb | Backend::All if self.wasm)
