@@ -319,6 +319,14 @@ pub fn query_source_macro(
 
 fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
     let kind_name = kind.macro_name();
+    let table_name = &input.view.table_name;
+    if matches!(kind, QuerySourceMacroKind::Table) && input.view.column_defs.is_empty() {
+        let span = Span::mixed_site().located_at(table_name.span());
+        return quote::quote_spanned! {span=>
+            compile_error!("a table must have at least one column");
+        };
+    }
+
     let column_count = input.view.column_defs.len() as u16;
     let too_many_columns_error_message = format!(
         "`{}` contains {column_count} columns, which is more than the supported maximum number of columns\n\
@@ -326,7 +334,6 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         input.view.table_name
     );
     let meta = &input.view.meta;
-    let table_name = &input.view.table_name;
     let imports = if input.view.use_statements.is_empty() {
         vec![parse_quote!(
             use diesel::sql_types::*;
