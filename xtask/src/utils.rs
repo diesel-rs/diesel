@@ -1,4 +1,21 @@
-use cargo_metadata::Metadata;
+use cargo_metadata::{Metadata, MetadataCommand};
+
+pub fn workspace_metadata() -> Metadata {
+    let metadata = MetadataCommand::new().exec().unwrap();
+    if metadata
+        .workspace_packages()
+        .iter()
+        .any(|p| p.name == "xtask")
+    {
+        // called from within the main workspace: unchanged behaviour
+        return metadata;
+    }
+    // called from a different workspace, e.g. `diesel_compile_tests`
+    MetadataCommand::new()
+        .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.toml"))
+        .exec()
+        .unwrap()
+}
 
 pub fn get_exclude_for_backend<'a>(
     backend: &str,

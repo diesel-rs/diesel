@@ -86,11 +86,31 @@ fn main() -> ui_test::color_eyre::Result<()> {
         "\\/rustc\\/[a-z0-9]*\\/library",
         "/rustc/0000000000000000000000000000000000000000/library",
     );
-    // replace rust standard library paths
-    config.filter("[a-z0-9_\\-\\.\\/]*rust/library", "/rustc/library");
+    // replace rust standard library paths of a local `rust-src` component
+    // with the same path rustc emits if `rust-src` is not installed (as in CI)
+    config.filter(
+        "[a-zA-Z0-9_\\-\\.\\/]*rust/library",
+        "/rustc/0000000000000000000000000000000000000000/library",
+    );
+
     // that's not perfect as it might
     // as it breaks layout it some cases
     config.filter("[0-9]+ \\|", "LL |");
+    // Without `rust-src` rustc reports a different column for standard library
+    // spans, so drop line and column there
+    config.filter("(/rustc/0{40}/library/[^:\\n]*\\.rs):[0-9]+:[0-9]+", "$1");
+    // With `rust-src` rustc shows a snippet of the standard library source.
+    // Without it, a labelled span is printed as `= note: <label>` and an
+    // unlabelled span is omitted, so rewrite the snippet to that form
+    config.filter(
+        "(--> /rustc/0{40}/library/[^\\n]*\\n)( *)\\|\\n *LL \\|[^\\n]*\\n *\\| *\\^+ ([^\\n]+)\\n",
+        "${1}${2}|\n${2}= note: ${3}\n",
+    );
+    config.filter(
+        "(--> /rustc/0{40}/library/[^\\n]*\\n) *\\|\\n *LL \\|[^\\n]*\\n *\\| *\\^+\\n",
+        "$1",
+    );
+
     // longer type name error name are non-deterministic
     config.filter(
         "long-type-[0-9]+.txt'",
