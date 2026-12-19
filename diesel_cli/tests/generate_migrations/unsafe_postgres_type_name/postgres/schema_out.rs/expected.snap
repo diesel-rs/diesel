@@ -1,0 +1,11 @@
+---
+source: diesel_cli/tests/migration_generate.rs
+description: "Test: unsafe_postgres_type_name"
+---
+// @generated automatically by Diesel CLI.
+
+diesel::table! {
+    targets (id) {
+        id -> Int4,
+    }
+}

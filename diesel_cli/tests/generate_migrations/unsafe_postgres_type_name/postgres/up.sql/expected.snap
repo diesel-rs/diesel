@@ -1,0 +1,6 @@
+---
+source: diesel_cli/tests/migration_generate.rs
+description: "Test: unsafe_postgres_type_name"
+---
+-- Your SQL goes here
+ALTER TABLE "targets" DROP COLUMN "data";
