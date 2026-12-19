@@ -83,10 +83,14 @@ pub enum Expression {
         name: String,
         schema: Option<String>,
         arguments: Vec<Expression>,
-        /// is this call an aggregate over groups that each contain at
-        /// least one row (a plain `GROUP BY` in the enclosing select,
-        /// without `FILTER` or `OVER`)
+        /// is the enclosing select grouped in a way that guarantees
+        /// every group contains at least one row (a plain `GROUP BY`)
         grouped: bool,
+        /// does this call have a `FILTER (WHERE ...)` clause
+        filter: bool,
+        /// does this call have an `OVER` clause, i.e. is it a window
+        /// function
+        over: bool,
     },
     /// A wild card `*` expression
     Wildcard {
@@ -214,6 +218,8 @@ impl Expression {
                 schema,
                 arguments,
                 grouped,
+                filter,
+                over,
             } => {
                 match name.to_lowercase().as_str() {
                     // we consider count as only not nullable function for now
@@ -221,9 +227,16 @@ impl Expression {
                     // Over a plain GROUP BY every group contains at least
                     // one row, so these aggregates return NULL only when
                     // their argument can be NULL in every row of a group.
-                    // Without GROUP BY the single group may be empty.
+                    // Without GROUP BY the single group may be empty, a
+                    // FILTER clause can leave a group with no matching
+                    // rows, and a window function is not evaluated per
+                    // group.
                     "sum" | "min" | "max" | "avg"
-                        if schema.is_none() && *grouped && arguments.len() == 1 =>
+                        if schema.is_none()
+                            && *grouped
+                            && !*filter
+                            && !*over
+                            && arguments.len() == 1 =>
                     {
                         arguments[0].infer_nullability(resolver)
                     }
@@ -419,11 +432,10 @@ fn has_non_empty_groups(group_by: &sqlparser::ast::GroupByExpr) -> bool {
         GroupByExpr::Expressions(exprs, modifiers) => {
             modifiers.is_empty()
                 && !exprs.is_empty()
-                && exprs.iter().all(|expr| {
-                    !matches!(
-                        expr,
-                        Expr::GroupingSets(..) | Expr::Cube(..) | Expr::Rollup(..)
-                    ) && !matches!(expr, Expr::Tuple(tuple) if tuple.is_empty())
+                && exprs.iter().all(|expr| match expr {
+                    Expr::GroupingSets(..) | Expr::Cube(..) | Expr::Rollup(..) => false,
+                    Expr::Tuple(tuple) if tuple.is_empty() => false,
+                    _ => true,
                 })
         }
         GroupByExpr::All(_) => false,

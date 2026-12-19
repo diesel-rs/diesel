@@ -42,6 +42,8 @@ ViewData {
                 schema: None,
                 arguments: [],
                 grouped: false,
+                filter: false,
+                over: true,
             },
         },
     ],

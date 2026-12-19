@@ -381,9 +381,8 @@ fn infer_functions(
         name: name.clone(),
         schema: schema.cloned(),
         arguments: args,
-        // A FILTER clause can leave a group with no matching rows, and a
-        // window function is not evaluated per group, so neither keeps the
-        // non-empty-group guarantee of the enclosing SELECT.
-        grouped: grouped && f.filter.is_none() && f.over.is_none(),
+        grouped,
+        filter: f.filter.is_some(),
+        over: f.over.is_some(),
     })
 }

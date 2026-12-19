@@ -365,6 +365,25 @@ fn grouped_aggregates() {
         ],
     );
 
+    // Grouping by the aggregated column itself still gives non-empty
+    // groups.
+    check_infer(
+        "CREATE VIEW test AS SELECT sum(n) FROM t GROUP BY n",
+        [IsNull::NotNullable],
+        [("t", "n", IsNull::NotNullable)],
+    );
+
+    // The argument can be NULL in every row of a group if it is the
+    // result of a function that might return NULL.
+    check_infer(
+        "CREATE VIEW test AS SELECT sum(other_function_that_might_return_null(n)) FROM t GROUP BY id",
+        [IsNull::IsNullable],
+        [
+            ("t", "id", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+
     // FILTER can leave a group with no matching rows.
     check_infer(
         "CREATE VIEW test AS SELECT g, sum(n) FILTER (WHERE n > 0) FROM t GROUP BY g",

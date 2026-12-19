@@ -21,6 +21,8 @@ ViewData {
                     },
                 ],
                 grouped: false,
+                filter: false,
+                over: false,
             },
         },
         SelectField {
@@ -40,6 +42,8 @@ ViewData {
                     },
                 ],
                 grouped: false,
+                filter: false,
+                over: false,
             },
         },
     ],
