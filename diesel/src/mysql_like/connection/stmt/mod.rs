@@ -69,7 +69,8 @@ impl<DB: MysqlLikeBackend> Statement<DB> {
     where
         Iter: IntoIterator<Item = (MysqlType, Option<Vec<u8>>)>,
     {
-        let input_binds = PreparedStatementBinds::from_input_data(binds);
+        let input_binds = PreparedStatementBinds::from_input_data(binds)
+            .map_err(crate::result::Error::SerializationError)?;
         self.input_bind(input_binds)
     }
 
