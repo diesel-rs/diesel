@@ -29,12 +29,12 @@ LL |     int_primary_key::table.find("1");
    = help: the following other types implement trait `ValidGrouping<GroupByClause>`:
              AliasedField<S, C>
              Ordinality<Relation>
+             RowsFromField<NamingRelation, Column>
              baredesc
              barelabel
              builtin
              catcode
              catdesc
-             coll
            and N others
    = note: required for `&str` to implement `ValidGrouping<()>`
    = note: 1 redundant requirement hidden
@@ -72,12 +72,12 @@ LL |     string_primary_key::table.find(1);
    = help: the following other types implement trait `ValidGrouping<GroupByClause>`:
              AliasedField<S, C>
              Ordinality<Relation>
+             RowsFromField<NamingRelation, Column>
              baredesc
              barelabel
              builtin
              catcode
              catdesc
-             coll
            and N others
    = note: required for `Eq<id, {integer}>` to implement `ValidGrouping<()>`
    = note: required for `Grouped<Eq<id, {integer}>>` to implement `NonAggregate`

@@ -21,17 +21,16 @@ use crate::result::QueryResult;
 use core::marker::PhantomData;
 
 mod ordinality;
-pub use self::ordinality::{NoOrdinality, Ordinality, WithOrdinality};
+pub use self::ordinality::{
+    NoOrdinality, Ordinality, OrdinalityOf, RowsFromMember, TableFunctionColumnCount,
+    WithOrdinality,
+};
 
 impl<Relation, Call, LateralMode, OrdinalityMode>
     FunctionCall<Relation, Call, LateralMode, OrdinalityMode>
 {
     /// Adds PostgreSQL's `WITH ORDINALITY` column.
-    pub fn with_ordinality(self) -> FunctionCall<Relation, Call, LateralMode, WithOrdinality>
-    where
-        Call: TableFunction,
-        Call::ColumnAliases: private::WithoutColumnDefinitions,
-    {
+    pub fn with_ordinality(self) -> FunctionCall<Relation, Call, LateralMode, WithOrdinality> {
         FunctionCall {
             relation: self.relation,
             call: self.call,
@@ -54,7 +53,7 @@ impl<Relation, Call, LateralMode, OrdinalityMode>
 #[derive(Debug, Clone, Copy)]
 pub struct FunctionCall<R, F, L = NoFromClause, OrdinalityMode = NoOrdinality> {
     relation: R,
-    call: F,
+    pub(crate) call: F,
     lateral: PhantomData<(L, OrdinalityMode)>,
 }
 
@@ -197,9 +196,6 @@ pub trait WithOrdinalityDsl {
 
 impl<Relation, Call, LateralMode, OrdinalityMode> WithOrdinalityDsl
     for FunctionCall<Relation, Call, LateralMode, OrdinalityMode>
-where
-    Call: TableFunction,
-    Call::ColumnAliases: private::WithoutColumnDefinitions,
 {
     type Output = FunctionCall<Relation, Call, LateralMode, WithOrdinality>;
 }
@@ -239,6 +235,7 @@ pub trait TableFunction {
 /// The column alias list PostgreSQL appends to a call's alias
 #[doc(hidden)]
 pub trait ColumnAliases<R> {
+    const HAS_COLUMN_DEFINITIONS: bool = false;
     fn walk_ast<DB: Backend>(out: AstPass<'_, '_, DB>) -> QueryResult<()>;
 }
 
@@ -281,6 +278,8 @@ where
     Relation: crate::query_source::QueryRelation,
     Relation::AllColumns: private::ColumnDefinitionList,
 {
+    const HAS_COLUMN_DEFINITIONS: bool = true;
+
     fn walk_ast<Database: Backend>(mut output: AstPass<'_, '_, Database>) -> QueryResult<()> {
         output.push_sql("(");
         <Relation::AllColumns as private::ColumnDefinitionList>::walk_column_definitions(
@@ -292,6 +291,8 @@ where
 }
 
 pub(crate) mod private {
+
+    pub(crate) use super::ordinality::SelectMemberCount;
 
     pub trait OrdinalityMode {
         const ENABLED: bool;
@@ -509,13 +510,25 @@ where
     OrdinalityMode: private::OrdinalityMode,
 {
     fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
+        let wrapped = OrdinalityMode::ENABLED
+            && <F::ColumnAliases as ColumnAliases<F::Relation>>::HAS_COLUMN_DEFINITIONS;
+        if wrapped {
+            out.push_sql("ROWS FROM (");
+        }
         self.call.walk_ast(out.reborrow())?;
+        if wrapped {
+            out.push_sql(" AS ");
+            <F::ColumnAliases as ColumnAliases<F::Relation>>::walk_ast(out.reborrow())?;
+            out.push_sql(")");
+        }
         if OrdinalityMode::ENABLED {
             out.push_sql(" WITH ORDINALITY");
         }
         out.push_sql(" AS ");
         out.push_identifier(R::name())?;
-        <F::ColumnAliases as ColumnAliases<F::Relation>>::walk_ast(out.reborrow())?;
+        if !wrapped {
+            <F::ColumnAliases as ColumnAliases<F::Relation>>::walk_ast(out.reborrow())?;
+        }
         Ok(())
     }
 }
