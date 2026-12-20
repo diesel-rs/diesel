@@ -7,7 +7,7 @@ use crate::deserialize::{self, FromSql, FromSqlRow};
 use crate::pg::{Pg, PgTypeMetadata, PgValue};
 use crate::query_builder::bind_collector::ByteWrapper;
 use crate::serialize::{self, IsNull, Output, ToSql};
-use crate::sql_types::{Array, HasSqlType, Nullable};
+use crate::sql_types::{Array, HasSqlType, Nullable, PgTypeName};
 
 #[cfg(feature = "postgres_backend")]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, AsExpression, FromSqlRow)]
@@ -38,6 +38,16 @@ where
             Ok(tpe) => PgTypeMetadata::new(tpe.array_oid, 0),
             c @ Err(_) => PgTypeMetadata(c),
         }
+    }
+}
+
+impl<T: PgTypeName + 'static> PgTypeName for Array<T> {
+    fn walk_type_name<DB: crate::backend::Backend>(
+        mut output: crate::query_builder::AstPass<'_, '_, DB>,
+    ) -> crate::QueryResult<()> {
+        T::walk_type_name(output.reborrow())?;
+        output.push_sql("[]");
+        Ok(())
     }
 }
 

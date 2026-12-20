@@ -72,6 +72,8 @@ mod sqlite_pragma;
 mod table_cfg_columns;
 #[cfg(feature = "postgres")]
 mod table_function_pg_builtins;
+#[cfg(feature = "postgres")]
+mod table_function_pg_forms;
 #[cfg(all(feature = "sqlite", not(miri)))]
 mod table_function_sqlite_builtins;
 #[cfg(any(feature = "postgres", feature = "sqlite"))]

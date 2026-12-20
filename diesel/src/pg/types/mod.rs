@@ -51,7 +51,7 @@ pub mod sql_types {
     /// [`OID`]: https://www.postgresql.org/docs/current/datatype-oid.html
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 26, array_oid = 1028))]
+    #[diesel(postgres_type(oid = 26, array_oid = 1028, name = "oid"))]
     pub struct Oid;
 
     /// The ["timestamp with time zone" SQL type][tz], which PostgreSQL abbreviates
@@ -115,7 +115,7 @@ pub mod sql_types {
     )]
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 1184, array_oid = 1185))]
+    #[diesel(postgres_type(oid = 1184, array_oid = 1185, name = "timestamptz"))]
     pub struct Timestamptz;
 
     /// The [`Array`] SQL type.
@@ -307,7 +307,7 @@ pub mod sql_types {
     /// [`Record`]: https://www.postgresql.org/docs/current/rowtypes.html
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 2249, array_oid = 2287))]
+    #[diesel(postgres_type(oid = 2249, array_oid = 2287, name = "record"))]
     pub struct Record<ST: 'static>(ST);
 
     /// Alias for [`SmallInt`](crate::sql_types::SmallInt)
@@ -345,7 +345,7 @@ pub mod sql_types {
     #[doc(hidden)]
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 1042, array_oid = 1014))]
+    #[diesel(postgres_type(oid = 1042, array_oid = 1014, name = "bpchar"))]
     pub struct Bpchar;
 
     /// The PostgreSQL [Money](https://www.postgresql.org/docs/current/static/datatype-money.html) type.
@@ -394,7 +394,7 @@ pub mod sql_types {
     /// ```
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 790, array_oid = 791))]
+    #[diesel(postgres_type(oid = 790, array_oid = 791, name = "money"))]
     pub struct Money;
 
     /// The [`MACADDR`](https://www.postgresql.org/docs/current/static/datatype-net-types.html) SQL type.
@@ -439,7 +439,7 @@ pub mod sql_types {
     /// ```
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 829, array_oid = 1040))]
+    #[diesel(postgres_type(oid = 829, array_oid = 1040, name = "macaddr"))]
     pub struct MacAddr;
 
     /// Alias for `MacAddr` to be able to use it with `diesel print-schema`.
@@ -490,7 +490,7 @@ pub mod sql_types {
     /// ```
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 774, array_oid = 775))]
+    #[diesel(postgres_type(oid = 774, array_oid = 775, name = "macaddr8"))]
     pub struct MacAddr8;
 
     /// Alias for `MacAddr` to be able to use it with `diesel print-schema`.
@@ -565,7 +565,7 @@ pub mod sql_types {
     /// ```
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 869, array_oid = 1041))]
+    #[diesel(postgres_type(oid = 869, array_oid = 1041, name = "inet"))]
     pub struct Inet;
 
     /// The [`CIDR`](https://www.postgresql.org/docs/postgresql/static/datatype-net-types.html) SQL type. This type can only be used with `feature = "network-address"` or `feature = "ipnet-address"`.
@@ -639,7 +639,7 @@ pub mod sql_types {
     /// ```
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 650, array_oid = 651))]
+    #[diesel(postgres_type(oid = 650, array_oid = 651, name = "cidr"))]
     pub struct Cidr;
 
     /// The [`"char"`] SQL type. This is a PostgreSQL specific type. Used for e.g. [setweight]. [Do not use in user tables].
@@ -660,7 +660,7 @@ pub mod sql_types {
     /// [Do not use in user tables]: https://www.postgresql.org/docs/current/datatype-character.html#DATATYPE-CHARACTER-SPECIAL-TABLE
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 18, array_oid = 1002))]
+    #[diesel(postgres_type(oid = 18, array_oid = 1002, name = "char"))]
     pub struct CChar;
 
     /// The [`Citext`] SQL type. This is a PostgreSQL specific type.
@@ -700,7 +700,7 @@ pub mod sql_types {
     /// [`jsonpath`]: https://www.postgresql.org/docs/current/datatype-json.html#DATATYPE-JSONPATH
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 4072, array_oid = 4073))]
+    #[diesel(postgres_type(oid = 4072, array_oid = 4073, name = "jsonpath"))]
     pub struct Jsonpath;
 
     /// The [`pg_lsn`] SQL type. This is a PostgreSQL specific type. Encodes a position in the PostgreSQL *Write Ahead Log* (WAL).
@@ -719,7 +719,7 @@ pub mod sql_types {
     /// [`pg_lsn`]: https://www.postgresql.org/docs/current/datatype-pg-lsn.html
     #[cfg(feature = "postgres_backend")]
     #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]
-    #[diesel(postgres_type(oid = 3220, array_oid = 3221))]
+    #[diesel(postgres_type(oid = 3220, array_oid = 3221, name = "pg_lsn"))]
     pub struct PgLsn;
 
     #[doc(inline)]
