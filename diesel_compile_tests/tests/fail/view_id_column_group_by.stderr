@@ -14,15 +14,15 @@ note: expected this to be `diesel::expression::is_contained_in_group_by::Yes`
 ...  |
 LL | | }
    | |_^
-note: required for `columns::amount` to implement `ValidGrouping<columns::id>`
+note: required for `open_items::columns::amount` to implement `ValidGrouping<open_items::columns::id>`
   --> tests/fail/view_id_column_group_by.rs:9:9
    |
  LL |         amount -> Integer,
    |         ^^^^^^
    = note: associated types for the current `impl` cannot be restricted in `where` clauses
    = note: 1 redundant requirement hidden
-   = note: required for `(columns::id, columns::amount)` to implement `ValidGrouping<columns::id>`
-   = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `SelectDsl<(columns::id, columns::amount)>`
+   = note: required for `(open_items::columns::id, open_items::columns::amount)` to implement `ValidGrouping<open_items::columns::id>`
+   = note: required for `SelectStatement<_, _, _, _, _, _, _>` to implement `SelectDsl<(open_items::columns::id, open_items::columns::amount)>`
 
       = note: this error originates in the macro `diesel::view` (in Nightly builds, run with -Z macro-backtrace for more info)
 For more information about this error, try `rustc --explain E0271`.
