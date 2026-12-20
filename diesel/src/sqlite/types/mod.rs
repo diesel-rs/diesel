@@ -352,6 +352,10 @@ mod tests {
     }
 
     #[test]
+    // A failed load reads the column name from memory allocated by the native
+    // sqlite library, whose provenance Miri cannot track with
+    // `-Zmiri-native-lib`.
+    #[cfg_attr(miri, ignore)]
     fn i16_out_of_range_is_an_error() {
         let conn = &mut connection();
         for query in ["SELECT 32768", "SELECT -32769", "SELECT 65537"] {
@@ -361,6 +365,10 @@ mod tests {
     }
 
     #[test]
+    // A failed load reads the column name from memory allocated by the native
+    // sqlite library, whose provenance Miri cannot track with
+    // `-Zmiri-native-lib`.
+    #[cfg_attr(miri, ignore)]
     fn i32_out_of_range_is_an_error() {
         let conn = &mut connection();
         // 2^32 + 1 used to load as 1
@@ -375,6 +383,10 @@ mod tests {
     }
 
     #[test]
+    // A failed load reads the column name from memory allocated by the native
+    // sqlite library, whose provenance Miri cannot track with
+    // `-Zmiri-native-lib`.
+    #[cfg_attr(miri, ignore)]
     fn i64_overflow_is_an_error() {
         let conn = &mut connection();
         // SQLite turns the overflowing product into the REAL 9.995e18, which
