@@ -4,6 +4,9 @@ mod enum_;
 mod json;
 mod numeric;
 
+#[cfg(feature = "__sqlite-shared")]
+use alloc::boxed::Box;
+
 use super::Sqlite;
 use super::connection::SqliteValue;
 use crate::deserialize::{self, FromSql, FromSqlRef, Queryable};
@@ -166,6 +169,10 @@ impl ToSql<sql_types::BigInt, Sqlite> for i64 {
 #[cfg(feature = "__sqlite-shared")]
 impl ToSql<sql_types::Float, Sqlite> for f32 {
     fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Sqlite>) -> serialize::Result {
+        if self.is_nan() {
+            // SQLite stores a bound NaN as NULL instead of reporting an error.
+            return Err(Box::from("SQLite does not support NaN values"));
+        }
         out.set_value(*self as f64);
         Ok(IsNull::No)
     }
@@ -174,6 +181,10 @@ impl ToSql<sql_types::Float, Sqlite> for f32 {
 #[cfg(feature = "__sqlite-shared")]
 impl ToSql<sql_types::Double, Sqlite> for f64 {
     fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Sqlite>) -> serialize::Result {
+        if self.is_nan() {
+            // SQLite stores a bound NaN as NULL instead of reporting an error.
+            return Err(Box::from("SQLite does not support NaN values"));
+        }
         out.set_value(*self);
         Ok(IsNull::No)
     }
@@ -292,5 +303,56 @@ impl ToSql<JsonValidFlags, Sqlite> for JsonValidFlag {
     fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Sqlite>) -> serialize::Result {
         out.set_value(*self as i32);
         Ok(IsNull::No)
+    }
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod tests {
+    use crate::prelude::*;
+
+    table! {
+        nan_values (id) {
+            id -> Integer,
+            float_value -> Nullable<Float>,
+            double_value -> Nullable<Double>,
+        }
+    }
+
+    #[test]
+    fn binding_nan_is_an_error_instead_of_storing_null() {
+        let conn = &mut SqliteConnection::establish(":memory:").unwrap();
+        crate::sql_query(
+            "CREATE TABLE nan_values (id INTEGER PRIMARY KEY, float_value REAL, double_value REAL)",
+        )
+        .execute(conn)
+        .unwrap();
+
+        let double_result = crate::insert_into(nan_values::table)
+            .values(nan_values::double_value.eq(Some(f64::NAN)))
+            .execute(conn);
+        assert!(double_result.is_err(), "got {double_result:?}");
+
+        let float_result = crate::insert_into(nan_values::table)
+            .values(nan_values::float_value.eq(Some(f32::NAN)))
+            .execute(conn);
+        assert!(float_result.is_err(), "got {float_result:?}");
+
+        // Finite values and NULL still round-trip as before.
+        crate::insert_into(nan_values::table)
+            .values((
+                nan_values::float_value.eq(Some(1.5_f32)),
+                nan_values::double_value.eq(Some(2.5_f64)),
+            ))
+            .execute(conn)
+            .unwrap();
+        crate::insert_into(nan_values::table)
+            .values(nan_values::double_value.eq(None::<f64>))
+            .execute(conn)
+            .unwrap();
+        let rows = nan_values::table
+            .select((nan_values::float_value, nan_values::double_value))
+            .load::<(Option<f32>, Option<f64>)>(conn)
+            .unwrap();
+        assert_eq!(rows, vec![(Some(1.5), Some(2.5)), (None, None)]);
     }
 }
