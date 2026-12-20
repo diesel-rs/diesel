@@ -27,9 +27,9 @@ use std::path::{Path, PathBuf};
 
 #[doc(hidden)]
 #[derive(Debug, serde::Deserialize)]
+#[serde(default)]
 #[allow(missing_copy_implementations)]
 pub struct TomlMetadata {
-    #[serde(default)]
     pub run_in_transaction: bool,
 }
 
@@ -108,4 +108,24 @@ pub fn migrations_directories(
             })
             .transpose()
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TomlMetadata;
+
+    #[test]
+    fn omitted_run_in_transaction_defaults_to_true() -> Result<(), toml::de::Error> {
+        for input in ["", "# Run with the default\n", "other_key = true"] {
+            assert!(toml::from_str::<TomlMetadata>(input)?.run_in_transaction);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_run_in_transaction_is_preserved() -> Result<(), toml::de::Error> {
+        assert!(toml::from_str::<TomlMetadata>("run_in_transaction = true")?.run_in_transaction);
+        assert!(!toml::from_str::<TomlMetadata>("run_in_transaction = false")?.run_in_transaction);
+        Ok(())
+    }
 }
