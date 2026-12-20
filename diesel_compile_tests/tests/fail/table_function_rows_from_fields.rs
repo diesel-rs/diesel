@@ -21,6 +21,12 @@ fn main() {
     let field = rows.member(other_numbers::value);
     let _ = rows.select(field); //~ ERROR: type mismatch resolving
 
+    let (first, second) = diesel::alias!(numbers as first, numbers as second);
+    let first_rows = rows_from((unnest::<numbers::view, Array<Integer>, _>(vec![1]),)).aliased(first);
+    let field = first_rows.member(numbers::value);
+    let second_rows = rows_from((unnest::<numbers::view, Array<Integer>, _>(vec![1]),)).aliased(second);
+    let _ = second_rows.select(field); //~ ERROR: type mismatch resolving
+
     let rows = rows_from((
         unnest::<numbers::view, Array<Integer>, _>(vec![1]),
         unnest::<numbers::view, Array<Integer>, _>(vec![2]),

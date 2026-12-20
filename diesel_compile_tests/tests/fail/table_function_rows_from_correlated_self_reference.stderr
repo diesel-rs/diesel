@@ -1,0 +1,29 @@
+error[E0271]: type mismatch resolving `<Join<_, _, Inner> as AppearsInFromClause<view>>::Count == Never`
+    --> tests/fail/table_function_rows_from_correlated_self_reference.rs:24:28
+     |
+  LL |         .load::<(String,)>(connection);
+     |          ----              ^^^^^^^^^^ expected `Never`, found `Once`
+     |          |
+     |          required by a bound introduced by this call
+     |
+     = note: required for `RowsFromField<json_each::view, json_each::columns::value>` to implement `AppearsOnTable<Join<RowsFrom<_, Outer>, _, Inner>>`
+     = note: 3 redundant requirements hidden
+     = note: required for `(((RowsFromField<view, value>,),), (value,))` to implement `AppearsOnTable<Join<RowsFrom<_, Outer>, _, Inner>>`
+     = note: required for `Join<RowsFrom<(_,), Outer>, _, Inner>` to implement `query_source::joins::private::ValidJoin`
+     = note: required for `CorrelatedSelect<_, _>` to implement `ValidSubselect<FunctionCall<view, json_values<_>>>`
+     = note: 2 redundant requirements hidden
+     = note: required for `Exists<CorrelatedSelect<_, _>>` to implement `AppearsOnTable<FunctionCall<view, json_values<_>>>`
+     = note: required for `WhereClause<Exists<CorrelatedSelect<_, _>>>` to implement `ValidWhereClause<FromClause<_>>`
+     = note: required for `SelectStatement<FromClause<_>, _, _, _>` to implement `Query`
+     = note: required for `SelectStatement<FromClause<_>, _, _, _>` to implement `LoadQuery<'_, _, (std::string::String,)>`
+note: required by a bound in `load`
+    --> ROOT/diesel/src/query_dsl/mod.rs
+     |
+LL | pub trait RunQueryDsl<Conn>: Sized {
+...
+LL |     fn load<'query, U>(self, conn: &mut Conn) -> QueryResult<Vec<U>>
+LL |     where
+LL |         Self: LoadQuery<'query, Conn, U>,
+     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::load`
+  
+     For more information about this error, try `rustc --explain E0271`.

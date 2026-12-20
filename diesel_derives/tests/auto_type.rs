@@ -3,6 +3,8 @@ use diesel::dsl::*;
 use diesel::expression::IntoSql;
 use diesel::helper_types::*;
 use diesel::prelude::*;
+#[cfg(feature = "postgres")]
+use diesel::query_source::Alias;
 use diesel::sql_types;
 #[cfg(feature = "sqlite")]
 use diesel::sqlite::JsonValidFlag;
@@ -897,6 +899,20 @@ fn test_with_ordinality() -> _ {
 #[auto_type]
 fn test_rows_from() -> _ {
     rows_from((generate_series(1_i32, 2_i32),)).with_ordinality()
+}
+
+#[cfg(feature = "postgres")]
+diesel::alias! {
+    const RENAMED_SERIES: Alias<RenamedSeries> = series as renamed_series;
+}
+
+#[cfg(feature = "postgres")]
+#[auto_type]
+fn test_rows_from_aliased() -> _ {
+    let alias: Alias<RenamedSeries> = RENAMED_SERIES;
+    let rows = rows_from((generate_series(1_i32, 2_i32),)).aliased(alias);
+    let value = rows.member(series::value);
+    rows.select(value)
 }
 
 #[cfg(feature = "postgres")]

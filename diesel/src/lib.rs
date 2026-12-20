@@ -523,6 +523,10 @@ pub mod helper_types {
     /// Represents the return type of [`.ordinality()`](crate::query_source::FunctionCall::ordinality).
     pub type Ordinality<Call> = <Call as crate::query_source::OrdinalityDsl>::Output;
 
+    /// Represents the return type of [`.aliased(alias)`](crate::query_source::RowsFrom::aliased) on a
+    /// `ROWS FROM` item or [`.aliased(alias)`](crate::query_source::FunctionCall::aliased) on a function call.
+    pub type Aliased<Source, Alias> = <Source as crate::query_source::AliasedDsl<Alias>>::Output;
+
     /// Represents the return type of [`.member(column)`](crate::query_source::RowsFrom::member).
     pub type Member<Rows, Column> = <Rows as crate::query_source::MemberDsl<Column>>::Output;
 
