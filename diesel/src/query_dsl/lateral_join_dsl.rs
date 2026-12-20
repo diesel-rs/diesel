@@ -15,18 +15,28 @@ pub trait InternalLateralJoinDsl<Rhs, Kind>: private::LateralSource {
     fn join_lateral(self, rhs: Rhs, kind: Kind) -> Self::Output;
 }
 
-impl<Left, R, F, On, Kind> InternalLateralJoinDsl<OnClauseWrapper<FunctionCall<R, F>, On>, Kind>
-    for Left
+impl<Left, R, F, OrdinalityMode, On, Kind>
+    InternalLateralJoinDsl<
+        OnClauseWrapper<FunctionCall<R, F, crate::query_builder::NoFromClause, OrdinalityMode>, On>,
+        Kind,
+    > for Left
 where
     Left: private::LateralSource,
     F: AppearsOnTable<Left::Source>,
-    Left::Query: InternalJoinDsl<FunctionCall<R, F, Lateral>, Kind, On>,
+    Left::Query: InternalJoinDsl<FunctionCall<R, F, Lateral, OrdinalityMode>, Kind, On>,
 {
-    type Output = <Left::Query as InternalJoinDsl<FunctionCall<R, F, Lateral>, Kind, On>>::Output;
+    type Output = <Left::Query as InternalJoinDsl<
+        FunctionCall<R, F, Lateral, OrdinalityMode>,
+        Kind,
+        On,
+    >>::Output;
 
     fn join_lateral(
         self,
-        rhs: OnClauseWrapper<FunctionCall<R, F>, On>,
+        rhs: OnClauseWrapper<
+            FunctionCall<R, F, crate::query_builder::NoFromClause, OrdinalityMode>,
+            On,
+        >,
         kind: Kind,
     ) -> Self::Output {
         self.into_query().join(rhs.source.lateral(), kind, rhs.on)
@@ -66,7 +76,8 @@ where
     }
 }
 
-impl<R, F> private::LateralSource for FunctionCall<R, F>
+impl<R, F, OrdinalityMode> private::LateralSource
+    for FunctionCall<R, F, crate::query_builder::NoFromClause, OrdinalityMode>
 where
     Self: AsQuery,
 {
