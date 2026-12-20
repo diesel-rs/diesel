@@ -2,15 +2,6 @@ use super::FunctionMacro;
 use super::expand_with;
 
 #[test]
-fn table_without_columns_reports_an_error() {
-    let output = crate::table_proc_inner(quote::quote! { users {} });
-    assert_eq!(
-        output.to_string(),
-        quote::quote! { compile_error!("a table must have at least one column"); }.to_string()
-    );
-}
-
-#[test]
 pub(crate) fn table_1() {
     let input = quote::quote! {
         users {

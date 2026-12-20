@@ -1,0 +1,7 @@
+error: a table must have at least one column
+ --> tests/fail/table_without_columns.rs:2:5
+  |
+LL |     table_without_columns {}
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `diesel::table` (in Nightly builds, run with -Z macro-backtrace for more info)
