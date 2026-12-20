@@ -71,35 +71,10 @@ impl Queryable<sql_types::Binary, Sqlite> for *const [u8] {
     }
 }
 
-/// Reads a value as a 64 bit integer, refusing a REAL outside the range of
-/// `i64`, which SQLite would clamp to `i64::MIN` or `i64::MAX`. SQLite turns an
-/// integer expression that overflows into such a REAL.
-#[cfg(feature = "__sqlite-shared")]
-fn read_i64(value: &mut SqliteValue<'_, '_, '_>) -> deserialize::Result<i64> {
-    if value.value_type() == Some(super::SqliteType::Double) {
-        let float = value.read_double();
-        // -2^63 and 2^63, both exact as f64
-        if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&float) {
-            return Err(format!("{float} is out of range for a 64 bit integer").into());
-        }
-    }
-    Ok(value.read_long())
-}
-
-/// Reads a value as an integer type smaller than `i64`, refusing a value
-/// outside its range instead of wrapping it.
-#[cfg(feature = "__sqlite-shared")]
-fn read_small_integer<T>(value: &mut SqliteValue<'_, '_, '_>, name: &str) -> deserialize::Result<T>
-where
-    T: TryFrom<i64>,
-{
-    let long = read_i64(value)?;
-    T::try_from(long).map_err(|_| format!("{long} is out of range for {name}").into())
-}
-
 #[cfg(feature = "__sqlite-shared")]
 impl FromSql<sql_types::SmallInt, Sqlite> for i16 {
     fn from_sql(mut value: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
+        // refuses a value outside the range of `i16` instead of wrapping it
         read_small_integer(&mut value, "a 16 bit integer")
     }
 }
@@ -318,6 +293,32 @@ impl ToSql<JsonValidFlags, Sqlite> for JsonValidFlag {
         out.set_value(*self as i32);
         Ok(IsNull::No)
     }
+}
+
+/// Reads a value as a 64 bit integer, refusing a REAL outside the range of
+/// `i64`, which SQLite would clamp to `i64::MIN` or `i64::MAX`. SQLite turns an
+/// integer expression that overflows into such a REAL.
+#[cfg(feature = "__sqlite-shared")]
+fn read_i64(value: &mut SqliteValue<'_, '_, '_>) -> deserialize::Result<i64> {
+    if value.value_type() == Some(super::SqliteType::Double) {
+        let float = value.read_double();
+        // -2^63 and 2^63, both exact as f64
+        if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&float) {
+            return Err(alloc::format!("{float} is out of range for a 64 bit integer").into());
+        }
+    }
+    Ok(value.read_long())
+}
+
+/// Reads a value as an integer type smaller than `i64`, refusing a value
+/// outside its range instead of wrapping it.
+#[cfg(feature = "__sqlite-shared")]
+fn read_small_integer<T>(value: &mut SqliteValue<'_, '_, '_>, name: &str) -> deserialize::Result<T>
+where
+    T: TryFrom<i64>,
+{
+    let long = read_i64(value)?;
+    T::try_from(long).map_err(|_| alloc::format!("{long} is out of range for {name}").into())
 }
 
 #[cfg(all(test, feature = "sqlite"))]
