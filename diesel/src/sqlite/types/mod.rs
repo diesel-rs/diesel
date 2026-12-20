@@ -4,6 +4,9 @@ mod enum_;
 mod json;
 mod numeric;
 
+#[cfg(feature = "__sqlite-shared")]
+use alloc::boxed::Box;
+
 use super::Sqlite;
 use super::connection::SqliteValue;
 use crate::deserialize::{self, FromSql, FromSqlRef, Queryable};
