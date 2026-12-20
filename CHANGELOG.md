@@ -27,6 +27,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `DebugQuery`'s `Display` and `Debug` implementations no longer return a formatting error for a query that cannot be built, for example an update with an empty changeset. They render the build error instead, so an instrumentation that formats `StartQuery` no longer panics and the call returns the original error such as `EmptyChangeset`
 * Fixed `diesel_infer_query::parse_view_def` misparsing PostgreSQL array casts such as `'{}'::text[]` as SQLite. It now takes an explicit `Dialect` (`PostgreSql`, `SQLite`, `MySql` or `MariaDb`) matching the backend the view definition came from
 * Fixed a possible out of bounds read in the MySQL/MariaDB backend if a custom `ToSql` implementation wrote less bytes than expected by the underlying static type.
+* SQLite: loading a value that does not fit into `i16`, `i32` or `i64` now returns a deserialization error, as on PostgreSQL and MySQL. Before, `i16` and `i32` wrapped such a value (`4294967297` loaded as the `i32` `1`) and `i64` clamped a REAL outside its range, such as the result of an integer expression that overflowed, to `i64::MIN` or `i64::MAX`
 
 ### Changed
 
