@@ -649,3 +649,38 @@ fn check_enum_works() {
 
     assert_eq!(r, v);
 }
+
+// The derive must not depend on prelude names, so shadowing them must still compile.
+#[allow(dead_code)]
+mod shadowed_prelude {
+    struct Some;
+    struct None;
+    struct Ok;
+    struct Err;
+    struct Default;
+    struct Option;
+    struct Result;
+    struct Box;
+    struct Vec;
+    struct String;
+    struct Send;
+    struct Sync;
+    struct Sized;
+    struct Iterator;
+    struct From;
+    struct Into;
+    struct Clone;
+    struct ToString;
+
+    #[derive(diesel::MultiConnection)]
+    pub enum Shadowed {
+        #[cfg(feature = "postgres")]
+        Pg(diesel::PgConnection),
+        #[cfg(feature = "sqlite")]
+        Sqlite(diesel::SqliteConnection),
+        #[cfg(feature = "mysql")]
+        Mysql(diesel::MysqlConnection),
+        #[cfg(feature = "mariadb")]
+        Mariadb(diesel::MariadbConnection),
+    }
+}

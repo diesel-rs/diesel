@@ -63,19 +63,19 @@ mod multi_connection_impl {
                 >,
             {
                 let mut ret = MultiTypeMetadata::default();
-                if let Some(lookup) = <PgConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
+                if let ::core::option::Option::Some(lookup) = <PgConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
                     lookup,
                 ) {
-                    ret.Pg = Some(
+                    ret.Pg = ::core::option::Option::Some(
                         <<PgConnection as diesel::connection::Connection>::Backend as diesel::sql_types::HasSqlType<
                             ST,
                         >>::metadata(lookup),
                     );
                 }
-                if let Some(lookup) = <diesel::SqliteConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
+                if let ::core::option::Option::Some(lookup) = <diesel::SqliteConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
                     lookup,
                 ) {
-                    ret.Sqlite = Some(
+                    ret.Sqlite = ::core::option::Option::Some(
                         <<diesel::SqliteConnection as diesel::connection::Connection>::Backend as diesel::sql_types::HasSqlType<
                             ST,
                         >>::metadata(lookup),
@@ -178,10 +178,10 @@ mod multi_connection_impl {
         #[derive(Default)]
         #[allow(non_snake_case)]
         pub struct MultiTypeMetadata {
-            pub(super) Pg: Option<
+            pub(super) Pg: ::core::option::Option<
                 <<PgConnection as diesel::connection::Connection>::Backend as diesel::sql_types::TypeMetadata>::TypeMetadata,
             >,
-            pub(super) Sqlite: Option<
+            pub(super) Sqlite: ::core::option::Option<
                 <<diesel::SqliteConnection as diesel::connection::Connection>::Backend as diesel::sql_types::TypeMetadata>::TypeMetadata,
             >,
         }
@@ -313,8 +313,8 @@ mod multi_connection_impl {
         impl MultiQueryBuilder {
             pub(super) fn duplicate(&self) -> Self {
                 match self {
-                    Self::Pg(_) => Self::Pg(Default::default()),
-                    Self::Sqlite(_) => Self::Sqlite(Default::default()),
+                    Self::Pg(_) => Self::Pg(::core::default::Default::default()),
+                    Self::Sqlite(_) => Self::Sqlite(::core::default::Default::default()),
                 }
             }
         }
@@ -362,7 +362,7 @@ mod multi_connection_impl {
                     Self::Sqlite(q) => q.push_bind_param_value_only(),
                 }
             }
-            fn finish(self) -> String {
+            fn finish(self) -> ::std::string::String {
                 match self {
                     Self::Pg(q) => q.finish(),
                     Self::Sqlite(q) => q.finish(),
@@ -701,7 +701,7 @@ mod multi_connection_impl {
                 self.order_clause().walk_ast(out.reborrow())?;
                 self.limit_offset_clause().walk_ast(out.reborrow())?;
                 self.locking_clause().walk_ast(out.reborrow())?;
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
         impl<
@@ -740,13 +740,13 @@ mod multi_connection_impl {
                 &'b self,
                 mut pass: diesel::query_builder::AstPass<'_, 'b, MultiBackend>,
             ) -> diesel::QueryResult<()> {
-                if let Some(limit) = &self.limit {
+                if let ::core::option::Option::Some(limit) = &self.limit {
                     limit.walk_ast(pass.reborrow())?;
                 }
-                if let Some(offset) = &self.offset {
+                if let ::core::option::Option::Some(offset) = &self.offset {
                     offset.walk_ast(pass.reborrow())?;
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
         impl<
@@ -765,8 +765,8 @@ mod multi_connection_impl {
             >;
             fn into_boxed(self) -> Self::BoxedClause {
                 diesel::internal::derives::multiconnection::BoxedLimitOffsetClause {
-                    limit: None,
-                    offset: None,
+                    limit: ::core::option::Option::None,
+                    offset: ::core::option::Option::None,
                 }
             }
         }
@@ -784,8 +784,8 @@ mod multi_connection_impl {
         where
             diesel::internal::derives::multiconnection::LimitClause<
                 L,
-            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend> + Send
-                + 'static,
+            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend>
+                + ::core::marker::Send + 'static,
         {
             type BoxedClause = diesel::internal::derives::multiconnection::BoxedLimitOffsetClause<
                 'a,
@@ -793,8 +793,10 @@ mod multi_connection_impl {
             >;
             fn into_boxed(self) -> Self::BoxedClause {
                 diesel::internal::derives::multiconnection::BoxedLimitOffsetClause {
-                    limit: Some(Box::new(self.limit_clause)),
-                    offset: None,
+                    limit: ::core::option::Option::Some(
+                        ::std::boxed::Box::new(self.limit_clause),
+                    ),
+                    offset: ::core::option::Option::None,
                 }
             }
         }
@@ -812,8 +814,8 @@ mod multi_connection_impl {
         where
             diesel::internal::derives::multiconnection::OffsetClause<
                 O,
-            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend> + Send
-                + 'static,
+            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend>
+                + ::core::marker::Send + 'static,
         {
             type BoxedClause = diesel::internal::derives::multiconnection::BoxedLimitOffsetClause<
                 'a,
@@ -821,8 +823,10 @@ mod multi_connection_impl {
             >;
             fn into_boxed(self) -> Self::BoxedClause {
                 diesel::internal::derives::multiconnection::BoxedLimitOffsetClause {
-                    limit: None,
-                    offset: Some(Box::new(self.offset_clause)),
+                    limit: ::core::option::Option::None,
+                    offset: ::core::option::Option::Some(
+                        ::std::boxed::Box::new(self.offset_clause),
+                    ),
                 }
             }
         }
@@ -841,12 +845,12 @@ mod multi_connection_impl {
         where
             diesel::internal::derives::multiconnection::LimitClause<
                 L,
-            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend> + Send
-                + 'static,
+            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend>
+                + ::core::marker::Send + 'static,
             diesel::internal::derives::multiconnection::OffsetClause<
                 O,
-            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend> + Send
-                + 'static,
+            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend>
+                + ::core::marker::Send + 'static,
         {
             type BoxedClause = diesel::internal::derives::multiconnection::BoxedLimitOffsetClause<
                 'a,
@@ -854,8 +858,12 @@ mod multi_connection_impl {
             >;
             fn into_boxed(self) -> Self::BoxedClause {
                 diesel::internal::derives::multiconnection::BoxedLimitOffsetClause {
-                    limit: Some(Box::new(self.limit_clause)),
-                    offset: Some(Box::new(self.offset_clause)),
+                    limit: ::core::option::Option::Some(
+                        ::std::boxed::Box::new(self.limit_clause),
+                    ),
+                    offset: ::core::option::Option::Some(
+                        ::std::boxed::Box::new(self.offset_clause),
+                    ),
                 }
             }
         }
@@ -895,13 +903,13 @@ mod multi_connection_impl {
                 &'b self,
                 mut pass: diesel::query_builder::AstPass<'_, 'b, MultiBackend>,
             ) -> diesel::QueryResult<()> {
-                if let Some(limit) = &self.limit {
+                if let ::core::option::Option::Some(limit) = &self.limit {
                     limit.walk_ast(pass.reborrow())?;
                 }
-                if let Some(offset) = &self.offset {
+                if let ::core::option::Option::Some(offset) = &self.offset {
                     offset.walk_ast(pass.reborrow())?;
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
         impl<
@@ -920,8 +928,8 @@ mod multi_connection_impl {
             >;
             fn into_boxed_clone(self) -> Self::BoxedCloneClause {
                 diesel::internal::derives::multiconnection::BoxedCloneLimitOffsetClause {
-                    limit: None,
-                    offset: None,
+                    limit: ::core::option::Option::None,
+                    offset: ::core::option::Option::None,
                 }
             }
         }
@@ -939,8 +947,8 @@ mod multi_connection_impl {
         where
             diesel::internal::derives::multiconnection::LimitClause<
                 L,
-            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend> + Send
-                + Sync + 'static,
+            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend>
+                + ::core::marker::Send + ::core::marker::Sync + 'static,
         {
             type BoxedCloneClause = diesel::internal::derives::multiconnection::BoxedCloneLimitOffsetClause<
                 'a,
@@ -948,8 +956,10 @@ mod multi_connection_impl {
             >;
             fn into_boxed_clone(self) -> Self::BoxedCloneClause {
                 diesel::internal::derives::multiconnection::BoxedCloneLimitOffsetClause {
-                    limit: Some(std::sync::Arc::new(self.limit_clause)),
-                    offset: None,
+                    limit: ::core::option::Option::Some(
+                        std::sync::Arc::new(self.limit_clause),
+                    ),
+                    offset: ::core::option::Option::None,
                 }
             }
         }
@@ -967,8 +977,8 @@ mod multi_connection_impl {
         where
             diesel::internal::derives::multiconnection::OffsetClause<
                 O,
-            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend> + Send
-                + Sync + 'static,
+            >: diesel::query_builder::QueryFragment<super::backend::MultiBackend>
+                + ::core::marker::Send + ::core::marker::Sync + 'static,
         {
             type BoxedCloneClause = diesel::internal::derives::multiconnection::BoxedCloneLimitOffsetClause<
                 'a,
@@ -976,8 +986,10 @@ mod multi_connection_impl {
             >;
             fn into_boxed_clone(self) -> Self::BoxedCloneClause {
                 diesel::internal::derives::multiconnection::BoxedCloneLimitOffsetClause {
-                    limit: None,
-                    offset: Some(std::sync::Arc::new(self.offset_clause)),
+                    limit: ::core::option::Option::None,
+                    offset: ::core::option::Option::Some(
+                        std::sync::Arc::new(self.offset_clause),
+                    ),
                 }
             }
         }
@@ -994,10 +1006,10 @@ mod multi_connection_impl {
             diesel::internal::derives::multiconnection::OffsetClause<O>,
         >
         where
-            L: diesel::query_builder::QueryFragment<super::backend::MultiBackend> + Send
-                + Sync + 'a,
-            O: diesel::query_builder::QueryFragment<super::backend::MultiBackend> + Send
-                + Sync + 'a,
+            L: diesel::query_builder::QueryFragment<super::backend::MultiBackend>
+                + ::core::marker::Send + ::core::marker::Sync + 'a,
+            O: diesel::query_builder::QueryFragment<super::backend::MultiBackend>
+                + ::core::marker::Send + ::core::marker::Sync + 'a,
             diesel::internal::derives::multiconnection::LimitClause<
                 L,
             >: diesel::query_builder::QueryFragment<super::backend::MultiBackend>,
@@ -1011,8 +1023,12 @@ mod multi_connection_impl {
             >;
             fn into_boxed_clone(self) -> Self::BoxedCloneClause {
                 diesel::internal::derives::multiconnection::BoxedCloneLimitOffsetClause {
-                    limit: Some(std::sync::Arc::new(self.limit_clause)),
-                    offset: Some(std::sync::Arc::new(self.offset_clause)),
+                    limit: ::core::option::Option::Some(
+                        std::sync::Arc::new(self.limit_clause),
+                    ),
+                    offset: ::core::option::Option::Some(
+                        std::sync::Arc::new(self.offset_clause),
+                    ),
                 }
             }
         }
@@ -1178,7 +1194,7 @@ mod multi_connection_impl {
                         )?
                     }
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
         trait PushBoundValueToCollectorDB<DB: diesel::backend::Backend> {
@@ -1189,7 +1205,7 @@ mod multi_connection_impl {
                 lookup: &mut <DB as diesel::sql_types::TypeMetadata>::MetadataLookup,
             ) -> diesel::result::QueryResult<()>;
         }
-        struct PushBoundValueToCollectorImpl<ST, T: ?Sized> {
+        struct PushBoundValueToCollectorImpl<ST, T: ?::core::marker::Sized> {
             p: std::marker::PhantomData<(ST, T)>,
         }
         impl<ST, T, DB> PushBoundValueToCollectorDB<DB>
@@ -1197,7 +1213,7 @@ mod multi_connection_impl {
         where
             DB: diesel::backend::Backend + diesel::sql_types::HasSqlType<ST>,
             T: diesel::serialize::ToSql<ST, DB> + 'static,
-            Option<
+            ::core::option::Option<
                 T,
             >: diesel::serialize::ToSql<diesel::sql_types::Nullable<ST>, DB> + 'static,
             ST: diesel::sql_types::SqlType,
@@ -1220,8 +1236,8 @@ mod multi_connection_impl {
                         collector
                             .push_bound_value::<
                                 diesel::sql_types::Nullable<ST>,
-                                Option<T>,
-                            >(&None, lookup)
+                                ::core::option::Option<T>,
+                            >(&::core::option::Option::None, lookup)
                     }
                     _ => {
                         unreachable!(
@@ -1290,7 +1306,7 @@ mod multi_connection_impl {
         {}
         #[derive(Default)]
         pub struct BindValue<'a> {
-            inner: Option<InnerBindValue<'a>>,
+            inner: ::core::option::Option<InnerBindValue<'a>>,
         }
         struct InnerBindValue<'a> {
             value: InnerBindValueKind<'a>,
@@ -1302,10 +1318,11 @@ mod multi_connection_impl {
             Bytes(&'a [u8]),
             Null,
         }
-        impl<'a> From<(diesel::sql_types::Text, &'a str)> for BindValue<'a> {
+        impl<'a> ::core::convert::From<(diesel::sql_types::Text, &'a str)>
+        for BindValue<'a> {
             fn from((_, v): (diesel::sql_types::Text, &'a str)) -> Self {
                 Self {
-                    inner: Some(InnerBindValue {
+                    inner: ::core::option::Option::Some(InnerBindValue {
                         value: InnerBindValueKind::Str(v),
                         push_bound_value_to_collector: &PushBoundValueToCollectorImpl {
                             p: std::marker::PhantomData::<(diesel::sql_types::Text, str)>,
@@ -1314,10 +1331,11 @@ mod multi_connection_impl {
                 }
             }
         }
-        impl<'a> From<(diesel::sql_types::Binary, &'a [u8])> for BindValue<'a> {
+        impl<'a> ::core::convert::From<(diesel::sql_types::Binary, &'a [u8])>
+        for BindValue<'a> {
             fn from((_, v): (diesel::sql_types::Binary, &'a [u8])) -> Self {
                 Self {
-                    inner: Some(InnerBindValue {
+                    inner: ::core::option::Option::Some(InnerBindValue {
                         value: InnerBindValueKind::Bytes(v),
                         push_bound_value_to_collector: &PushBoundValueToCollectorImpl {
                             p: std::marker::PhantomData::<
@@ -1328,7 +1346,7 @@ mod multi_connection_impl {
                 }
             }
         }
-        impl<'a, T, ST> From<(ST, &'a T)> for BindValue<'a>
+        impl<'a, T, ST> ::core::convert::From<(ST, &'a T)> for BindValue<'a>
         where
             T: std::any::Any
                 + diesel::serialize::ToSql<
@@ -1338,8 +1356,8 @@ mod multi_connection_impl {
                 + diesel::serialize::ToSql<
                     ST,
                     <diesel::SqliteConnection as diesel::connection::Connection>::Backend,
-                > + Send + Sync + 'static,
-            ST: Send
+                > + ::core::marker::Send + ::core::marker::Sync + 'static,
+            ST: ::core::marker::Send
                 + diesel::sql_types::SqlType<
                     IsNull = diesel::sql_types::is_nullable::NotNull,
                 > + 'static,
@@ -1352,7 +1370,7 @@ mod multi_connection_impl {
         {
             fn from((_, v): (ST, &'a T)) -> Self {
                 Self {
-                    inner: Some(InnerBindValue {
+                    inner: ::core::option::Option::Some(InnerBindValue {
                         value: InnerBindValueKind::Sized(v),
                         push_bound_value_to_collector: &PushBoundValueToCollectorImpl {
                             p: std::marker::PhantomData::<(ST, T)>,
@@ -1371,7 +1389,8 @@ mod multi_connection_impl {
             ) -> diesel::QueryResult<()>
             where
                 MultiBackend: diesel::sql_types::HasSqlType<T>,
-                U: diesel::serialize::ToSql<T, MultiBackend> + ?Sized + 'a,
+                U: diesel::serialize::ToSql<T, MultiBackend> + ?::core::marker::Sized
+                    + 'a,
             {
                 let out = {
                     let out = multi_connection_impl::bind_collector::BindValue::default();
@@ -1402,19 +1421,25 @@ mod multi_connection_impl {
                 match (self, metadata) {
                     (
                         Self::Pg(bc),
-                        super::backend::MultiTypeMetadata { Pg: Some(metadata), .. },
+                        super::backend::MultiTypeMetadata {
+                            Pg: ::core::option::Option::Some(metadata),
+                            ..
+                        },
                     ) => {
                         bc.push_null_value(metadata)?;
                     }
                     (
                         Self::Sqlite(bc),
-                        super::backend::MultiTypeMetadata { Sqlite: Some(metadata), .. },
+                        super::backend::MultiTypeMetadata {
+                            Sqlite: ::core::option::Option::Some(metadata),
+                            ..
+                        },
                     ) => {
                         bc.push_null_value(metadata)?;
                     }
                     _ => unreachable!("We have matching metadata"),
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::SmallInt, super::MultiBackend>
@@ -1424,7 +1449,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::SmallInt, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Integer, super::MultiBackend>
@@ -1434,7 +1459,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Integer, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::BigInt, super::MultiBackend>
@@ -1444,7 +1469,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::BigInt, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Double, super::MultiBackend>
@@ -1454,7 +1479,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Double, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Float, super::MultiBackend>
@@ -1464,7 +1489,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Float, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Text, super::MultiBackend>
@@ -1474,7 +1499,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Text, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Binary, super::MultiBackend>
@@ -1484,7 +1509,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Binary, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Bool, super::MultiBackend>
@@ -1494,7 +1519,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Bool, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Numeric, super::MultiBackend>
@@ -1504,7 +1529,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Numeric, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Timestamp, super::MultiBackend>
@@ -1514,7 +1539,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Timestamp, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Date, super::MultiBackend>
@@ -1524,7 +1549,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Date, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Time, super::MultiBackend>
@@ -1534,7 +1559,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Time, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Timestamp, super::MultiBackend>
@@ -1544,7 +1569,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Timestamp, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Time, super::MultiBackend>
@@ -1554,7 +1579,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Time, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Date, super::MultiBackend>
@@ -1564,7 +1589,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Date, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Timestamp, super::MultiBackend>
@@ -1574,7 +1599,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Timestamp, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Time, super::MultiBackend>
@@ -1584,7 +1609,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Time, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::serialize::ToSql<diesel::sql_types::Date, super::MultiBackend>
@@ -1594,7 +1619,7 @@ mod multi_connection_impl {
                 out: &mut diesel::serialize::Output<'b, '_, super::MultiBackend>,
             ) -> diesel::serialize::Result {
                 out.set_value((diesel::sql_types::Date, self));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
         }
         impl diesel::deserialize::FromSql<
@@ -1642,7 +1667,7 @@ mod multi_connection_impl {
             }
         }
         impl diesel::deserialize::FromSql<diesel::sql_types::Text, super::MultiBackend>
-        for String {
+        for ::std::string::String {
             fn from_sql(
                 bytes: <super::MultiBackend as diesel::backend::Backend>::RawValue<'_>,
             ) -> diesel::deserialize::Result<Self> {
@@ -1650,7 +1675,7 @@ mod multi_connection_impl {
             }
         }
         impl diesel::deserialize::FromSql<diesel::sql_types::Binary, super::MultiBackend>
-        for Vec<u8> {
+        for ::std::vec::Vec<u8> {
             fn from_sql(
                 bytes: <super::MultiBackend as diesel::backend::Backend>::RawValue<'_>,
             ) -> diesel::deserialize::Result<Self> {
@@ -1759,10 +1784,10 @@ mod multi_connection_impl {
         > diesel::internal::derives::multiconnection::EnumMapping<super::MultiBackend>
         for diesel::internal::derives::multiconnection::IntMapping<T, ST>
         where
-            ST: Default,
+            ST: ::core::default::Default,
             T: diesel::deserialize::FromSql<ST, super::MultiBackend> + 'static
                 + diesel::internal::derives::multiconnection::IntegerMappingHelper,
-            for<'a> BindValue<'a>: From<(ST, &'a T)>,
+            for<'a> BindValue<'a>: ::core::convert::From<(ST, &'a T)>,
             i128: TryFrom<T, Error: core::fmt::Display>,
         {
             fn map_to_database_value<'b>(
@@ -1773,7 +1798,7 @@ mod multi_connection_impl {
                     &variant.discriminant,
                 )?;
                 output.set_value((ST::default(), v));
-                Ok(diesel::serialize::IsNull::No)
+                ::core::result::Result::Ok(diesel::serialize::IsNull::No)
             }
             fn map_from_database_value(
                 raw: <super::MultiBackend as diesel::backend::Backend>::RawValue<'_>,
@@ -1803,7 +1828,7 @@ mod multi_connection_impl {
                 type_name: &'static str,
                 variants: &'static [diesel::internal::derives::multiconnection::EnumVariant],
             ) -> diesel::deserialize::Result<usize> {
-                let s = <String as diesel::deserialize::FromSql<
+                let s = <::std::string::String as diesel::deserialize::FromSql<
                     diesel::sql_types::Text,
                     super::MultiBackend,
                 >>::from_sql(raw)?;
@@ -1846,7 +1871,7 @@ mod multi_connection_impl {
         }
         impl<'conn, 'query> diesel::row::Field<'conn, super::MultiBackend>
         for MultiField<'conn, 'query> {
-            fn field_name(&self) -> Option<&str> {
+            fn field_name(&self) -> ::core::option::Option<&str> {
                 use diesel::row::Field;
                 match self {
                     Self::Pg(f) => f.field_name(),
@@ -1855,7 +1880,7 @@ mod multi_connection_impl {
             }
             fn value(
                 &self,
-            ) -> Option<
+            ) -> ::core::option::Option<
                 <super::MultiBackend as diesel::backend::Backend>::RawValue<'_>,
             > {
                 use diesel::row::Field;
@@ -1867,7 +1892,7 @@ mod multi_connection_impl {
         }
         impl<'conn, 'query, 'c> diesel::row::RowIndex<&'c str>
         for MultiRow<'conn, 'query> {
-            fn idx(&self, idx: &'c str) -> Option<usize> {
+            fn idx(&self, idx: &'c str) -> ::core::option::Option<usize> {
                 use diesel::row::RowIndex;
                 match self {
                     Self::Pg(r) => r.idx(idx),
@@ -1876,7 +1901,7 @@ mod multi_connection_impl {
             }
         }
         impl<'conn, 'query> diesel::row::RowIndex<usize> for MultiRow<'conn, 'query> {
-            fn idx(&self, idx: usize) -> Option<usize> {
+            fn idx(&self, idx: usize) -> ::core::option::Option<usize> {
                 use diesel::row::RowIndex;
                 match self {
                     Self::Pg(r) => r.idx(idx),
@@ -1895,7 +1920,7 @@ mod multi_connection_impl {
                     Self::Sqlite(r) => r.field_count(),
                 }
             }
-            fn get<'b, I>(&'b self, idx: I) -> Option<Self::Field<'b>>
+            fn get<'b, I>(&'b self, idx: I) -> ::core::option::Option<Self::Field<'b>>
             where
                 'conn: 'b,
                 Self: diesel::row::RowIndex<I>,
@@ -1931,12 +1956,16 @@ mod multi_connection_impl {
                 >,
             ),
         }
-        impl<'conn, 'query> Iterator for MultiCursor<'conn, 'query> {
+        impl<'conn, 'query> ::core::iter::Iterator for MultiCursor<'conn, 'query> {
             type Item = diesel::QueryResult<MultiRow<'conn, 'query>>;
-            fn next(&mut self) -> Option<Self::Item> {
+            fn next(&mut self) -> ::core::option::Option<Self::Item> {
                 match self {
-                    Self::Pg(r) => Some(r.next()?.map(MultiRow::Pg)),
-                    Self::Sqlite(r) => Some(r.next()?.map(MultiRow::Sqlite)),
+                    Self::Pg(r) => {
+                        ::core::option::Option::Some(r.next()?.map(MultiRow::Pg))
+                    }
+                    Self::Sqlite(r) => {
+                        ::core::option::Option::Some(r.next()?.map(MultiRow::Sqlite))
+                    }
                 }
             }
         }
@@ -1981,14 +2010,14 @@ mod multi_connection_impl {
             ) -> diesel::QueryResult<()> {
                 use diesel::internal::derives::multiconnection::MultiConnectionHelper;
                 let mut collector = super::bind_collector::MultiBindCollector::Pg(
-                    Default::default(),
+                    ::core::default::Default::default(),
                 );
                 let lookup = Self::to_any(lookup);
                 q.collect_binds(&mut collector, lookup, backend)?;
                 if let super::bind_collector::MultiBindCollector::Pg(collector) = collector {
                     *outer_collector = collector;
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
         impl BindParamHelper for diesel::SqliteConnection {
@@ -2002,14 +2031,14 @@ mod multi_connection_impl {
             ) -> diesel::QueryResult<()> {
                 use diesel::internal::derives::multiconnection::MultiConnectionHelper;
                 let mut collector = super::bind_collector::MultiBindCollector::Sqlite(
-                    Default::default(),
+                    ::core::default::Default::default(),
                 );
                 let lookup = Self::to_any(lookup);
                 q.collect_binds(&mut collector, lookup, backend)?;
                 if let super::bind_collector::MultiBindCollector::Sqlite(collector) = collector {
                     *outer_collector = collector;
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
         impl<T, DB, C> diesel::query_builder::QueryFragment<DB> for SerializedQuery<T, C>
@@ -2031,7 +2060,9 @@ mod multi_connection_impl {
                 if !self.inner.is_safe_to_cache_prepared(&self.backend)? {
                     pass.unsafe_to_cache_prepared();
                 }
-                if let Some((outer_collector, lookup)) = pass.bind_collector() {
+                if let ::core::option::Option::Some((outer_collector, lookup)) = pass
+                    .bind_collector()
+                {
                     C::handle_inner_pass(
                         outer_collector,
                         lookup,
@@ -2039,26 +2070,32 @@ mod multi_connection_impl {
                         &self.inner,
                     )?;
                 }
-                if let Some((formatter, _backend)) = pass.debug_binds() {
+                if let ::core::option::Option::Some((formatter, _backend)) = pass
+                    .debug_binds()
+                {
                     let pass = diesel::query_builder::AstPass::<
                         MultiBackend,
                     >::collect_debug_binds_pass(formatter, &self.backend);
                     self.inner.walk_ast(pass)?;
                 }
-                if let Some((count, _backend)) = pass.count_binds() {
+                if let ::core::option::Option::Some((count, _backend)) = pass
+                    .count_binds()
+                {
                     *count = self.inner.count_binds(&self.backend)?;
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
         #[allow(dead_code)]
         fn erase_query<'q, T>(
             t: T,
-        ) -> Box<dyn diesel::query_builder::QueryFragment<MultiBackend> + 'q>
+        ) -> ::std::boxed::Box<
+            dyn diesel::query_builder::QueryFragment<MultiBackend> + 'q,
+        >
         where
             T: diesel::query_builder::QueryFragment<MultiBackend> + 'q,
         {
-            Box::new(t)
+            ::std::boxed::Box::new(t)
         }
         impl<T, C> diesel::query_builder::QueryId for SerializedQuery<T, C> {
             type QueryId = ();
@@ -2071,13 +2108,17 @@ mod multi_connection_impl {
             type Backend = super::MultiBackend;
             type TransactionManager = Self;
             fn establish(database_url: &str) -> diesel::ConnectionResult<Self> {
-                if let Ok(conn) = PgConnection::establish(database_url) {
-                    return Ok(Self::Pg(conn));
+                if let ::core::result::Result::Ok(conn) = PgConnection::establish(
+                    database_url,
+                ) {
+                    return ::core::result::Result::Ok(Self::Pg(conn));
                 }
-                if let Ok(conn) = diesel::SqliteConnection::establish(database_url) {
-                    return Ok(Self::Sqlite(conn));
+                if let ::core::result::Result::Ok(conn) = diesel::SqliteConnection::establish(
+                    database_url,
+                ) {
+                    return ::core::result::Result::Ok(Self::Sqlite(conn));
                 }
-                Err(
+                ::core::result::Result::Err(
                     diesel::ConnectionError::BadConnection(
                         "Invalid connection url for multiconnection".into(),
                     ),
@@ -2176,7 +2217,7 @@ mod multi_connection_impl {
         impl MultiConnection {
             fn __diesel_load_erased<'conn, 'query>(
                 &'conn mut self,
-                source: Box<
+                source: ::std::boxed::Box<
                     dyn diesel::query_builder::QueryFragment<MultiBackend> + 'query,
                 >,
             ) -> diesel::result::QueryResult<super::row::MultiCursor<'conn, 'query>> {
@@ -2184,9 +2225,11 @@ mod multi_connection_impl {
                     Self::Pg(conn) => {
                         let query = SerializedQuery {
                             inner: source,
-                            backend: MultiBackend::Pg(Default::default()),
+                            backend: MultiBackend::Pg(
+                                ::core::default::Default::default(),
+                            ),
                             query_builder: super::query_builder::MultiQueryBuilder::Pg(
-                                Default::default(),
+                                ::core::default::Default::default(),
                             ),
                             p: std::marker::PhantomData::<PgConnection>,
                         };
@@ -2194,14 +2237,16 @@ mod multi_connection_impl {
                             conn,
                             query,
                         );
-                        Ok(super::row::MultiCursor::Pg(r?))
+                        ::core::result::Result::Ok(super::row::MultiCursor::Pg(r?))
                     }
                     Self::Sqlite(conn) => {
                         let query = SerializedQuery {
                             inner: source,
-                            backend: MultiBackend::Sqlite(Default::default()),
+                            backend: MultiBackend::Sqlite(
+                                ::core::default::Default::default(),
+                            ),
                             query_builder: super::query_builder::MultiQueryBuilder::Sqlite(
-                                Default::default(),
+                                ::core::default::Default::default(),
                             ),
                             p: std::marker::PhantomData::<diesel::SqliteConnection>,
                         };
@@ -2209,36 +2254,48 @@ mod multi_connection_impl {
                             conn,
                             query,
                         );
-                        Ok(super::row::MultiCursor::Sqlite(r?))
+                        ::core::result::Result::Ok(super::row::MultiCursor::Sqlite(r?))
                     }
                 }
             }
             fn __diesel_execute_returning_count_erased(
                 &mut self,
-                source: Box<dyn diesel::query_builder::QueryFragment<MultiBackend> + '_>,
+                source: ::std::boxed::Box<
+                    dyn diesel::query_builder::QueryFragment<MultiBackend> + '_,
+                >,
             ) -> diesel::result::QueryResult<usize> {
                 match self {
                     Self::Pg(conn) => {
                         let query = SerializedQuery {
                             inner: source,
-                            backend: MultiBackend::Pg(Default::default()),
+                            backend: MultiBackend::Pg(
+                                ::core::default::Default::default(),
+                            ),
                             query_builder: super::query_builder::MultiQueryBuilder::Pg(
-                                Default::default(),
+                                ::core::default::Default::default(),
                             ),
                             p: std::marker::PhantomData::<PgConnection>,
                         };
-                        conn.execute_returning_count(&query)
+                        <PgConnection as diesel::connection::Connection>::execute_returning_count(
+                            conn,
+                            &query,
+                        )
                     }
                     Self::Sqlite(conn) => {
                         let query = SerializedQuery {
                             inner: source,
-                            backend: MultiBackend::Sqlite(Default::default()),
+                            backend: MultiBackend::Sqlite(
+                                ::core::default::Default::default(),
+                            ),
                             query_builder: super::query_builder::MultiQueryBuilder::Sqlite(
-                                Default::default(),
+                                ::core::default::Default::default(),
                             ),
                             p: std::marker::PhantomData::<diesel::SqliteConnection>,
                         };
-                        conn.execute_returning_count(&query)
+                        <diesel::SqliteConnection as diesel::connection::Connection>::execute_returning_count(
+                            conn,
+                            &query,
+                        )
                     }
                 }
             }
@@ -2336,7 +2393,9 @@ mod multi_connection_impl {
                     }
                 }
             }
-            fn read_search_path(&mut self) -> diesel::QueryResult<Option<String>> {
+            fn read_search_path(
+                &mut self,
+            ) -> diesel::QueryResult<::core::option::Option<::std::string::String>> {
                 match self {
                     Self::Pg(conn) => {
                         use diesel::migration::MigrationConnection;
