@@ -14,6 +14,56 @@ pub enum InferConnection {
     Mariadb(MariadbConnection),
 }
 
+mod shadowed_prelude {
+    #![allow(dead_code)]
+    #![allow(unused_macros)]
+
+    struct Some;
+    struct None;
+    struct Ok;
+    struct Err;
+    struct Default;
+    struct Option;
+    struct Box;
+    struct Vec;
+    struct String;
+    struct Iterator;
+    struct Send;
+    struct Sync;
+    struct From;
+    struct TryFrom;
+
+    macro_rules! unreachable {
+        ($($tt:tt)*) => {
+            compile_error!("unreachable! was not fully qualified")
+        };
+    }
+
+    macro_rules! matches {
+        ($($tt:tt)*) => {
+            compile_error!("matches! was not fully qualified")
+        };
+    }
+
+    #[derive(diesel::MultiConnection)]
+    pub enum ShadowedPrelude {
+        #[cfg(feature = "postgres")]
+        Pg(diesel::PgConnection),
+        #[cfg(feature = "sqlite")]
+        Sqlite(diesel::SqliteConnection),
+        #[cfg(feature = "mysql")]
+        Mysql(diesel::MysqlConnection),
+        #[cfg(feature = "mariadb")]
+        Mariadb(diesel::MariadbConnection),
+    }
+}
+
+#[test]
+fn shadowed_prelude_enum_compiles() {
+    fn assert_connection<T: diesel::connection::Connection>() {}
+    assert_connection::<shadowed_prelude::ShadowedPrelude>();
+}
+
 #[derive(Queryable, Selectable, Insertable, AsChangeset, Identifiable)]
 pub struct User {
     pub id: i32,
