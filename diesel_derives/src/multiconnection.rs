@@ -6,27 +6,30 @@ struct ConnectionVariant<'a> {
     name: &'a syn::Ident,
 }
 
-pub fn derive(item: DeriveInput) -> TokenStream {
+pub fn derive(item: DeriveInput) -> syn::Result<TokenStream> {
     let helper = MultiHelper::from_derive_input(&item);
     if let syn::Data::Enum(e) = item.data {
         let connection_types = e
             .variants
             .iter()
             .map(|v| match &v.fields {
-                syn::Fields::Unnamed(f) if f.unnamed.len() == 1 => ConnectionVariant {
+                syn::Fields::Unnamed(f) if f.unnamed.len() == 1 => Ok(ConnectionVariant {
                     ty: &f.unnamed.first().unwrap().ty,
                     name: &v.ident,
-                },
-                _ => panic!("Only enums with one field per variant are supported"),
+                }),
+                _ => Err(syn::Error::new_spanned(
+                    v,
+                    "Only enums with one field per variant are supported",
+                )),
             })
-            .collect::<Vec<_>>();
+            .collect::<syn::Result<Vec<_>>>()?;
         let backend = generate_backend(&connection_types, &helper);
         let query_builder = generate_querybuilder(&connection_types, &helper.conn_backend);
         let bind_collector = generate_bind_collector(&connection_types, &helper);
         let row = generate_row(&connection_types, &helper);
         let connection = generate_connection_impl(&connection_types, &item.ident, &helper);
 
-        quote::quote! {
+        Ok(quote::quote! {
             mod multi_connection_impl {
                 use super::*;
 
@@ -60,9 +63,12 @@ pub fn derive(item: DeriveInput) -> TokenStream {
             }
 
             pub use self::multi_connection_impl::{MultiBackend, MultiRow, MultiRawValue, MultiField};
-        }
+        })
     } else {
-        panic!("Only enums are supported as multiconnection type");
+        Err(syn::Error::new_spanned(
+            item.ident,
+            "Only enums are supported as multiconnection type",
+        ))
     }
 }
 

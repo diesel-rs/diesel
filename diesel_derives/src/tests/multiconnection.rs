@@ -44,3 +44,25 @@ pub(crate) fn multiconnection_2() {
         "multiconnection_2",
     );
 }
+
+#[test]
+fn multiconnection_invalid_input_is_an_error_not_a_panic() {
+    for (input, msg) in [
+        (
+            quote::quote! { enum Db { A(X, Y) } },
+            "Only enums with one field per variant are supported",
+        ),
+        (
+            quote::quote! { enum Db { A { x: X } } },
+            "Only enums with one field per variant are supported",
+        ),
+        (
+            quote::quote! { struct Db(X); },
+            "Only enums are supported as multiconnection type",
+        ),
+    ] {
+        let out = crate::derive_multiconnection_inner(input).to_string();
+        assert!(out.contains("compile_error"), "{out}");
+        assert!(out.contains(msg), "{out}");
+    }
+}
