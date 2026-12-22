@@ -320,10 +320,10 @@ pub fn query_source_macro(
 fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
     let kind_name = kind.macro_name();
     let table_name = &input.view.table_name;
-    if matches!(kind, QuerySourceMacroKind::Table) && input.view.column_defs.is_empty() {
+    if input.view.column_defs.is_empty() {
         let span = Span::mixed_site().located_at(table_name.span());
         return quote::quote_spanned! {span=>
-            compile_error!("a table must have at least one column");
+            compile_error!(concat!("a ", #kind_name, " must have at least one column"));
         };
     }
 
