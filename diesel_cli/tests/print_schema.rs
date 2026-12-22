@@ -667,6 +667,42 @@ fn print_schema_materialized_view_infer_nullable() {
 }
 
 #[test]
+#[cfg(feature = "postgres")]
+fn print_schema_named_schema_with_view_allows_same_query() {
+    let test_name = "print_schema_named_schema_with_view";
+    let p = project(test_name)
+        .file(
+            "diesel.toml",
+            r#"
+            [print_schema.repro]
+            schema = "repro"
+            include_views = true
+            allow_tables_to_appear_in_same_query_config = "all_tables"
+            "#,
+        )
+        .build();
+    let db = database(&p.database_url());
+
+    p.command("setup").run();
+    db.execute(
+        "CREATE SCHEMA repro;
+         CREATE TABLE repro.items (id INTEGER PRIMARY KEY);
+         CREATE VIEW repro.item_view AS SELECT id FROM repro.items;",
+    );
+
+    let result = p.command("print-schema").run();
+    assert!(result.is_success(), "Result was unsuccessful {result:?}");
+
+    let output = result.stdout().replace("\r\n", "\n");
+    let macro_start = output
+        .find("diesel::allow_tables_to_appear_in_same_query!(")
+        .expect("missing allow_tables_to_appear_in_same_query macro");
+    let macro_output = &output[macro_start..];
+    assert!(macro_output.contains("items,"), "{macro_output}");
+    assert!(macro_output.contains("item_view,"), "{macro_output}");
+}
+
+#[test]
 #[cfg(feature = "sqlite")]
 fn print_schema_table_name_injecetion() {
     test_print_schema("print_schema_table_name_injection", vec![])

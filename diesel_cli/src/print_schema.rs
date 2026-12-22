@@ -844,10 +844,10 @@ pub(crate) fn multi_schema_table_prefixes(
 
 fn table_codegen_path<'a>(
     table: &'a TableName,
-    local_safe_tables: &BTreeSet<TableName>,
+    local_relations: &BTreeSet<TableName>,
     table_prefixes: Option<&BTreeMap<TableName, String>>,
 ) -> Cow<'a, str> {
-    if local_safe_tables.contains(table) {
+    if local_relations.contains(table) {
         Cow::Borrowed(&table.rust_name)
     } else if let Some(prefix) = table_prefixes.and_then(|prefixes| prefixes.get(table)) {
         Cow::Owned(format!("{prefix}::{}", table.rust_name))
@@ -899,8 +899,12 @@ pub fn output_schema(
     let foreign_keys_for_joinable =
         remove_duplicated_foreign_keys(&foreign_keys_for_joinable, &duplicate_foreign_keys);
 
-    let local_safe_tables: BTreeSet<TableName> =
-        current_schema_safe_tables.iter().cloned().collect();
+    // `all_tables` groups views together with tables, so keep all relations
+    // from the current schema when deciding whether a group is local.
+    let local_relations: BTreeSet<TableName> = table_names
+        .iter()
+        .map(|(_, table_name)| table_name.clone())
+        .collect();
 
     let resolver = SchemaResolverImpl::new(connection, table_names, config, unfiltered_table_names);
     let data = resolver.resolve_query_relations()?;
@@ -933,7 +937,7 @@ pub fn output_schema(
             generate_rust_enums: config.generate_rust_enum_definitions(),
         }),
         import_types: config.import_types(),
-        local_safe_tables: &local_safe_tables,
+        local_relations: &local_relations,
         multi_schema_table_prefixes,
     };
 
@@ -1439,7 +1443,7 @@ struct QueryRelationDefinitions<'a> {
     allow_tables_to_appear_in_same_query_config: AllowTablesToAppearInSameQueryConfig,
     import_types: Option<&'a [String]>,
     custom_types_for_tables: Option<CustomTypesForTables>,
-    local_safe_tables: &'a BTreeSet<TableName>,
+    local_relations: &'a BTreeSet<TableName>,
     multi_schema_table_prefixes: Option<&'a BTreeMap<TableName, String>>,
 }
 
@@ -1477,7 +1481,7 @@ impl<'a> Display for QueryRelationDefinitions<'a> {
                 "{}",
                 Joinable {
                     constraint: foreign_key,
-                    local_safe_tables: self.local_safe_tables,
+                    local_relations: self.local_relations,
                     table_prefixes: self.multi_schema_table_prefixes,
                 }
             )?;
@@ -1520,7 +1524,7 @@ impl<'a> Display for QueryRelationDefinitions<'a> {
                 .filter(|table_group| {
                     let all_local = table_group
                         .iter()
-                        .all(|table| self.local_safe_tables.contains(*table));
+                        .all(|table| self.local_relations.contains(*table));
                     let has_local_joinable_child = self
                         .fk_constraints_for_joinable
                         .iter()
@@ -1549,7 +1553,7 @@ impl<'a> Display for QueryRelationDefinitions<'a> {
                         "{},",
                         table_codegen_path(
                             table,
-                            self.local_safe_tables,
+                            self.local_relations,
                             self.multi_schema_table_prefixes,
                         )
                     )?;
@@ -1825,7 +1829,7 @@ impl Display for ColumnDefinitions<'_> {
 
 struct Joinable<'a> {
     constraint: &'a ForeignKeyConstraint,
-    local_safe_tables: &'a BTreeSet<TableName>,
+    local_relations: &'a BTreeSet<TableName>,
     table_prefixes: Option<&'a BTreeMap<TableName, String>>,
 }
 
@@ -1833,12 +1837,12 @@ impl Display for Joinable<'_> {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         let child_table_name = table_codegen_path(
             &self.constraint.child_table,
-            self.local_safe_tables,
+            self.local_relations,
             self.table_prefixes,
         );
         let parent_table_name = table_codegen_path(
             &self.constraint.parent_table,
-            self.local_safe_tables,
+            self.local_relations,
             self.table_prefixes,
         );
 
