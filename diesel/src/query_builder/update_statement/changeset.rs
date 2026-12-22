@@ -89,7 +89,7 @@ where
 #[derive(Debug, Clone, Copy, QueryId)]
 pub struct Assign<Target, Expr> {
     pub(crate) target: Target,
-    expr: Expr,
+    pub(crate) expr: Expr,
 }
 
 impl<T, U, DB> QueryFragment<DB> for Assign<T, U>

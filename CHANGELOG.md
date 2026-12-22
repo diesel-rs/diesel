@@ -22,11 +22,13 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 ### Fixed
 
 * `table!` now reports a compile error instead of panicking when the table has no columns
+* `#[diesel::dsl::auto_type]` no longer panics on raw identifiers (`r#as`) or on a tuple pattern whose initializer has a different number of elements, and now accepts float and hex literal suffixes like `1.5_f64` and `0xFF_u8`
 * Fixed SQLite WAL automatic checkpointing staying disabled after a WAL hook registered inside a WAL callback is freed when the callback returns; the hook reset now restores the default threshold of 1000 pages, like `SqliteConnection::remove_wal_hook` does
 * Correctly implement `Error::source` for `diesel::r2d2::Error` and for the error types of `diesel_migrations` and `diesel_infer_query`. The `Display` output of `RunMigrationsError` and `diesel_infer_query::Error` no longer includes the underlying error, which `Error::source` returns instead. Diesel CLI now prints the complete error chain
 * `SqliteConnection`, also wrapped in diesel-async's `SyncConnectionWrapper`, and `PgConnection` are now considered broken by connection pools when the database has a transaction open that Diesel's transaction manager does not track, for example one opened by executing `BEGIN` as SQL text
 * `DebugQuery`'s `Display` and `Debug` implementations no longer return a formatting error for a query that cannot be built, for example an update with an empty changeset. They render the build error instead, so an instrumentation that formats `StartQuery` no longer panics and the call returns the original error such as `EmptyChangeset`
 * Fixed `diesel_infer_query::parse_view_def` misparsing PostgreSQL array casts such as `'{}'::text[]` as SQLite. It now takes an explicit `Dialect` (`PostgreSql`, `SQLite`, `MySql` or `MariaDb`) matching the backend the view definition came from
+* Fixed a possible out of bounds read in the MySQL/MariaDB backend if a custom `ToSql` implementation wrote less bytes than expected by the underlying static type.
 
 ### Changed
 
