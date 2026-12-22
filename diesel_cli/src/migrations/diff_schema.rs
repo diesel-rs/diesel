@@ -1306,7 +1306,19 @@ where
             pass.push_identifier(&format!("{}_RECORD", self.column_name.to_uppercase()))?;
         } else {
             // TODO: handle schema
-            pass.push_sql(&format!(" {}", self.ty.sql_name.to_uppercase()));
+            let sql_name = &self.ty.sql_name;
+            if !sql_name.is_empty()
+                && sql_name.bytes().enumerate().all(|(index, byte)| {
+                    byte == b'_'
+                        || byte.is_ascii_alphabetic()
+                        || (index > 0 && byte.is_ascii_digit())
+                })
+            {
+                pass.push_sql(&format!(" {}", sql_name.to_uppercase()));
+            } else {
+                pass.push_sql(" ");
+                pass.push_identifier(sql_name)?;
+            }
         }
         if self.ty.is_array {
             pass.push_sql("[]");
