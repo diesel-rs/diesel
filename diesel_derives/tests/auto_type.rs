@@ -843,3 +843,15 @@ fn test_upsert_on_conflict_do_nothing() -> _ {
         .values(users::id.eq(42_i32))
         .on_conflict_do_nothing()
 }
+
+#[auto_type]
+fn test_float_and_hex_literal_suffixes() -> _ {
+    users::table
+        .filter(users::id.eq(0xFF_i32))
+        .select(1.5_f64.into_sql::<sql_types::Double>())
+}
+
+#[auto_type]
+fn r#as() -> _ {
+    users::table.select(users::id)
+}

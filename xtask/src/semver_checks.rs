@@ -2,8 +2,6 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::process::{Command, Stdio};
 
-use cargo_metadata::MetadataCommand;
-
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 enum SemverType {
     Patch,
@@ -34,7 +32,7 @@ pub struct SemverArgs {
 
 impl SemverArgs {
     pub fn run(&self) {
-        let metadata = MetadataCommand::default().exec().unwrap();
+        let metadata = crate::utils::workspace_metadata();
         let false_positives_for_diesel = HashMap::from([
             (
                 "inherent_method_missing",

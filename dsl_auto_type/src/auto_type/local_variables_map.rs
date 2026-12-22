@@ -91,6 +91,15 @@ impl<'a> LocalVariablesMap<'a, '_> {
                                     type ascription have different number of elements",
                     ));
                 }
+                if let Some(syn::Expr::Tuple(expr_tuple)) = local_init_expression
+                    && pat_tuple.elems.len() != expr_tuple.elems.len()
+                {
+                    return Err(syn::Error::new_spanned(
+                        expr_tuple,
+                        "auto_type: tuple let assignment and its \
+                                    initializer have different number of elements",
+                    ));
+                }
                 for (i, pat) in pat_tuple.elems.iter().enumerate() {
                     self.process_pat(
                         pat,

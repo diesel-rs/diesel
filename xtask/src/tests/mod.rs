@@ -1,5 +1,5 @@
 use crate::Backend;
-use cargo_metadata::{Metadata, MetadataCommand};
+use cargo_metadata::Metadata;
 use std::process::Command;
 use std::process::Stdio;
 
@@ -43,7 +43,7 @@ pub(crate) struct TestArgs {
 
 impl TestArgs {
     pub(crate) fn run(mut self) {
-        let metadata = MetadataCommand::default().exec().unwrap();
+        let metadata = crate::utils::workspace_metadata();
         let success = if matches!(self.backend, Backend::All) {
             let mut success = true;
             for backend in Backend::ALL {
@@ -244,6 +244,7 @@ impl TestArgs {
             // run the migrations
             let mut command = Command::new("cargo");
             command
+                .current_dir(&metadata.workspace_root)
                 .args(["run", "-p", "diesel_cli", "--no-default-features", "-F"])
                 .arg(backend.to_string())
                 .args(["--", "migration", "run", "--migration-dir"])

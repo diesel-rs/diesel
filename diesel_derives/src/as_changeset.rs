@@ -41,6 +41,12 @@ pub fn derive(item: DeriveInput) -> Result<TokenStream> {
     let (impl_generics, ty_generics, where_clause) = item.generics.split_for_impl();
 
     let mut generate_borrowed_changeset = true;
+    // all fields plain (no `embed` / `serialize_as`): generate the cheaper direct form
+    let mut direct_form = true;
+    let mut direct_set_ty = Vec::with_capacity(fields_for_update.len());
+    let mut direct_set_expr = Vec::with_capacity(fields_for_update.len());
+    let mut ref_set_ty = Vec::with_capacity(fields_for_update.len());
+    let mut ref_set_expr = Vec::with_capacity(fields_for_update.len());
 
     let mut direct_field_ty = Vec::with_capacity(fields_for_update.len());
     let mut direct_field_assign = Vec::with_capacity(fields_for_update.len());
@@ -82,6 +88,7 @@ pub fn derive(item: DeriveInput) -> Result<TokenStream> {
 
         match (field.serialize_as.as_ref(), field.embed()) {
             (Some(AttributeSpanWrapper { item: ty, .. }), false) => {
+                direct_form = false;
                 direct_field_ty.push(field_changeset_ty_serialize_as(
                     field,
                     table_name,
@@ -112,12 +119,22 @@ pub fn derive(item: DeriveInput) -> Result<TokenStream> {
                 ));
             }
             (None, true) => {
+                direct_form = false;
                 direct_field_ty.push(field_changeset_ty_embed(field, None));
                 direct_field_assign.push(field_changeset_expr_embed(field, None));
                 ref_field_ty.push(field_changeset_ty_embed(field, Some(quote!(&'update))));
                 ref_field_assign.push(field_changeset_expr_embed(field, Some(quote!(&))));
             }
             (None, false) => {
+                direct_set_ty.push(assign_ty(field, table_name, None, treat_none_as_null)?);
+                direct_set_expr.push(assign_expr(field, table_name, false, treat_none_as_null)?);
+                ref_set_ty.push(assign_ty(
+                    field,
+                    table_name,
+                    Some(quote!(&'update)),
+                    treat_none_as_null,
+                )?);
+                ref_set_expr.push(assign_expr(field, table_name, true, treat_none_as_null)?);
                 direct_field_ty.push(field_changeset_ty(
                     field,
                     table_name,
@@ -170,19 +187,39 @@ pub fn derive(item: DeriveInput) -> Result<TokenStream> {
             super::insertable::filter_bounds(&field_ty_bounds_guard, type_to_check, bound)
         });
 
-    let changeset_owned = quote! {
+    let owned_check = quote::quote! {
         fn _check_owned #impl_generics ()
         where #(#field_ty_bounds,)*
         {}
+    };
+    let changeset_owned = if direct_form {
+        quote::quote! {
+            #owned_check
 
-        impl #impl_generics diesel::query_builder::AsChangeset for #struct_name #ty_generics
-        #where_clause
-        {
-            type Target = #table_name::table;
-            type Changeset = <(#(#direct_field_ty,)*) as diesel::query_builder::AsChangeset>::Changeset;
+            impl #impl_generics diesel::query_builder::AsChangeset for #struct_name #ty_generics
+            #where_clause
+            {
+                type Target = #table_name::table;
+                type Changeset = (#(#direct_set_ty,)*);
 
-            fn as_changeset(self) -> <Self as diesel::query_builder::AsChangeset>::Changeset {
-                diesel::query_builder::AsChangeset::as_changeset((#(#direct_field_assign,)*))
+                fn as_changeset(self) -> Self::Changeset {
+                    (#(#direct_set_expr,)*)
+                }
+            }
+        }
+    } else {
+        quote::quote! {
+            #owned_check
+
+            impl #impl_generics diesel::query_builder::AsChangeset for #struct_name #ty_generics
+                #where_clause
+            {
+                type Target = #table_name::table;
+                type Changeset = <(#(#direct_field_ty,)*) as diesel::query_builder::AsChangeset>::Changeset;
+
+                fn as_changeset(self) -> <Self as diesel::query_builder::AsChangeset>::Changeset {
+                    diesel::query_builder::AsChangeset::as_changeset((#(#direct_field_assign,)*))
+                }
             }
         }
     };
@@ -213,6 +250,36 @@ pub fn derive(item: DeriveInput) -> Result<TokenStream> {
             }
             syn::GenericParam::Type(_) | syn::GenericParam::Const(_) => quote!(#p),
         });
+        let borrowed_impl = if direct_form {
+            quote::quote! {
+                impl #impl_generics diesel::query_builder::AsChangeset for &'update #struct_name #ty_generics
+                    #where_clause
+                {
+                    type Target = #table_name::table;
+                    type Changeset = (#(#ref_set_ty,)*);
+
+                    fn as_changeset(self) -> Self::Changeset {
+                        (#(#ref_set_expr,)*)
+                    }
+                }
+            }
+        } else {
+            quote::quote! {
+                impl #impl_generics diesel::query_builder::AsChangeset for &'update #struct_name #ty_generics
+                where
+                    #where_clause
+                    (#(#ref_field_ty,)*): diesel::query_builder::AsChangeset,
+                {
+                    type Target = #table_name::table;
+                    type Changeset = <(#(#ref_field_ty,)*) as diesel::query_builder::AsChangeset>::Changeset;
+
+                    fn as_changeset(self) -> <Self as diesel::query_builder::AsChangeset>::Changeset {
+                        diesel::query_builder::AsChangeset::as_changeset((#(#ref_field_assign,)*))
+                    }
+                }
+            }
+        };
+
         quote! {
             #[allow(clippy::multiple_bound_locations)]
             fn _check_borrowed<'update, #(#borrowed_check_params,)*>()
@@ -220,18 +287,7 @@ pub fn derive(item: DeriveInput) -> Result<TokenStream> {
                 #(#borrowed_field_ty_bounds,)*
             {}
 
-            impl #impl_generics diesel::query_builder::AsChangeset for &'update #struct_name #ty_generics
-            where
-            #where_clause
-            (#(#ref_field_ty,)*): diesel::query_builder::AsChangeset,
-            {
-                type Target = #table_name::table;
-                type Changeset = <(#(#ref_field_ty,)*) as diesel::query_builder::AsChangeset>::Changeset;
-
-                fn as_changeset(self) -> <Self as diesel::query_builder::AsChangeset>::Changeset {
-                    diesel::query_builder::AsChangeset::as_changeset((#(#ref_field_assign,)*))
-                }
-            }
+            #borrowed_impl
         }
     } else {
         quote! {}
@@ -355,5 +411,47 @@ fn field_changeset_expr_serialize_as(
         )
     } else {
         Ok(quote!(#column.eq(::std::convert::Into::<#ty>::into(self.#field_name))))
+    }
+}
+
+/// Type of one field's assignment in the direct form of the derive
+fn assign_ty(
+    field: &Field,
+    table_name: &Path,
+    lifetime: Option<TokenStream>,
+    treat_none_as_null: bool,
+) -> Result<TokenStream> {
+    let column_name = field.column_name()?.to_ident()?;
+    let column = quote!(#table_name::#column_name);
+    let assign = |ty: &Type| quote!(diesel::internal::derives::as_changeset::ColumnAssign<#column, #lifetime #ty>);
+    if !treat_none_as_null && is_option_ty(&field.ty) {
+        let a = assign(inner_of_option_ty(&field.ty));
+        Ok(quote!(std::option::Option<#a>))
+    } else {
+        Ok(assign(&field.ty))
+    }
+}
+
+/// Expression building one field's assignment in the direct form of the derive
+fn assign_expr(
+    field: &Field,
+    table_name: &Path,
+    borrowed: bool,
+    treat_none_as_null: bool,
+) -> Result<TokenStream> {
+    let field_name = &field.name;
+    let column_name = field.column_name()?.to_ident()?;
+    let column = quote!(#table_name::#column_name);
+    if !treat_none_as_null && is_option_ty(&field.ty) {
+        let option = if borrowed {
+            quote!(self.#field_name.as_ref())
+        } else {
+            quote!(self.#field_name)
+        };
+        Ok(quote!(#option.map(|x| diesel::internal::derives::as_changeset::assign(#column, x))))
+    } else if borrowed {
+        Ok(quote!(diesel::internal::derives::as_changeset::assign(#column, &self.#field_name)))
+    } else {
+        Ok(quote!(diesel::internal::derives::as_changeset::assign(#column, self.#field_name)))
     }
 }

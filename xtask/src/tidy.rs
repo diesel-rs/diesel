@@ -1,7 +1,5 @@
 use std::process::{Command, Stdio};
 
-use cargo_metadata::MetadataCommand;
-
 use crate::Backend;
 use crate::clippy::ClippyArgs;
 
@@ -16,7 +14,7 @@ pub struct TidyArgs {
 impl TidyArgs {
     pub(crate) fn run(&self) {
         let mut success = true;
-        let metadata = MetadataCommand::default().exec().unwrap();
+        let metadata = crate::utils::workspace_metadata();
         let mut command = Command::new("cargo");
 
         command
