@@ -1,0 +1,5 @@
+table! {
+    targets {
+        id -> Integer,
+    }
+}
