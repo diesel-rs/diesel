@@ -11,7 +11,7 @@ pub struct OnConflictValues<Values, Target, Action, WhereClause = NoWhereClause>
     pub(crate) values: Values,
     pub(crate) target: Target,
     pub(crate) action: Action,
-    /// Allow to apply filters on ON CONFLICT ... DO UPDATE ... WHERE ...
+    /// Allow filters on ON CONFLICT ... DO UPDATE/SELECT ... WHERE ...
     pub(crate) where_clause: WhereClause,
 }
 

@@ -7,7 +7,8 @@ use crate::expression::{
     AppearsOnTable, Expression, SelectableExpression, ValidGrouping, is_aggregate,
 };
 use crate::query_builder::returning::{
-    InsertStmtWithOnConflictDoUpdate, OldIdent, ReturningQuerySource, UpdateStmt,
+    InsertStmtWithOnConflictDoSelect, InsertStmtWithOnConflictDoUpdate, OldIdent,
+    ReturningQuerySource, UpdateStmt,
 };
 use crate::query_builder::{AstPass, QueryFragment, QueryId};
 use crate::query_source::{AppearsInFromClause, Column};
@@ -15,7 +16,7 @@ use crate::result::QueryResult;
 
 /// Wraps a column to refer to its pre-modification value in the `RETURNING`
 /// clause of a PostgreSQL `UPDATE` or `INSERT ... ON CONFLICT ... DO UPDATE`
-/// statement.
+/// or `DO SELECT` statement.
 ///
 /// This is the type returned by [`old()`](old()).
 #[derive(Debug, Clone, Copy)]
@@ -46,16 +47,17 @@ impl<C> Old<C> {
 ///
 /// * an `UPDATE` statement, where it has the same Rust SQL type as `col`
 ///   (since every returned row necessarily came from a pre-existing row).
-/// * an `INSERT ... ON CONFLICT ... DO UPDATE` statement, **but only when
-///   wrapped in [`.nullable()`]**: rows that were freshly inserted (rather
-///   than updated) have no `old` row, and `old.col` is `NULL` for them, so
+/// * an `INSERT ... ON CONFLICT ... DO UPDATE` or `DO SELECT` statement,
+///   **but only when wrapped in [`.nullable()`]**: freshly inserted rows
+///   have no `old` row, and `old.col` is `NULL` for them, so
 ///   for type-safe deserialization you must opt into a nullable Rust SQL
 ///   type. Writing `old(col)` directly (without `.nullable()`) in this
-///   context is rejected at compile time.
+///   context is rejected at compile time. `DO SELECT` requires PostgreSQL 19
+///   or newer.
 ///
-/// Use of `old(col)` in plain `INSERT` (without `ON CONFLICT ... DO UPDATE`)
-/// or `DELETE` `RETURNING` is rejected at compile time, because it is not useful
-/// there. (Note that `ON CONFLICT DO NOTHING` never returns untouched rows.)
+/// Use of `old(col)` in plain `INSERT` or `DELETE` `RETURNING` is rejected at
+/// compile time, because it is not useful there. (Note that `ON CONFLICT DO
+/// NOTHING` never returns untouched rows.)
 ///
 /// [`.nullable()`]: crate::NullableExpressionMethods::nullable
 ///
@@ -115,15 +117,8 @@ where
     type IsAggregate = <Self as ValidGrouping<GB>>::IsAggregate;
 }
 
-// `Old<C>` is selectable on a `RETURNING` clause whose statement-kind marker
-// is `UpdateStmt`. It is deliberately *not* selectable on
-// `ReturningQuerySource<InsertStmtWithOnConflictDoUpdate, _>` directly — only
-// `Nullable<Old<C>>` is, via the existing `Nullable` machinery and the
-// `ToInnerJoin` mapping in `returning_query_source` (which makes
-// `InsertStmtWithOnConflictDoUpdate`'s inner-join "fall back" to `UpdateStmt`).
-// That's how we force users to write `old(col).nullable()` in an
-// `INSERT ... ON CONFLICT ... DO UPDATE RETURNING` and reject `old(col)`
-// alone at compile time.
+// Inserting can return a freshly inserted row with no old value, so only
+// `Nullable<Old<C>>` is selectable for conflict actions.
 impl<C, QS> AppearsOnTable<QS> for Old<C>
 where
     C: Column,
@@ -139,7 +134,7 @@ where
 }
 
 // We intentionally did not add implementations for use of `old(col)` in plain `INSERT`
-// (without `ON CONFLICT ... DO UPDATE`) or `DELETE` `RETURNING`, because it is not useful
+// (without `ON CONFLICT ... DO UPDATE` or `DO SELECT`) or `DELETE` `RETURNING`, because it is not useful
 // there as one can just use `RETURNING column_name`. (`ON CONFLICT DO NOTHING` never returns
 // untouched rows, so allowing `ON CONFLICT DO NOTHING ... RETURNING` might be misleading to
 // users on that regard - I, the author, have seen bugs caused by not being aware of this
@@ -157,6 +152,14 @@ impl<C> SelectableExpression<ReturningQuerySource<InsertStmtWithOnConflictDoUpda
 where
     C: Column,
     Self: AppearsOnTable<ReturningQuerySource<InsertStmtWithOnConflictDoUpdate, C::Table>>,
+{
+}
+
+impl<C> SelectableExpression<ReturningQuerySource<InsertStmtWithOnConflictDoSelect, C::Table>>
+    for Nullable<Old<C>>
+where
+    C: Column,
+    Self: AppearsOnTable<ReturningQuerySource<InsertStmtWithOnConflictDoSelect, C::Table>>,
 {
 }
 

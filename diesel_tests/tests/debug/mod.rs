@@ -173,3 +173,64 @@ fn test_upsert() {
         r#"INSERT INTO "users" ("name", "hair_color") VALUES ($1, $2), ($3, $4) ON CONFLICT ("hair_color") WHERE (("users"."hair_color" = $5) AND ("users"."name" = $6)) DO NOTHING -- binds: ["Sean", Some("black"), "Tess", None, "black", "Sean"]"#
     );
 }
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
+fn test_on_conflict_do_select_sql() {
+    use crate::schema::users::dsl::*;
+    use diesel::internal::table_macro::returning::{
+        InsertStmtKind, InsertStmtWithOnConflictDoSelect,
+    };
+    use diesel::query_builder::InsertStatement;
+    use diesel::query_dsl::methods::FilterDsl;
+    use diesel::upsert::excluded;
+
+    fn assert_do_select_kind<T, V, Op, Ret>(_: &InsertStatement<T, V, Op, Ret>)
+    where
+        T: diesel::QuerySource,
+        V: InsertStmtKind<StmtKind = InsertStmtWithOnConflictDoSelect>,
+    {
+    }
+
+    let query = || {
+        insert_into(users)
+            .values((id.eq(1), name.eq("new")))
+            .on_conflict(id)
+            .filter_target(id.gt(0))
+            .do_select()
+            .filter(name.ne(excluded(name)))
+            .returning(name)
+    };
+
+    assert_do_select_kind(&query());
+    assert_eq!(
+        debug_query::<TestBackend, _>(&query()).to_string(),
+        r#"INSERT INTO "users" ("id", "name") VALUES ($1, $2) ON CONFLICT ("id") WHERE ("users"."id" > $3) DO SELECT WHERE ("users"."name" != excluded."name") RETURNING "users"."name" -- binds: [1, "new", 0]"#
+    );
+
+    for (query, expected) in [
+        (query().for_update(), " DO SELECT FOR UPDATE WHERE "),
+        (
+            query().for_no_key_update(),
+            " DO SELECT FOR NO KEY UPDATE WHERE ",
+        ),
+        (query().for_share(), " DO SELECT FOR SHARE WHERE "),
+        (query().for_key_share(), " DO SELECT FOR KEY SHARE WHERE "),
+    ] {
+        assert!(
+            debug_query::<TestBackend, _>(&query)
+                .to_string()
+                .contains(expected)
+        );
+    }
+
+    let query = insert_into(users)
+        .values((id.eq(1), name.eq("new")))
+        .returning(id)
+        .on_conflict(diesel::upsert::on_constraint("users_pkey"))
+        .do_select();
+    assert_eq!(
+        debug_query::<TestBackend, _>(&query).to_string(),
+        r#"INSERT INTO "users" ("id", "name") VALUES ($1, $2) ON CONFLICT ON CONSTRAINT "users_pkey" DO SELECT RETURNING "users"."id" -- binds: [1, "new"]"#
+    );
+}

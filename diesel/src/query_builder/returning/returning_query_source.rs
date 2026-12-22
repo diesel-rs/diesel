@@ -29,6 +29,11 @@ pub struct DeleteStmt;
 #[derive(Debug, Copy, Clone)]
 pub struct InsertStmtWithOnConflictDoUpdate;
 
+/// Statement-kind marker
+#[cfg(feature = "postgres_backend")]
+#[derive(Debug, Copy, Clone)]
+pub struct InsertStmtWithOnConflictDoSelect;
+
 /// Synthetic query source used as the `QS` parameter of
 /// [`SelectableExpression`](crate::expression::SelectableExpression) /
 /// [`AppearsOnTable`](crate::expression::AppearsOnTable) when type-checking
@@ -68,8 +73,8 @@ where
 /// should be used when type-checking that statement's `RETURNING` clause.
 ///
 /// This is what makes `RETURNING old(col)` accept `INSERT ... ON CONFLICT
-/// ... DO UPDATE` (where the marker is [`InsertStmtWithOnConflictDoUpdate`], for
-/// which `Nullable<Old<C>>` is a valid `RETURNING` element) but reject plain
+/// ... DO UPDATE` or `DO SELECT` (where a nullable `Old<C>` is a valid
+/// `RETURNING` element) but reject plain
 /// `INSERT` (where the marker is [`InsertStmtWithoutOnConflictDoUpdate`], for which `Old<C>` does not
 /// implement `SelectableExpression`).
 ///
@@ -127,6 +132,18 @@ impl<V, Target, Changeset, Tab, WhereClause> InsertStmtKind
     >
 {
     type StmtKind = InsertStmtWithOnConflictDoUpdate;
+}
+
+#[cfg(feature = "postgres_backend")]
+impl<V, Target, WhereClause> InsertStmtKind
+    for crate::query_builder::upsert::on_conflict_clause::OnConflictValues<
+        V,
+        Target,
+        crate::query_builder::upsert::on_conflict_actions::DoSelect,
+        WhereClause,
+    >
+{
+    type StmtKind = InsertStmtWithOnConflictDoSelect;
 }
 
 /// Make `Box<dyn BoxableExpression<table>>` be `SelectableExpression` in returning clauses.
@@ -200,6 +217,14 @@ impl<T> AppearsInFromClause<ReturningQuerySource<OldIdent, T>>
 /// There is an `old.` or `old_value` for T in ReturningQuerySource<InsertStmtWithOnConflictDoUpdate, T>
 impl<T> AppearsInFromClause<ReturningQuerySource<OldIdent, T>>
     for ReturningQuerySource<InsertStmtWithOnConflictDoUpdate, T>
+{
+    type Count = Once;
+}
+
+/// There is an `old.` for T in `ReturningQuerySource<InsertStmtWithOnConflictDoSelect, T>`.
+#[cfg(feature = "postgres_backend")]
+impl<T> AppearsInFromClause<ReturningQuerySource<OldIdent, T>>
+    for ReturningQuerySource<InsertStmtWithOnConflictDoSelect, T>
 {
     type Count = Once;
 }

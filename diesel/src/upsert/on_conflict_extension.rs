@@ -536,6 +536,41 @@ impl<T: QuerySource, U, Op, Ret, Target>
         })
     }
 
+    /// Returns the existing row on conflict instead of modifying it.
+    ///
+    /// This is supported by PostgreSQL 19 and newer. A conflict target and a
+    /// `RETURNING` clause are required. Methods such as `get_result` and
+    /// `get_results` add a default `RETURNING` clause if none is specified;
+    /// `.execute()` requires an explicit `.returning(...)`.
+    /// Import [`FilterDsl`](crate::query_dsl::methods::FilterDsl) and use
+    /// `.filter()` to restrict which conflicting rows are returned, and
+    /// `.for_update()`, `.for_no_key_update()`, `.for_share()`, or
+    /// `.for_key_share()` to lock them. Calling another locking method
+    /// replaces the previous lock mode.
+    ///
+    /// ```rust
+    /// # #[cfg(feature = "postgres_backend")]
+    /// # {
+    /// # use diesel::prelude::*;
+    /// # diesel::table! {
+    /// #     users (id) { id -> Integer, name -> Text, }
+    /// # }
+    /// let query = diesel::insert_into(users::table)
+    ///     .values((users::id.eq(1), users::name.eq("Sean")))
+    ///     .on_conflict(users::id)
+    ///     .do_select()
+    ///     .returning((users::id, users::name));
+    /// # let _ = query;
+    /// # }
+    /// ```
+    #[cfg(feature = "postgres_backend")]
+    pub fn do_select(self) -> crate::dsl::DoSelect<Self> {
+        let target = self.target;
+        self.stmt.replace_values(|values| {
+            OnConflictValues::new(values, target, DoSelect { lock: None }, NoWhereClause)
+        })
+    }
+
     /// Used to create a query in the form `ON CONFLICT (...) DO UPDATE ... [WHERE ...]`
     ///
     /// Call `.set` on the result of this function with the changes you want to
@@ -844,6 +879,40 @@ impl<T: QuerySource, U, Op, Ret, Target>
             stmt: self.stmt,
             target: self.target,
         }
+    }
+}
+
+#[cfg(feature = "postgres_backend")]
+impl<T, U, Op, Ret, Target, WhereClause>
+    InsertStatement<T, OnConflictValues<U, Target, DoSelect, WhereClause>, Op, Ret>
+where
+    T: QuerySource,
+{
+    fn conflict_select_lock(self, lock: ConflictSelectLock) -> Self {
+        self.replace_values(|mut values| {
+            values.action.lock = Some(lock);
+            values
+        })
+    }
+
+    /// Locks conflicting rows with `FOR UPDATE`.
+    pub fn for_update(self) -> Self {
+        self.conflict_select_lock(ConflictSelectLock::Update)
+    }
+
+    /// Locks conflicting rows with `FOR NO KEY UPDATE`.
+    pub fn for_no_key_update(self) -> Self {
+        self.conflict_select_lock(ConflictSelectLock::NoKeyUpdate)
+    }
+
+    /// Locks conflicting rows with `FOR SHARE`.
+    pub fn for_share(self) -> Self {
+        self.conflict_select_lock(ConflictSelectLock::Share)
+    }
+
+    /// Locks conflicting rows with `FOR KEY SHARE`.
+    pub fn for_key_share(self) -> Self {
+        self.conflict_select_lock(ConflictSelectLock::KeyShare)
     }
 }
 

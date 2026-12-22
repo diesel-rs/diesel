@@ -777,6 +777,20 @@ pub mod helper_types {
     >;
 
     /// Represents the return type of
+    /// [`IncompleteOnConflict::do_select()`](crate::upsert::IncompleteOnConflict::do_select)
+    #[cfg(feature = "postgres_backend")]
+    pub type DoSelect<I> = crate::query_builder::InsertStatement<
+        <I as crate::upsert::OnConflictHelper>::Table,
+        crate::query_builder::upsert::on_conflict_clause::OnConflictValues<
+            <I as crate::upsert::OnConflictHelper>::Values,
+            <I as crate::upsert::OnConflictHelper>::Target,
+            crate::query_builder::upsert::on_conflict_actions::DoSelect,
+        >,
+        <I as crate::upsert::OnConflictHelper>::Op,
+        <I as crate::upsert::OnConflictHelper>::Ret,
+    >;
+
+    /// Represents the return type of
     /// [`IncompleteOnConflict::do_update()`](crate::upsert::IncompleteOnConflict::do_update)
     pub type DoUpdate<I> = crate::upsert::IncompleteDoUpdate<
         crate::query_builder::InsertStatement<

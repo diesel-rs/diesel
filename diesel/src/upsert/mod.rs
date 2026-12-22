@@ -25,7 +25,7 @@ pub use self::on_conflict_extension::{
 #[cfg(feature = "postgres_backend")]
 pub use crate::pg::query_builder::on_constraint::*;
 
-/// Represents `excluded.column` in an `ON CONFLICT DO UPDATE` clause,
+/// Represents `excluded.column` in an `ON CONFLICT DO UPDATE` or `DO SELECT` clause,
 /// and `VALUES(column)` for MySQL and MariaDB.
 pub fn excluded<T>(excluded: T) -> Excluded<T> {
     Excluded::new(excluded)
