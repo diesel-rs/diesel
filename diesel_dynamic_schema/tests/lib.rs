@@ -1,6 +1,8 @@
 extern crate diesel;
 extern crate diesel_dynamic_schema;
 
+use diesel::connection::SimpleConnection;
+use diesel::ddl::TableDdl;
 use diesel::sql_types::*;
 use diesel::*;
 use diesel_dynamic_schema::{schema, table};
@@ -144,4 +146,159 @@ fn providing_custom_schema_name() {
 
     #[cfg(not(feature = "postgres"))]
     assert_eq!("`information_schema`.`users` -- binds: []", sql.to_string());
+}
+
+#[test]
+#[cfg(any(
+    feature = "postgres",
+    feature = "mysql",
+    feature = "mariadb",
+    feature = "sqlite",
+    feature = "sqlite-no-std"
+))]
+fn drop_table_debug_sql_for_dynamic_table() {
+    let query = table("dynamic_drop_table_debug_target").drop_table();
+    let sql = debug_query::<Backend, _>(&query).to_string();
+
+    if cfg!(feature = "postgres") {
+        assert_eq!(
+            r#"DROP TABLE "dynamic_drop_table_debug_target" -- binds: []"#,
+            sql
+        );
+    } else {
+        assert_eq!(
+            "DROP TABLE `dynamic_drop_table_debug_target` -- binds: []",
+            sql
+        );
+    }
+}
+
+#[test]
+#[cfg(any(
+    feature = "postgres",
+    feature = "mysql",
+    feature = "mariadb",
+    feature = "sqlite",
+    feature = "sqlite-no-std"
+))]
+fn drop_table_if_exists_debug_sql_for_dynamic_table() {
+    let query = table("dynamic_drop_table_debug_target")
+        .drop_table()
+        .if_exists();
+    let sql = debug_query::<Backend, _>(&query).to_string();
+
+    if cfg!(feature = "postgres") {
+        assert_eq!(
+            r#"DROP TABLE IF EXISTS "dynamic_drop_table_debug_target" -- binds: []"#,
+            sql
+        );
+    } else {
+        assert_eq!(
+            "DROP TABLE IF EXISTS `dynamic_drop_table_debug_target` -- binds: []",
+            sql
+        );
+    }
+}
+
+#[test]
+#[cfg(any(
+    feature = "postgres",
+    feature = "mysql",
+    feature = "mariadb",
+    feature = "sqlite",
+    feature = "sqlite-no-std"
+))]
+fn drop_table_schema_qualified_debug_sql_for_dynamic_table() {
+    let query = schema("dynamic_schema")
+        .table("dynamic_drop_table_debug_target")
+        .drop_table()
+        .if_exists();
+    let sql = debug_query::<Backend, _>(&query).to_string();
+
+    if cfg!(feature = "postgres") {
+        assert_eq!(
+            r#"DROP TABLE IF EXISTS "dynamic_schema"."dynamic_drop_table_debug_target" -- binds: []"#,
+            sql
+        );
+    } else {
+        assert_eq!(
+            "DROP TABLE IF EXISTS `dynamic_schema`.`dynamic_drop_table_debug_target` -- binds: []",
+            sql
+        );
+    }
+}
+
+#[test]
+#[cfg(feature = "postgres")]
+fn drop_table_cascade_debug_sql_for_dynamic_table() {
+    let query = table("dynamic_drop_table_debug_target")
+        .drop_table()
+        .if_exists()
+        .cascade();
+    let sql = debug_query::<Backend, _>(&query).to_string();
+
+    assert_eq!(
+        r#"DROP TABLE IF EXISTS "dynamic_drop_table_debug_target" CASCADE -- binds: []"#,
+        sql
+    );
+}
+
+#[test]
+#[cfg(feature = "postgres")]
+fn drop_table_cascade_removes_dependent_constraints_for_dynamic_table() {
+    let connection = &mut establish_connection();
+    let parent = table("users");
+
+    // Diesel has no `CREATE TABLE` builder for foreign keys.
+    connection
+        .batch_execute(
+            "CREATE TEMPORARY TABLE users (id INTEGER PRIMARY KEY);\
+         CREATE TEMPORARY TABLE dynamic_schema_posts (\
+             id INTEGER PRIMARY KEY,\
+             user_id INTEGER NOT NULL REFERENCES users(id)\
+         )",
+        )
+        .unwrap();
+    let blocked = connection.transaction(|connection| parent.drop_table().execute(connection));
+    assert!(matches!(
+        blocked,
+        Err(diesel::result::Error::DatabaseError(_, information))
+            if information.sqlstate() == Some(diesel::pg::sql_state::DEPENDENT_OBJECTS_STILL_EXIST)
+    ));
+
+    parent.drop_table().cascade().execute(connection).unwrap();
+
+    // `CASCADE` removes the foreign key and leaves the child table intact.
+    use typed::dynamic_schema_posts;
+    let result = insert_into(dynamic_schema_posts::table)
+        .values((
+            dynamic_schema_posts::id.eq(1),
+            dynamic_schema_posts::user_id.eq(1),
+        ))
+        .execute(connection);
+    assert_eq!(Ok(1), result);
+}
+
+#[test]
+fn drop_table_drops_dynamic_table() {
+    let connection = &mut establish_connection();
+    let target = table("dynamic_drop_table_runtime_target");
+    connection
+        .batch_execute(
+            "CREATE TEMPORARY TABLE dynamic_drop_table_runtime_target (id INTEGER PRIMARY KEY)",
+        )
+        .unwrap();
+    target.drop_table().execute(connection).unwrap();
+
+    assert!(target.count().get_result::<i64>(connection).is_err());
+}
+
+#[test]
+fn drop_table_if_exists_accepts_absent_dynamic_table() {
+    let conn = &mut establish_connection();
+    table("dynamic_drop_table_if_exists_target")
+        .drop_table()
+        .if_exists()
+        .execute(conn)
+        .unwrap();
 }
