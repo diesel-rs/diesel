@@ -185,6 +185,10 @@ pub trait InsertStatementAccessor {
     type Records;
 
     /// Access the INTO clause
+    #[allow(
+        clippy::wrong_self_convention,
+        reason = "This is an accessor method for the INTO clause"
+    )]
     fn into_clause(&self) -> &Self::IntoClause;
     /// Access the records
     fn records(&self) -> &Self::Records;

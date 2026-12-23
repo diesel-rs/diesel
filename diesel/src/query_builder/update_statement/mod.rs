@@ -93,6 +93,10 @@ pub trait UpdateStatementAccessor {
     type Values;
 
     /// Access the FROM clause
+    #[allow(
+        clippy::wrong_self_convention,
+        reason = "This is an accessor method for the FROM clause"
+    )]
     fn from_clause(&self) -> &Self::FromClause;
     /// Access the WHERE clause
     fn where_clause(&self) -> &Self::WhereClause;
