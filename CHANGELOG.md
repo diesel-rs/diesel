@@ -30,6 +30,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Fixed `diesel_infer_query::parse_view_def` misparsing PostgreSQL array casts such as `'{}'::text[]` as SQLite. It now takes an explicit `Dialect` (`PostgreSql`, `SQLite`, `MySql` or `MariaDb`) matching the backend the view definition came from
 * `diesel print-schema` with `experimental_infer_nullable_for_views` no longer infers `sum()`, `min()`, `max()` or `avg()` over a `NOT NULL` column as nullable when the view query has a plain `GROUP BY`, since every group then contains at least one row. Without `GROUP BY`, with `FILTER`, or with grouping sets that include the empty set, these aggregates stay nullable
 * Fixed a possible out of bounds read in the MySQL/MariaDB backend if a custom `ToSql` implementation wrote less bytes than expected by the underlying static type.
+* SQLite: loading a value that does not fit into `i16`, `i32` or `i64` now returns a deserialization error, as on PostgreSQL and MySQL. Before, `i16` and `i32` wrapped such a value (`4294967297` loaded as the `i32` `1`) and `i64` clamped a REAL outside its range, such as the result of an integer expression that overflowed, to `i64::MIN` or `i64::MAX`
 
 ### Changed
 
