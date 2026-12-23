@@ -1,0 +1,5 @@
+error: Only enums with one field per variant are supported
+ --> tests/fail/multiconnection_invalid_variant.rs:6:5
+  |
+LL |     Unit,
+  |     ^^^^

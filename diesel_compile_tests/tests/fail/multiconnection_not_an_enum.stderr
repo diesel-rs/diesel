@@ -1,0 +1,5 @@
+error: Only enums are supported as multiconnection type
+ --> tests/fail/multiconnection_not_an_enum.rs:4:8
+  |
+LL | struct NotAnEnum(diesel::SqliteConnection);
+  |        ^^^^^^^^^

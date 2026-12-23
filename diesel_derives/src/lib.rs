@@ -1953,7 +1953,7 @@ pub fn derive_multiconnection(input: TokenStream) -> TokenStream {
 
 fn derive_multiconnection_inner(input: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
     syn::parse2(input)
-        .map(multiconnection::derive)
+        .and_then(multiconnection::derive)
         .unwrap_or_else(syn::Error::into_compile_error)
 }
 
