@@ -7,7 +7,7 @@ extern crate tinyrlibc;
 use alloc::string::String;
 use esp_backtrace as _;
 use esp_hal::delay::Delay;
-use esp_println::{print, println};
+use log::info;
 
 use core::ffi::{c_char, c_int, c_void};
 
@@ -39,7 +39,7 @@ impl rsqlite_vfs::OsCallback for EmbeddedVfs {
 
 #[unsafe(no_mangle)]
 extern "C" fn sqlite3_os_init() -> core::ffi::c_int {
-    println!("Register a basic memory VFS implementation");
+    info!("Register a basic memory VFS implementation");
     unsafe {
         rsqlite_vfs::memvfs::install(EmbeddedVfs, true).unwrap();
     }
@@ -50,14 +50,15 @@ extern "C" fn sqlite3_os_init() -> core::ffi::c_int {
 fn main() -> ! {
     let config = esp_hal::Config::default().with_cpu_clock(esp_hal::clock::CpuClock::max());
     let peripherals = esp_hal::init(config);
+    esp_log::init_uart!(peripherals);
 
-    println!("Firmware starting");
+    info!("Firmware starting");
 
     esp_alloc::heap_allocator!(size: 100 * 1024);
-    println!("Before sqlite");
+    info!("Before sqlite");
     let mut conn = SqliteConnection::establish(":memory:").unwrap();
     conn.set_instrumentation(|event: diesel::connection::InstrumentationEvent<'_>| {
-        println!("Execute query: {event:?}")
+        info!("Execute query: {event:?}")
     });
 
     conn.batch_execute("CREATE TABLE users(id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL)")
@@ -83,14 +84,14 @@ fn main() -> ! {
             .filter(dynamic_name.eq("Jane"))
             .first::<(i32, String)>(&mut conn)
             .unwrap();
-        println!("----");
-        println!("Query data:");
-        println!("Loaded user data: {} -> {}", data.0, data.1);
-        println!(
+        info!("----");
+        info!("Query data:");
+        info!("Loaded user data: {} -> {}", data.0, data.1);
+        info!(
             "Loaded dynamic user data: {} -> {}",
             dynamic_data.0, dynamic_data.1
         );
-        println!("---");
+        info!("---");
         delay.delay_millis(500);
     }
 }

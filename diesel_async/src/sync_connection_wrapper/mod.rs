@@ -349,6 +349,10 @@ mod implementation {
         ) -> &mut TransactionManagerStatus {
             T::transaction_manager_status_mut(conn.exclusive_connection())
         }
+
+        fn is_broken_transaction_manager(conn: &mut SyncConnectionWrapper<C, S>) -> bool {
+            T::is_broken_transaction_manager(conn.exclusive_connection())
+        }
     }
 
     impl<C, S> SyncConnectionWrapper<C, S> {

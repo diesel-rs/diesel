@@ -2,11 +2,20 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use diesel_infer_query::parse_view_def;
+use diesel_infer_query::{Dialect, parse_view_def};
 
 #[track_caller]
 pub(crate) fn check_parse_view(name: &'static str, def: &'static str) {
-    let res = parse_view_def(def);
+    check_parse_view_with_dialect(name, def, Dialect::PostgreSql);
+}
+
+#[track_caller]
+pub(crate) fn check_parse_view_with_dialect(
+    name: &'static str,
+    def: &'static str,
+    dialect: Dialect,
+) {
+    let res = parse_view_def(def, dialect);
     assert!(
         res.is_ok(),
         "Failed to infer SQL with error: {}",
@@ -128,10 +137,11 @@ fn similar_to() {
 fn regexp() {
     // TODO: not supported by the parser?
     // also 'abc' RLIKE NULL is not supported
-    check_parse_view(
+    check_parse_view_with_dialect(
         "regexp",
         "CREATE VIEW test AS SELECT 'abc' REGEXP 'abc', NULL REGEXP 'abc', 'abc' REGEXP NULL,\
         'abc' RLIKE 'abc', NULL RLIKE 'abc'",
+        Dialect::SQLite,
     )
 }
 
@@ -244,6 +254,31 @@ fn casting() {
     check_parse_view(
         "casting",
         "CREATE VIEW test AS SELECT '123'::integer AS id, CAST(price AS text), name::varchar AS v_name FROM items",
+    );
+}
+
+#[test]
+fn postgres_array_cast() {
+    let res = parse_view_def(
+        "SELECT t.id, '{}'::text[] AS items FROM t",
+        Dialect::PostgreSql,
+    )
+    .expect("a view with a PostgreSQL array cast should parse");
+    assert_eq!(res.field_count(), 2);
+    check_parse_view(
+        "postgres_array_cast",
+        "SELECT t.id, '{}'::text[] AS items FROM t",
+    );
+}
+
+#[test]
+fn postgres_array_cast_only_field() {
+    let res = parse_view_def("SELECT '{}'::text[] AS items FROM t", Dialect::PostgreSql)
+        .expect("a view with a PostgreSQL array cast should parse");
+    assert_eq!(res.field_count(), 1);
+    check_parse_view(
+        "postgres_array_cast_only_field",
+        "SELECT '{}'::text[] AS items FROM t",
     );
 }
 

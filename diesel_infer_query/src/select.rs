@@ -83,6 +83,14 @@ pub enum Expression {
         name: String,
         schema: Option<String>,
         arguments: Vec<Expression>,
+        /// is the enclosing select grouped in a way that guarantees
+        /// every group contains at least one row (a plain `GROUP BY`)
+        grouped: bool,
+        /// does this call have a `FILTER (WHERE ...)` clause
+        filter: bool,
+        /// does this call have an `OVER` clause, i.e. is it a window
+        /// function
+        over: bool,
     },
     /// A wild card `*` expression
     Wildcard {
@@ -209,10 +217,29 @@ impl Expression {
                 name,
                 schema,
                 arguments,
+                grouped,
+                filter,
+                over,
             } => {
                 match name.to_lowercase().as_str() {
                     // we consider count as only not nullable function for now
                     "count" if schema.is_none() => Ok(IsNull::NotNullable),
+                    // Over a plain GROUP BY every group contains at least
+                    // one row, so these aggregates return NULL only when
+                    // their argument can be NULL in every row of a group.
+                    // Without GROUP BY the single group may be empty, a
+                    // FILTER clause can leave a group with no matching
+                    // rows, and a window function is not evaluated per
+                    // group.
+                    "sum" | "min" | "max" | "avg"
+                        if schema.is_none()
+                            && *grouped
+                            && !*filter
+                            && !*over
+                            && arguments.len() == 1 =>
+                    {
+                        arguments[0].infer_nullability(resolver)
+                    }
                     // coalesce is not nullable if any argument cannot contain
                     // null values as it returns the first non-null value
                     "coalesce" if schema.is_none() => {
@@ -343,10 +370,11 @@ pub(crate) fn infer_from_select(
             query_source_lookup.entry(*k).or_insert_with(|| v.clone());
         }
     }
+    let grouped = has_non_empty_groups(&select.group_by);
     select
         .projection
         .iter()
-        .map(|p| infer_projection(p, &query_source_lookup, context))
+        .map(|p| infer_projection(p, &query_source_lookup, context, grouped))
         .collect()
 }
 
@@ -389,14 +417,40 @@ pub(crate) fn collect_query_sources<'a>(
     Ok(out)
 }
 
+/// Whether a `GROUP BY` clause guarantees that every output group
+/// contains at least one input row.
+///
+/// That holds for a plain list of grouping expressions. It does not hold
+/// without `GROUP BY` (the single group may be empty), for grouping sets,
+/// `ROLLUP` or `CUBE` (their empty grouping set produces a grand-total
+/// row even for empty input), or for `GROUP BY ALL`, which may group by
+/// no columns at all.
+fn has_non_empty_groups(group_by: &sqlparser::ast::GroupByExpr) -> bool {
+    use sqlparser::ast::{Expr, GroupByExpr};
+
+    match group_by {
+        GroupByExpr::Expressions(exprs, modifiers) => {
+            modifiers.is_empty()
+                && !exprs.is_empty()
+                && exprs.iter().all(|expr| match expr {
+                    Expr::GroupingSets(..) | Expr::Cube(..) | Expr::Rollup(..) => false,
+                    Expr::Tuple(tuple) if tuple.is_empty() => false,
+                    _ => true,
+                })
+        }
+        GroupByExpr::All(_) => false,
+    }
+}
+
 pub(crate) fn infer_projection(
     item: &SelectItem,
     query_source_lookup: &HashMap<Option<&str>, QuerySource>,
     context: &mut ParseContext,
+    grouped: bool,
 ) -> Result<SelectField> {
     match item {
         SelectItem::UnnamedExpr(expr) => {
-            let kind = crate::expression::infer_expr(expr, query_source_lookup, context)?;
+            let kind = crate::expression::infer_expr(expr, query_source_lookup, context, grouped)?;
             let ident = if let Expression::Field { field_name, .. } = &kind {
                 Some(field_name.clone())
             } else {
@@ -406,7 +460,7 @@ pub(crate) fn infer_projection(
         }
         SelectItem::ExprWithAlias { expr, alias } => Ok(SelectField {
             ident: Some(alias.value.clone()),
-            kind: crate::expression::infer_expr(expr, query_source_lookup, context)?,
+            kind: crate::expression::infer_expr(expr, query_source_lookup, context, grouped)?,
         }),
         SelectItem::QualifiedWildcard(
             SelectItemQualifiedWildcardKind::ObjectName(name),

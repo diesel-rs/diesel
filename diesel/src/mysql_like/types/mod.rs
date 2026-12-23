@@ -182,8 +182,8 @@ impl<DB: MysqlLikeBackend> FromSql<Unsigned<BigInt>, DB> for u64 {
 
 impl<DB: MysqlLikeBackend> ToSql<Bool, DB> for bool {
     fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, DB>) -> serialize::Result {
-        let int_value = i32::from(*self);
-        <i32 as ToSql<Integer, DB>>::to_sql(&int_value, &mut out.reborrow())
+        let int_value = i8::from(*self);
+        <i8 as ToSql<TinyInt, DB>>::to_sql(&int_value, &mut out.reborrow())
     }
 }
 

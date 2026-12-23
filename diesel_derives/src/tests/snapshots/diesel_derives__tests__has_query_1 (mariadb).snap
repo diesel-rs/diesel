@@ -19,27 +19,28 @@ const _: () = {
     impl<__DB: diesel::backend::Backend> Selectable<__DB> for User {
         type SelectExpression = (users::r#id, users::r#name);
         fn construct_selection() -> Self::SelectExpression {
+
+
+
+            {
+                diesel::internal::derives::selectable::__diesel_check_field::<
+                    i32,
+                    <diesel::dsl::SqlTypeOf<
+                        users::r#id,
+                    > as diesel::internal::derives::selectable::SqlTypeLikeMarker>::SqlType,
+                    diesel::mariadb::Mariadb,
+                >();
+                diesel::internal::derives::selectable::__diesel_check_field::<
+                    String,
+                    <diesel::dsl::SqlTypeOf<
+                        users::r#name,
+                    > as diesel::internal::derives::selectable::SqlTypeLikeMarker>::SqlType,
+                    diesel::mariadb::Mariadb,
+                >();
+            }
             (users::r#id, users::r#name)
         }
     }
-
-
-
-    fn _check_field_compatibility_mariadb()
-    where
-        i32: diesel::deserialize::FromSqlRow<
-            <diesel::dsl::SqlTypeOf<
-                users::r#id,
-            > as diesel::internal::derives::selectable::SqlTypeLikeMarker>::SqlType,
-            diesel::mariadb::Mariadb,
-        >,
-        String: diesel::deserialize::FromSqlRow<
-            <diesel::dsl::SqlTypeOf<
-                users::r#name,
-            > as diesel::internal::derives::selectable::SqlTypeLikeMarker>::SqlType,
-            diesel::mariadb::Mariadb,
-        >,
-    {}
 };
 const _: () = {
     use diesel;

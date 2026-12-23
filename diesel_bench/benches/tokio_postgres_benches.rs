@@ -11,6 +11,17 @@ use tokio_postgres::{types::ToSql, Client, NoTls};
 
 const NO_PARAMS: Vec<&dyn ToSql> = Vec::new();
 
+/// A single threaded runtime, like the other async benchmarks use.
+///
+/// With a multi threaded runtime the connection task of tokio-postgres runs on a
+/// worker thread, so every query pays for several cross thread wake ups.
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("Failed to create runtime")
+}
+
 pub struct User {
     pub id: i32,
     pub name: String,
@@ -71,7 +82,7 @@ async fn insert_users(
 }
 
 pub fn bench_trivial_query_by_id(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(size, &client, |_| None).await;
@@ -103,7 +114,7 @@ pub fn bench_trivial_query_by_id(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_trivial_query_by_name(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(size, &client, |_| None).await;
@@ -136,7 +147,7 @@ pub fn bench_trivial_query_by_name(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_medium_complex_query_by_id(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(size, &client, |i| {
@@ -180,7 +191,7 @@ pub fn bench_medium_complex_query_by_id(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_medium_complex_query_by_name(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let (client, query) = runtime.block_on(async {
         let client = connection().await;
         insert_users(size, &client, |i| {
@@ -224,7 +235,7 @@ pub fn bench_medium_complex_query_by_name(b: &mut Bencher, size: usize) {
 }
 
 pub fn bench_insert(b: &mut Bencher, size: usize) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
+    let runtime = runtime();
     let client = runtime.block_on(async {
         let client = connection().await;
         client
@@ -238,8 +249,8 @@ pub fn bench_insert(b: &mut Bencher, size: usize) {
 }
 
 pub fn loading_associations_sequentially(b: &mut Bencher) {
-    let runtime = Runtime::new().expect("Failed to create runtime");
-    let (client, user_query) = runtime.block_on(async {
+    let runtime = runtime();
+    let (client, user_query, user_count, post_count, comment_count) = runtime.block_on(async {
         let client = connection().await;
         insert_users(100, &client, |i| {
             Some(if i % 2 == 0 { "black" } else { "brown" })
@@ -253,6 +264,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .map(|row| row.unwrap().get::<&str, i32>("id"))
             .collect::<Vec<i32>>()
             .await;
+        assert_eq!(user_ids.len(), 100);
 
         let data = user_ids
             .iter()
@@ -260,6 +272,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 (0..10).map(move |i| (format!("Post {} by user {}", i, user_id), user_id, None))
             })
             .collect::<Vec<_>>();
+        assert_eq!(data.len(), 100 * 10);
 
         let mut insert_query = String::from("INSERT INTO posts(title, user_id, body) VALUES");
 
@@ -289,6 +302,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .map(|row| row.unwrap().get::<&str, i32>("id"))
             .collect::<Vec<i32>>()
             .await;
+        assert_eq!(all_posts.len(), 100 * 10);
 
         let data = all_posts
             .iter()
@@ -296,6 +310,9 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 (0..10).map(move |i| (format!("Comment {} on post {}", i, post_id), post_id))
             })
             .collect::<Vec<_>>();
+        assert_eq!(data.len(), all_posts.len() * 10);
+        assert_eq!(data.len(), 100 * 10 * 10);
+        let comment_count = data.len();
 
         let mut insert_query = String::from("INSERT INTO comments(text, post_id) VALUES");
 
@@ -320,7 +337,13 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             .await
             .unwrap();
 
-        (client, user_query)
+        (
+            client,
+            user_query,
+            user_ids.len(),
+            all_posts.len(),
+            comment_count,
+        )
     });
 
     b.iter(|| {
@@ -339,6 +362,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 })
                 .collect::<Vec<_>>()
                 .await;
+            assert_eq!(users.len(), user_count);
 
             let mut posts_query =
                 String::from("SELECT id, title, user_id, body FROM posts WHERE user_id IN(");
@@ -369,6 +393,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 })
                 .collect::<Vec<_>>()
                 .await;
+            assert_eq!(posts.len(), post_count);
 
             let mut comments_query =
                 String::from("SELECT id, post_id, text FROM comments WHERE post_id IN(");
@@ -398,6 +423,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
                 })
                 .collect::<Vec<_>>()
                 .await;
+            assert_eq!(comments.len(), comment_count);
 
             let mut posts = posts
                 .into_iter()

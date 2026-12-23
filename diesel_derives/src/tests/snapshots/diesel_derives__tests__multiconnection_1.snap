@@ -14,6 +14,26 @@ mod multi_connection_impl {
                 <diesel::SqliteConnection as diesel::connection::Connection>::Backend,
             ),
         }
+        pub(super) fn lookup_pg<'a>(
+            l: &'a mut (dyn std::any::Any + 'static),
+        ) -> &'a mut <<PgConnection as diesel::connection::Connection>::Backend as diesel::sql_types::TypeMetadata>::MetadataLookup {
+            <PgConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
+                    l,
+                )
+                .expect(
+                    "It's possible to downcast the metadata lookup type to the correct type",
+                )
+        }
+        pub(super) fn lookup_sqlite<'a>(
+            l: &'a mut (dyn std::any::Any + 'static),
+        ) -> &'a mut <<diesel::SqliteConnection as diesel::connection::Connection>::Backend as diesel::sql_types::TypeMetadata>::MetadataLookup {
+            <diesel::SqliteConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
+                    l,
+                )
+                .expect(
+                    "It's possible to downcast the metadata lookup type to the correct type",
+                )
+        }
         impl MultiBackend {
             pub(super) fn pg(
                 &self,
@@ -89,14 +109,7 @@ mod multi_connection_impl {
                                     super::bind_collector::MultiBindCollector::pg,
                                     super::query_builder::MultiQueryBuilder::pg,
                                     super::backend::MultiBackend::pg,
-                                    |l| {
-                                        <PgConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
-                                                l,
-                                            )
-                                            .expect(
-                                                "It's possible to downcast the metadata lookup type to the correct type",
-                                            )
-                                    },
+                                    super::backend::lookup_pg,
                                 ),
                         )
                     }
@@ -110,14 +123,7 @@ mod multi_connection_impl {
                                     super::bind_collector::MultiBindCollector::sqlite,
                                     super::query_builder::MultiQueryBuilder::sqlite,
                                     super::backend::MultiBackend::sqlite,
-                                    |l| {
-                                        <diesel::SqliteConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
-                                                l,
-                                            )
-                                            .expect(
-                                                "It's possible to downcast the metadata lookup type to the correct type",
-                                            )
-                                    },
+                                    super::backend::lookup_sqlite,
                                 ),
                         )
                     }
@@ -352,6 +358,12 @@ mod multi_connection_impl {
                 match self {
                     Self::Pg(q) => q.push_bind_param(),
                     Self::Sqlite(q) => q.push_bind_param(),
+                }
+            }
+            fn push_bind_param_value_only(&mut self) {
+                match self {
+                    Self::Pg(q) => q.push_bind_param_value_only(),
+                    Self::Sqlite(q) => q.push_bind_param_value_only(),
                 }
             }
             fn finish(self) -> String {
@@ -1116,14 +1128,7 @@ mod multi_connection_impl {
                                     super::bind_collector::MultiBindCollector::pg,
                                     super::query_builder::MultiQueryBuilder::pg,
                                     super::backend::MultiBackend::pg,
-                                    |l| {
-                                        <PgConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
-                                                l,
-                                            )
-                                            .expect(
-                                                "It's possible to downcast the metadata lookup type to the correct type",
-                                            )
-                                    },
+                                    super::backend::lookup_pg,
                                 ),
                         )
                     }
@@ -1138,14 +1143,7 @@ mod multi_connection_impl {
                                     super::bind_collector::MultiBindCollector::sqlite,
                                     super::query_builder::MultiQueryBuilder::sqlite,
                                     super::backend::MultiBackend::sqlite,
-                                    |l| {
-                                        <diesel::SqliteConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
-                                                l,
-                                            )
-                                            .expect(
-                                                "It's possible to downcast the metadata lookup type to the correct type",
-                                            )
-                                    },
+                                    super::backend::lookup_sqlite,
                                 ),
                         )
                     }
@@ -1187,6 +1185,59 @@ mod multi_connection_impl {
                     Self::Sqlite(bc) => bc,
                     _ => unreachable!(),
                 }
+            }
+            fn push_serialized_value(
+                &mut self,
+                out: multi_connection_impl::bind_collector::BindValue<'a>,
+                metadata_lookup: &mut (dyn std::any::Any + 'static),
+            ) -> diesel::QueryResult<()> {
+                match self {
+                    Self::Pg(bc) => {
+                        let out = out
+                            .inner
+                            .expect(
+                                "This inner value is set via our custom `ToSql` impls",
+                            );
+                        let callback = out.push_bound_value_to_collector;
+                        let value = out.value;
+                        <_ as PushBoundValueToCollectorDB<
+                            <PgConnection as diesel::connection::Connection>::Backend,
+                        >>::push_bound_value(
+                            callback,
+                            value,
+                            bc,
+                            <PgConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
+                                    metadata_lookup,
+                                )
+                                .expect(
+                                    "We can downcast the metadata lookup to the right type",
+                                ),
+                        )?
+                    }
+                    Self::Sqlite(bc) => {
+                        let out = out
+                            .inner
+                            .expect(
+                                "This inner value is set via our custom `ToSql` impls",
+                            );
+                        let callback = out.push_bound_value_to_collector;
+                        let value = out.value;
+                        <_ as PushBoundValueToCollectorDB<
+                            <diesel::SqliteConnection as diesel::connection::Connection>::Backend,
+                        >>::push_bound_value(
+                            callback,
+                            value,
+                            bc,
+                            <diesel::SqliteConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
+                                    metadata_lookup,
+                                )
+                                .expect(
+                                    "We can downcast the metadata lookup to the right type",
+                                ),
+                        )?
+                    }
+                }
+                Ok(())
             }
         }
         trait PushBoundValueToCollectorDB<DB: diesel::backend::Backend> {
@@ -1393,76 +1444,15 @@ mod multi_connection_impl {
                         let metadata = <MultiBackend as diesel::sql_types::HasSqlType<
                             T,
                         >>::metadata(metadata_lookup);
-                        match (self, metadata) {
-                            (
-                                Self::Pg(bc),
-                                super::backend::MultiTypeMetadata { Pg: Some(metadata), .. },
-                            ) => {
-                                bc.push_null_value(metadata)?;
-                            }
-                            (
-                                Self::Sqlite(bc),
-                                super::backend::MultiTypeMetadata {
-                                    Sqlite: Some(metadata),
-                                    ..
-                                },
-                            ) => {
-                                bc.push_null_value(metadata)?;
-                            }
-                            _ => unreachable!("We have matching metadata"),
-                        }
-                        return Ok(());
+                        return diesel::query_builder::BindCollector::push_null_value(
+                            self,
+                            metadata,
+                        );
                     } else {
                         out.into_inner()
                     }
                 };
-                match self {
-                    Self::Pg(bc) => {
-                        let out = out
-                            .inner
-                            .expect(
-                                "This inner value is set via our custom `ToSql` impls",
-                            );
-                        let callback = out.push_bound_value_to_collector;
-                        let value = out.value;
-                        <_ as PushBoundValueToCollectorDB<
-                            <PgConnection as diesel::connection::Connection>::Backend,
-                        >>::push_bound_value(
-                            callback,
-                            value,
-                            bc,
-                            <PgConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
-                                    metadata_lookup,
-                                )
-                                .expect(
-                                    "We can downcast the metadata lookup to the right type",
-                                ),
-                        )?
-                    }
-                    Self::Sqlite(bc) => {
-                        let out = out
-                            .inner
-                            .expect(
-                                "This inner value is set via our custom `ToSql` impls",
-                            );
-                        let callback = out.push_bound_value_to_collector;
-                        let value = out.value;
-                        <_ as PushBoundValueToCollectorDB<
-                            <diesel::SqliteConnection as diesel::connection::Connection>::Backend,
-                        >>::push_bound_value(
-                            callback,
-                            value,
-                            bc,
-                            <diesel::SqliteConnection as diesel::internal::derives::multiconnection::MultiConnectionHelper>::from_any(
-                                    metadata_lookup,
-                                )
-                                .expect(
-                                    "We can downcast the metadata lookup to the right type",
-                                ),
-                        )?
-                    }
-                }
-                Ok(())
+                self.push_serialized_value(out, metadata_lookup)
             }
             fn push_null_value(
                 &mut self,
@@ -2120,17 +2110,20 @@ mod multi_connection_impl {
                 Ok(())
             }
         }
-        impl<T, C> diesel::query_builder::QueryId for SerializedQuery<T, C>
+        #[allow(dead_code)]
+        fn erase_query<'q, T>(
+            t: T,
+        ) -> Box<dyn diesel::query_builder::QueryFragment<MultiBackend> + 'q>
         where
-            T: diesel::query_builder::QueryId,
+            T: diesel::query_builder::QueryFragment<MultiBackend> + 'q,
         {
-            type QueryId = <T as diesel::query_builder::QueryId>::QueryId;
-            const HAS_STATIC_QUERY_ID: bool = <T as diesel::query_builder::QueryId>::HAS_STATIC_QUERY_ID;
+            Box::new(t)
         }
-        impl<T, C> diesel::query_builder::Query for SerializedQuery<T, C>
-        where
-            T: diesel::query_builder::Query,
-        {
+        impl<T, C> diesel::query_builder::QueryId for SerializedQuery<T, C> {
+            type QueryId = ();
+            const HAS_STATIC_QUERY_ID: bool = false;
+        }
+        impl<T, C> diesel::query_builder::Query for SerializedQuery<T, C> {
             type SqlType = diesel::sql_types::Untyped;
         }
         impl diesel::connection::Connection for MultiConnection {
@@ -2157,30 +2150,7 @@ mod multi_connection_impl {
                 T: diesel::query_builder::QueryFragment<Self::Backend>
                     + diesel::query_builder::QueryId,
             {
-                match self {
-                    Self::Pg(conn) => {
-                        let query = SerializedQuery {
-                            inner: source,
-                            backend: MultiBackend::Pg(Default::default()),
-                            query_builder: super::query_builder::MultiQueryBuilder::Pg(
-                                Default::default(),
-                            ),
-                            p: std::marker::PhantomData::<PgConnection>,
-                        };
-                        conn.execute_returning_count(&query)
-                    }
-                    Self::Sqlite(conn) => {
-                        let query = SerializedQuery {
-                            inner: source,
-                            backend: MultiBackend::Sqlite(Default::default()),
-                            query_builder: super::query_builder::MultiQueryBuilder::Sqlite(
-                                Default::default(),
-                            ),
-                            p: std::marker::PhantomData::<diesel::SqliteConnection>,
-                        };
-                        conn.execute_returning_count(&query)
-                    }
-                }
+                self.__diesel_execute_returning_count_erased(erase_query(source))
             }
             fn transaction_state(
                 &mut self,
@@ -2259,6 +2229,16 @@ mod multi_connection_impl {
                     + diesel::query_builder::QueryId + 'query,
                 Self::Backend: diesel::expression::QueryMetadata<T::SqlType>,
             {
+                self.__diesel_load_erased(erase_query(source))
+            }
+        }
+        impl MultiConnection {
+            fn __diesel_load_erased<'conn, 'query>(
+                &'conn mut self,
+                source: Box<
+                    dyn diesel::query_builder::QueryFragment<MultiBackend> + 'query,
+                >,
+            ) -> diesel::result::QueryResult<super::row::MultiCursor<'conn, 'query>> {
                 match self {
                     Self::Pg(conn) => {
                         let query = SerializedQuery {
@@ -2289,6 +2269,35 @@ mod multi_connection_impl {
                             query,
                         );
                         Ok(super::row::MultiCursor::Sqlite(r?))
+                    }
+                }
+            }
+            fn __diesel_execute_returning_count_erased(
+                &mut self,
+                source: Box<dyn diesel::query_builder::QueryFragment<MultiBackend> + '_>,
+            ) -> diesel::result::QueryResult<usize> {
+                match self {
+                    Self::Pg(conn) => {
+                        let query = SerializedQuery {
+                            inner: source,
+                            backend: MultiBackend::Pg(Default::default()),
+                            query_builder: super::query_builder::MultiQueryBuilder::Pg(
+                                Default::default(),
+                            ),
+                            p: std::marker::PhantomData::<PgConnection>,
+                        };
+                        conn.execute_returning_count(&query)
+                    }
+                    Self::Sqlite(conn) => {
+                        let query = SerializedQuery {
+                            inner: source,
+                            backend: MultiBackend::Sqlite(Default::default()),
+                            query_builder: super::query_builder::MultiQueryBuilder::Sqlite(
+                                Default::default(),
+                            ),
+                            p: std::marker::PhantomData::<diesel::SqliteConnection>,
+                        };
+                        conn.execute_returning_count(&query)
                     }
                 }
             }

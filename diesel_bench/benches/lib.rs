@@ -2,6 +2,8 @@ mod consts;
 #[cfg(feature = "diesel-async")]
 mod diesel_async_benches;
 mod diesel_benches;
+#[cfg(feature = "laravel-rust")]
+mod laravel_rust_benches;
 #[cfg(all(feature = "mysql", feature = "rust_mysql"))]
 mod mysql_benches;
 #[cfg(all(feature = "postgres", feature = "rust_postgres"))]
@@ -177,6 +179,11 @@ fn bench_trivial_query(c: &mut CriterionType) {
         #[cfg(feature = "sea-orm")]
         group.bench_with_input(BenchmarkId::new("sea-orm", size), size, |b, i| {
             crate::sea_orm_benches::bench_trivial_query(b, *i);
+        });
+
+        #[cfg(feature = "laravel-rust")]
+        group.bench_with_input(BenchmarkId::new("laravel-rust", size), size, |b, i| {
+            crate::laravel_rust_benches::bench_trivial_query(b, *i);
         });
 
         #[cfg(all(feature = "wtx", not(feature = "sqlite")))]
@@ -363,6 +370,11 @@ fn bench_medium_complex_query(c: &mut CriterionType) {
             crate::sea_orm_benches::bench_medium_complex_query(b, *i);
         });
 
+        #[cfg(feature = "laravel-rust")]
+        group.bench_with_input(BenchmarkId::new("laravel-rust", size), size, |b, i| {
+            crate::laravel_rust_benches::bench_medium_complex_query(b, *i);
+        });
+
         #[cfg(all(feature = "wtx", not(feature = "sqlite")))]
         group.bench_with_input(BenchmarkId::new("wtx", size), size, |b, i| {
             crate::wtx::bench_medium_complex_query(b, *i);
@@ -444,6 +456,11 @@ fn bench_loading_associations_sequentially(c: &mut CriterionType) {
         crate::sea_orm_benches::loading_associations_sequentially(b);
     });
 
+    #[cfg(feature = "laravel-rust")]
+    group.bench_function("laravel-rust", |b| {
+        crate::laravel_rust_benches::loading_associations_sequentially(b);
+    });
+
     #[cfg(all(feature = "wtx", not(feature = "sqlite")))]
     group.bench_function("wtx", |b| {
         crate::wtx::bench_loading_associations_sequentially(b);
@@ -518,6 +535,11 @@ fn bench_insert(c: &mut CriterionType) {
         #[cfg(feature = "sea-orm")]
         group.bench_with_input(BenchmarkId::new("sea-orm", size), size, |b, i| {
             crate::sea_orm_benches::bench_insert(b, *i);
+        });
+
+        #[cfg(feature = "laravel-rust")]
+        group.bench_with_input(BenchmarkId::new("laravel-rust", size), size, |b, i| {
+            crate::laravel_rust_benches::bench_insert(b, *i);
         });
 
         #[cfg(all(feature = "wtx", not(feature = "sqlite")))]

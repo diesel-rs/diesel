@@ -202,12 +202,10 @@ fn get_column_information(
             super::pg::get_table_data(c, table, column_sorting, pg_domains_as_custom_types, kind)
         }
         #[cfg(feature = "mysql")]
-        InferConnection::Mysql(ref mut c) => {
-            super::mysql_like::get_table_data(c, table, column_sorting)
-        }
+        InferConnection::Mysql(ref mut c) => super::mysql::get_table_data(c, table, column_sorting),
         #[cfg(feature = "mariadb")]
         InferConnection::Mariadb(ref mut c) => {
-            super::mysql_like::get_table_data(c, table, column_sorting)
+            super::mariadb::get_table_data(c, table, column_sorting)
         }
     };
     if let Err(NotFound) = column_info {
@@ -415,7 +413,17 @@ pub fn load_view_data(
     let sql_definition = load_view_sql_definition(resolver.connection, &name, kind)?;
     if resolver.config.experimental_infer_nullable_for_views {
         tracing::debug!("Infer nullability for view fields");
-        match diesel_infer_query::parse_view_def(&sql_definition) {
+        let dialect = match resolver.connection {
+            #[cfg(feature = "postgres")]
+            InferConnection::Pg(_) => diesel_infer_query::Dialect::PostgreSql,
+            #[cfg(feature = "sqlite")]
+            InferConnection::Sqlite(_) => diesel_infer_query::Dialect::SQLite,
+            #[cfg(feature = "mysql")]
+            InferConnection::Mysql(_) => diesel_infer_query::Dialect::MySql,
+            #[cfg(feature = "mariadb")]
+            InferConnection::Mariadb(_) => diesel_infer_query::Dialect::MariaDb,
+        };
+        match diesel_infer_query::parse_view_def(&sql_definition, dialect) {
             Ok(mut data) => {
                 if data
                     .resolve_references(resolver)
@@ -441,7 +449,7 @@ pub fn load_view_data(
                                 }
                             }
                             Err(e) => {
-                                tracing::warn!(view = %name, error = %e, "Failed to infer nullability for view fields");
+                                tracing::warn!(view = %name, error = %crate::errors::format_error(&e), "Failed to infer nullability for view fields");
                             }
                         }
                     } else {
@@ -450,7 +458,7 @@ pub fn load_view_data(
                 }
             }
             Err(e) => {
-                tracing::warn!(view = %name, error = %e, "Failed to infer nullablity for view fields")
+                tracing::warn!(view = %name, error = %crate::errors::format_error(&e), "Failed to infer nullablity for view fields")
             }
         }
     }

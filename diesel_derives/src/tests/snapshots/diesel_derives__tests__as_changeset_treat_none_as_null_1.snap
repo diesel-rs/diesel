@@ -14,15 +14,14 @@ const _: () = {
     {}
     impl diesel::query_builder::AsChangeset for User {
         type Target = users::table;
-        type Changeset = <(
-            diesel::dsl::Eq<users::r#name, Option<String>>,
-        ) as diesel::query_builder::AsChangeset>::Changeset;
-        fn as_changeset(
-            self,
-        ) -> <Self as diesel::query_builder::AsChangeset>::Changeset {
-            diesel::query_builder::AsChangeset::as_changeset((
-                diesel::ExpressionMethods::eq(users::r#name, self.name),
-            ))
+        type Changeset = (
+            diesel::internal::derives::as_changeset::ColumnAssign<
+                users::r#name,
+                Option<String>,
+            >,
+        );
+        fn as_changeset(self) -> Self::Changeset {
+            (diesel::internal::derives::as_changeset::assign(users::r#name, self.name),)
         }
     }
     #[allow(clippy::multiple_bound_locations)]
@@ -32,22 +31,16 @@ const _: () = {
             <users::r#name as diesel::Expression>::SqlType,
         >,
     {}
-    impl<'update> diesel::query_builder::AsChangeset for &'update User
-    where
-        (
-            diesel::dsl::Eq<users::r#name, &'update Option<String>>,
-        ): diesel::query_builder::AsChangeset,
-    {
+    impl<'update> diesel::query_builder::AsChangeset for &'update User {
         type Target = users::table;
-        type Changeset = <(
-            diesel::dsl::Eq<users::r#name, &'update Option<String>>,
-        ) as diesel::query_builder::AsChangeset>::Changeset;
-        fn as_changeset(
-            self,
-        ) -> <Self as diesel::query_builder::AsChangeset>::Changeset {
-            diesel::query_builder::AsChangeset::as_changeset((
-                diesel::ExpressionMethods::eq(users::r#name, &self.name),
-            ))
+        type Changeset = (
+            diesel::internal::derives::as_changeset::ColumnAssign<
+                users::r#name,
+                &'update Option<String>,
+            >,
+        );
+        fn as_changeset(self) -> Self::Changeset {
+            (diesel::internal::derives::as_changeset::assign(users::r#name, &self.name),)
         }
     }
 };

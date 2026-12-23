@@ -2,12 +2,82 @@
 pub mod insertable {
     #[doc(hidden)]
     pub use crate::query_builder::insert_statement::UndecoratedInsertRecord;
+
+    // Type aliases, not re-exports: a re-export would change the path rustc prints for
+    // these types in error messages.
+    use crate::insertable::{ColumnInsertValue, DefaultableColumnInsertValue};
+    use crate::query_builder::insert_statement::ValuesClause;
+    #[doc(hidden)]
+    pub type Values<T, Tab> = ValuesClause<T, Tab>;
+    #[doc(hidden)]
+    pub type ColumnValue<Col, T> = ColumnInsertValue<Col, AsExpr<T, Col>>;
+    #[doc(hidden)]
+    pub type DefaultableColumnValue<Col, T> = DefaultableColumnInsertValue<ColumnValue<Col, T>>;
+
+    use crate::expression::{AsExpression, Expression};
+    use crate::helper_types::AsExpr;
+    use crate::query_source::Column;
+    use crate::sql_types::SqlType;
+
+    #[doc(hidden)]
+    pub fn values_clause<T, Tab>(values: T) -> Values<T, Tab> {
+        ValuesClause::new(values)
+    }
+
+    pub fn column_value<Col, T>(value: T) -> ColumnValue<Col, T>
+    where
+        Col: Column,
+        <Col as Expression>::SqlType: SqlType,
+        T: AsExpression<<Col as Expression>::SqlType>,
+    {
+        ColumnInsertValue::new(value.as_expression())
+    }
+
+    #[doc(hidden)]
+    pub fn defaultable_column_value<Col, T>(value: Option<T>) -> DefaultableColumnValue<Col, T>
+    where
+        Col: Column,
+        <Col as Expression>::SqlType: SqlType,
+        T: AsExpression<<Col as Expression>::SqlType>,
+    {
+        match value {
+            Some(v) => DefaultableColumnInsertValue::Expression(column_value::<Col, T>(v)),
+            None => DefaultableColumnInsertValue::Default,
+        }
+    }
 }
 
 #[doc(hidden)]
 pub mod as_expression {
     #[doc(hidden)]
     pub use crate::expression::bound::Bound;
+}
+
+#[doc(hidden)]
+pub mod as_changeset {
+    // Type alias, not a re-export: see `insertable`
+    use crate::query_builder::update_statement::changeset::{Assign, ColumnWrapperForUpdate};
+    #[doc(hidden)]
+    pub type ColumnAssign<Col, T> = Assign<ColumnWrapperForUpdate<Col>, AsExpr<T, Col>>;
+
+    use crate::expression::{AppearsOnTable, AsExpression, Expression};
+    use crate::helper_types::AsExpr;
+    use crate::query_source::Column;
+    use crate::sql_types::SqlType;
+
+    #[doc(hidden)]
+    pub fn assign<Col, T>(column: Col, value: T) -> ColumnAssign<Col, T>
+    where
+        Col: Column,
+        <Col as Expression>::SqlType: SqlType,
+        T: AsExpression<<Col as Expression>::SqlType>,
+        AsExpr<T, Col>: AppearsOnTable<<Col as Column>::Table>,
+    {
+        Assign {
+            target: ColumnWrapperForUpdate(column),
+            expr: value.as_expression(),
+        }
+    }
 }
 
 #[doc(hidden)]
@@ -208,4 +278,12 @@ pub mod enum_ {
 pub mod selectable {
     #[doc(hidden)]
     pub use crate::deserialize::SqlTypeLikeMarker;
+
+    #[doc(hidden)]
+    pub const fn __diesel_check_field<__T, __ST, __DB>()
+    where
+        __T: diesel::deserialize::FromSqlRow<__ST, __DB>,
+        __DB: diesel::backend::Backend,
+    {
+    }
 }

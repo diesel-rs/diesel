@@ -1,0 +1,6 @@
+---
+source: diesel_cli/tests/migration_generate.rs
+description: "Test: unsafe_postgres_type_name"
+---
+-- This file should undo anything in `up.sql`
+ALTER TABLE "targets" ADD COLUMN "data" "TEXT; DROP TABLE targets; --" NOT NULL;

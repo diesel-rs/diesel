@@ -12,11 +12,11 @@ use super::error_information::SqliteErrorInformation;
 use super::functions::{build_sql_function_args, process_sql_function_result};
 use super::limits::SqliteLimit;
 use super::serialized_database::SerializedDatabase;
-use super::stmt::ensure_sqlite_ok;
+use super::stmt::{QuerySensitivity, ensure_sqlite_ok, ensure_sqlite_ok_with_sensitivity};
 use super::trace::{SqliteTraceEvent, SqliteTraceFlags, TRACE_PROFILE, TRACE_ROW, TRACE_STMT};
 use super::update_hook::{SqliteChangeEvent, SqliteChangeOp};
 use super::{BusyDecision, CommitDecision, ProgressDecision};
-use super::{Sqlite, SqliteAggregateFunction};
+use super::{Sqlite, SqliteAggregateFunction, SqliteWindowFunction};
 use crate::deserialize::FromSqlRow;
 use crate::result::Error::DatabaseError;
 use crate::result::*;
@@ -153,8 +153,17 @@ impl RawConnection {
 
     pub(super) fn exec(&self, query: &str) -> QueryResult<()> {
         let query = CString::new(query)?;
+        self.exec_cstr(&query, QuerySensitivity::Public)
+    }
+
+    pub(super) fn exec_sensitive(&self, query: &CStr) -> QueryResult<()> {
+        self.exec_cstr(query, QuerySensitivity::Sensitive)
+    }
+
+    fn exec_cstr(&self, query: &CStr, sensitivity: QuerySensitivity) -> QueryResult<()> {
         let callback_fn = None;
         let callback_arg = ptr::null_mut();
+        // SAFETY: The connection is live and SQLite only borrows the NUL-terminated query during this call.
         let result = unsafe {
             ffi::sqlite3_exec(
                 self.internal_connection.as_ptr(),
@@ -165,7 +174,7 @@ impl RawConnection {
             )
         };
 
-        ensure_sqlite_ok(result, self.internal_connection.as_ptr())
+        ensure_sqlite_ok_with_sensitivity(result, self.internal_connection.as_ptr(), sensitivity)
     }
 
     pub(super) fn rows_affected_by_last_query(
@@ -264,6 +273,44 @@ impl RawConnection {
         Self::process_sql_function_result(result)
     }
 
+    pub(super) fn register_window_function<ArgsSqlType, RetSqlType, Args, Ret, A>(
+        &self,
+        fn_name: &str,
+        num_args: usize,
+        behavior: SqliteFunctionBehavior,
+    ) -> QueryResult<()>
+    where
+        A: SqliteWindowFunction<Args, Output = Ret> + 'static + Send + core::panic::UnwindSafe,
+        Args: FromSqlRow<ArgsSqlType, Sqlite>,
+        Ret: ToSql<RetSqlType, Sqlite>,
+        Sqlite: HasSqlType<RetSqlType>,
+    {
+        let fn_name = Self::get_fn_name(fn_name)?;
+        let flags = behavior.to_flags();
+        let num_args = num_args
+            .try_into()
+            .map_err(|e| Error::SerializationError(Box::new(e)))?;
+
+        // SAFETY: The connection and name pointers are valid for the call and
+        // all four callbacks are non-null, as the API requires.
+        let result = unsafe {
+            ffi::sqlite3_create_window_function(
+                self.internal_connection.as_ptr(),
+                fn_name.as_ptr(),
+                num_args,
+                flags,
+                core::ptr::null_mut(),
+                Some(run_aggregator_step_function::<_, _, _, _, A>),
+                Some(run_aggregator_final_function::<_, _, _, _, A>),
+                Some(run_window_value_function::<_, _, _, _, A>),
+                Some(run_window_inverse_function::<_, _, A>),
+                None,
+            )
+        };
+
+        Self::process_sql_function_result(result)
+    }
+
     pub(super) fn register_collation_function<F>(
         &self,
         collation_name: &str,
@@ -309,11 +356,26 @@ impl RawConnection {
             )
         };
         // SQLite returns null with size zero for a valid empty deserialized
-        // database and null with a nonzero size when the output allocation
-        // fails. `SerializedDatabase` reports the failure when accessed.
+        // database and null with a positive size when the output allocation
+        // fails. It returns null with size -1 when it cannot read the size of
+        // the database, for example when another connection holds a lock.
+        // Only that path records an error on the connection, so the error is
+        // read only for a negative size. `SerializedDatabase` reports the
+        // failure when accessed.
         let data = match core::ptr::NonNull::new(data_ptr) {
             Some(data) => data,
             None if size == 0 => return SerializedDatabase::empty(),
+            None if size < 0 => {
+                let raw_connection = self.internal_connection.as_ptr();
+                let code = super::stmt::last_error_code(raw_connection);
+                // SQLite does not record a failed allocation of the PRAGMA
+                // statement text, so no error means that it ran out of memory.
+                if code == ffi::SQLITE_OK {
+                    return SerializedDatabase::allocation_failed();
+                }
+                let message = super::stmt::last_error_message(raw_connection);
+                return SerializedDatabase::failed(code, message);
+            }
             None => return SerializedDatabase::allocation_failed(),
         };
         // SAFETY: SQLite transferred an exclusive allocation holding `size` initialized bytes.
@@ -720,13 +782,19 @@ impl RawConnection {
     /// # Safety
     ///
     /// `self.internal_connection` is a valid pointer to an open SQLite
-    /// connection. Passing `None` as the hook and `null_mut()` as the user
-    /// data unregisters any existing WAL hook. The hook is unregistered before
-    /// dropping `self.wal_hook` to prevent callbacks from firing during
-    /// cleanup.
+    /// connection. `sqlite3_wal_autocheckpoint` replaces the registered WAL
+    /// hook with SQLite's automatic checkpointing hook before `self.wal_hook`
+    /// is dropped, preventing callbacks from firing during cleanup.
     pub(super) fn remove_wal_hook(&mut self) {
+        if self.hooks.wal_hook.is_none() {
+            return;
+        }
+
         unsafe {
-            ffi::sqlite3_wal_hook(self.internal_connection.as_ptr(), None, ptr::null_mut());
+            // 1000 is SQLite's default auto-checkpoint threshold
+            // (`SQLITE_DEFAULT_WAL_AUTOCHECKPOINT`).
+            // https://sqlite.org/c3ref/wal_autocheckpoint.html
+            ffi::sqlite3_wal_autocheckpoint(self.internal_connection.as_ptr(), 1000);
         }
         self.hooks.wal_hook = None;
     }
@@ -965,7 +1033,14 @@ impl RawConnection {
                 ffi::sqlite3_progress_handler(db, 0, None, ptr::null_mut());
             }
             if hooks.wal_hook.is_some() {
-                ffi::sqlite3_wal_hook(db, None, ptr::null_mut());
+                // Like `remove_wal_hook`, restoring SQLite's default automatic
+                // checkpointing instead of just clearing the hook: clearing
+                // it would leave auto-checkpointing disabled, so the WAL
+                // would grow without bound until the connection closes.
+                // 1000 is SQLite's default auto-checkpoint threshold
+                // (`SQLITE_DEFAULT_WAL_AUTOCHECKPOINT`).
+                // https://sqlite.org/c3ref/wal_autocheckpoint.html
+                ffi::sqlite3_wal_autocheckpoint(db, 1000);
             }
             if hooks.busy_handler.is_some() {
                 ffi::sqlite3_busy_handler(db, None, ptr::null_mut());
@@ -1017,7 +1092,7 @@ impl SqliteCallbackError {
         let msg = match self {
             SqliteCallbackError::Abort(msg) => *msg,
             SqliteCallbackError::DieselError(e) => {
-                s = e.to_string();
+                s = crate::util::format_error(e);
                 &s
             }
             SqliteCallbackError::Panic(msg) => msg,
@@ -1032,6 +1107,31 @@ impl From<crate::result::Error> for SqliteCallbackError {
     fn from(e: crate::result::Error) -> Self {
         Self::DieselError(e)
     }
+}
+
+/// Builds the argument slice of a SQLite function callback, which receives a NULL
+/// `value_ptr` for zero arguments when the planner evaluates the function.
+///
+/// # Safety
+///
+/// A non-NULL `value_ptr` must be aligned and point to `num_args` initialised values that nothing else accesses during `'a`.
+unsafe fn function_args<'a>(
+    num_args: libc::c_int,
+    value_ptr: *mut *mut ffi::sqlite3_value,
+) -> Result<&'a mut [*mut ffi::sqlite3_value], SqliteCallbackError> {
+    let len = usize::try_from(num_args).map_err(|_| {
+        SqliteCallbackError::Abort("SQLite passed a negative argument count to a function")
+    })?;
+    if len == 0 {
+        return Ok(&mut []);
+    }
+    if value_ptr.is_null() {
+        return Err(SqliteCallbackError::Abort(
+            "SQLite passed a null argument array to a function",
+        ));
+    }
+    // SAFETY: `value_ptr` is non-NULL, and the caller guarantees it is aligned and points to `len` values nothing else accesses during `'a`
+    Ok(unsafe { slice::from_raw_parts_mut(value_ptr, len) })
 }
 
 struct CustomFunctionUserPtr<F> {
@@ -1086,7 +1186,8 @@ extern "C" fn run_custom_function<F, Ret, RetSqlType>(
 
     let result = crate::util::std_compat::catch_unwind(move || {
         let _ = &callback;
-        let args = unsafe { slice::from_raw_parts_mut(value_ptr, num_args as _) };
+        // SAFETY: SQLite hands this callback an aligned array of `num_args` values in `value_ptr` that live until it returns
+        let args = unsafe { function_args(num_args, value_ptr) }?;
         let res = (callback.0)(&*conn, args)?;
         let value = process_sql_function_result(&res)?;
         // We've checked already that ctx is not null
@@ -1113,7 +1214,8 @@ extern "C" fn run_aggregator_step_function<ArgsSqlType, RetSqlType, Args, Ret, A
     Sqlite: HasSqlType<RetSqlType>,
 {
     let result = crate::util::std_compat::catch_unwind(move || {
-        let args = unsafe { slice::from_raw_parts_mut(value_ptr, num_args as _) };
+        // SAFETY: SQLite hands this callback an aligned array of `num_args` values in `value_ptr` that live until it returns
+        let args = unsafe { function_args(num_args, value_ptr) }?;
         run_aggregator_step::<A, Args, ArgsSqlType>(ctx, args)
     })
     .unwrap_or_else(|e| {
@@ -1184,15 +1286,82 @@ where
         &mut **inner
     };
 
-    // SAFETY: SQLite passes a live context for the duration of this callback.
-    let connection = unsafe { NonNull::new(ffi::sqlite3_context_db_handle(ctx)) };
-    let connection = connection.ok_or(SqliteCallbackError::Abort(
-        "sqlite3_context_db_handle returned a null pointer. This should never happen",
-    ))?;
+    // SAFETY: `ctx` is the live context SQLite passed to this `xStep` callback.
+    let connection = unsafe { context_connection(ctx) }?;
     let args = build_sql_function_args::<ArgsSqlType, Args>(args, connection)?;
 
     aggregator.step(args);
     Ok(())
+}
+
+extern "C" fn run_window_inverse_function<ArgsSqlType, Args, A>(
+    ctx: *mut ffi::sqlite3_context,
+    num_args: libc::c_int,
+    value_ptr: *mut *mut ffi::sqlite3_value,
+) where
+    A: SqliteWindowFunction<Args> + core::panic::UnwindSafe,
+    Args: FromSqlRow<ArgsSqlType, Sqlite>,
+{
+    let result = crate::util::std_compat::catch_unwind(move || {
+        // SAFETY: SQLite hands this callback an aligned array of `num_args` values in `value_ptr` that live until it returns
+        let args = unsafe { function_args(num_args, value_ptr) }?;
+        run_window_inverse::<A, Args, ArgsSqlType>(ctx, args)
+    })
+    .unwrap_or_else(|_e| {
+        Err(SqliteCallbackError::Panic(alloc::format!(
+            "{}::inverse() panicked",
+            core::any::type_name::<A>()
+        )))
+    });
+
+    match result {
+        Ok(()) => {}
+        Err(e) => e.emit(ctx),
+    }
+}
+
+fn run_window_inverse<A, Args, ArgsSqlType>(
+    ctx: *mut ffi::sqlite3_context,
+    args: &mut [*mut ffi::sqlite3_value],
+) -> Result<(), SqliteCallbackError>
+where
+    A: SqliteWindowFunction<Args>,
+    Args: FromSqlRow<ArgsSqlType, Sqlite>,
+{
+    // SAFETY: A zero sized request never allocates, so null means `xStep`
+    // never ran, which SQLite rules out for `xInverse`. A non-null inner
+    // pointer is owned by the context until `xFinal` reclaims it, so
+    // borrowing it mutably here is sound.
+    let aggregator = unsafe {
+        let ctx = ffi::sqlite3_aggregate_context(ctx, 0).cast::<*mut A>();
+        if ctx.is_null() || (*ctx).is_null() {
+            return Err(SqliteCallbackError::Abort(
+                "SQLite invoked `xInverse` without prior `xStep`. \
+                 This should never happen, please open an issue against diesel",
+            ));
+        }
+        &mut **ctx
+    };
+
+    // SAFETY: `ctx` is the live context SQLite passed to this `xInverse` callback.
+    let connection = unsafe { context_connection(ctx) }?;
+    let args = build_sql_function_args::<ArgsSqlType, Args>(args, connection)?;
+
+    aggregator.inverse(args);
+    Ok(())
+}
+
+/// # Safety
+///
+/// `ctx` must be the live context SQLite passed to the currently running callback.
+unsafe fn context_connection(
+    ctx: *mut ffi::sqlite3_context,
+) -> Result<NonNull<ffi::sqlite3>, SqliteCallbackError> {
+    // SAFETY: The caller guarantees `ctx` is live for this call.
+    let connection = unsafe { NonNull::new(ffi::sqlite3_context_db_handle(ctx)) };
+    connection.ok_or(SqliteCallbackError::Abort(
+        "sqlite3_context_db_handle returned a null pointer. This should never happen",
+    ))
 }
 
 extern "C" fn run_aggregator_final_function<ArgsSqlType, RetSqlType, Args, Ret, A>(
@@ -1253,6 +1422,49 @@ extern "C" fn run_aggregator_final_function<ArgsSqlType, RetSqlType, Args, Ret, 
     .unwrap_or_else(|_e| {
         Err(SqliteCallbackError::Panic(alloc::format!(
             "{}::finalize() panicked",
+            core::any::type_name::<A>()
+        )))
+    });
+    if let Err(e) = result {
+        e.emit(ctx);
+    }
+}
+
+extern "C" fn run_window_value_function<ArgsSqlType, RetSqlType, Args, Ret, A>(
+    ctx: *mut ffi::sqlite3_context,
+) where
+    A: SqliteWindowFunction<Args, Output = Ret> + 'static + Send,
+    Args: FromSqlRow<ArgsSqlType, Sqlite>,
+    Ret: ToSql<RetSqlType, Sqlite>,
+    Sqlite: HasSqlType<RetSqlType>,
+{
+    let result = crate::util::std_compat::catch_unwind(|| {
+        // SAFETY: A zero sized request never allocates, so null means `xStep`
+        // has not run in this partition yet. The inner pointer is owned by
+        // the context until `xFinal` reclaims it and must stay in place for
+        // later `xStep` and `xInverse` calls, so only a shared borrow is taken.
+        let aggregator = unsafe {
+            let ctx = ffi::sqlite3_aggregate_context(ctx, 0).cast::<*mut A>();
+            if ctx.is_null() {
+                None
+            } else {
+                let inner = *ctx;
+                if inner.is_null() { None } else { Some(&*inner) }
+            }
+        };
+
+        let res = A::value(aggregator);
+        let value = process_sql_function_result(&res)?;
+        // SAFETY: `ctx` is the live context pointer for this callback.
+        let r = unsafe { value.result_of(&mut *ctx) };
+        r.map_err(|e| {
+            SqliteCallbackError::DieselError(crate::result::Error::SerializationError(Box::new(e)))
+        })?;
+        Ok(())
+    })
+    .unwrap_or_else(|_e| {
+        Err(SqliteCallbackError::Panic(alloc::format!(
+            "{}::value() panicked",
             core::any::type_name::<A>()
         )))
     });

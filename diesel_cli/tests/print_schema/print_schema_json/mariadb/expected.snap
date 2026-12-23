@@ -1,0 +1,17 @@
+---
+source: diesel_cli/tests/print_schema.rs
+description: "Test: print_schema_json"
+---
+// @generated automatically by Diesel CLI.
+
+diesel::table! {
+    #[sql_name = r#"json with some "' escaping"#]
+    json_with_some_escaping (id) {
+        id -> Integer,
+        #[sql_name = "this `` needs escaping too"]
+        this_needs_escaping_too -> Json,
+        noescapingneeded -> Json,
+        #[sql_name = r##"`"'?!_-{}[]~+*#;'"`"##]
+        ___ -> Json,
+    }
+}

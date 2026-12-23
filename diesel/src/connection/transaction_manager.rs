@@ -83,11 +83,10 @@ pub trait TransactionManager<Conn: Connection> {
     )]
     fn is_broken_transaction_manager(conn: &mut Conn) -> bool {
         match Self::transaction_manager_status_mut(conn).transaction_state() {
-            // all transactions are closed
-            // so we don't consider this connection broken
+            // The database may still hold a transaction opened through SQL text.
             Ok(ValidTransactionManagerStatus {
                 in_transaction: None,
-            }) => false,
+            }) => conn.has_open_database_transaction(),
             // The transaction manager is in an error state
             // Therefore we consider this connection broken
             Err(_) => true,

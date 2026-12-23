@@ -3,7 +3,6 @@ mod error_information;
 mod raw;
 mod stmt;
 mod url;
-
 use core::num::NonZeroU64;
 
 use self::raw::RawConnection;
@@ -314,17 +313,22 @@ fn prepared_query<'a, DB: MysqlLikeBackend + Default, T: QueryFragment<DB> + Que
     instrumentation.on_connection_event(InstrumentationEvent::StartQuery {
         query: &crate::debug_query(source),
     });
+    // Collect the binds first: their types are part of the cache key of queries without
+    // a static query id, which are cached by their SQL. `SELECT ?` with an integer bind
+    // and with a text bind must not share a prepared statement, as MySQL derives the
+    // result column types from the bind types of the first execution.
+    let mut bind_collector = RawBytesBindCollector::new();
+    source.collect_binds(&mut bind_collector, &mut (), &DB::default())?;
+
     let mut stmt = statement_cache.cached_statement(
         source,
         &DB::default(),
-        &[],
+        &bind_collector.metadata,
         &*raw_connection,
         RawConnection::prepare,
         instrumentation,
     )?;
 
-    let mut bind_collector = RawBytesBindCollector::new();
-    source.collect_binds(&mut bind_collector, &mut (), &DB::default())?;
     let binds = bind_collector
         .metadata
         .into_iter()
@@ -464,5 +468,26 @@ mod tests {
         assert_eq!(parse_server_version(b"8.4.11."), None);
         assert_eq!(parse_server_version(b"8.4.4294967296"), None);
         assert_eq!(parse_server_version(b"MariaDB"), None);
+    }
+
+    #[diesel_test_helper::test]
+    fn dynamic_queries_with_same_sql_and_different_bind_types_are_cached_separately() {
+        use crate::expression::IntoSql;
+        use crate::query_dsl::QueryDsl;
+        use crate::sql_types::{Integer, Text};
+
+        let connection = &mut crate::test_helpers::connection();
+        for _ in 0..2 {
+            let i = crate::select(1_i32.into_sql::<Integer>())
+                .into_boxed()
+                .get_result::<i32>(connection)
+                .unwrap();
+            assert_eq!(i, 1);
+            let s = crate::select("Red".into_sql::<Text>())
+                .into_boxed()
+                .get_result::<String>(connection)
+                .unwrap();
+            assert_eq!(s, "Red");
+        }
     }
 }

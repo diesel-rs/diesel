@@ -319,6 +319,14 @@ pub fn query_source_macro(
 
 fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
     let kind_name = kind.macro_name();
+    let table_name = &input.view.table_name;
+    if input.view.column_defs.is_empty() {
+        let span = Span::mixed_site().located_at(table_name.span());
+        return quote::quote_spanned! {span=>
+            compile_error!(concat!("a ", #kind_name, " must have at least one column"));
+        };
+    }
+
     let column_count = input.view.column_defs.len() as u16;
     let too_many_columns_error_message = format!(
         "`{}` contains {column_count} columns, which is more than the supported maximum number of columns\n\
@@ -326,7 +334,6 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         input.view.table_name
     );
     let meta = &input.view.meta;
-    let table_name = &input.view.table_name;
     let imports = if input.view.use_statements.is_empty() {
         vec![parse_quote!(
             use diesel::sql_types::*;
@@ -415,7 +422,7 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         .column_defs
         .iter()
         .map(|c| expand_column_def(c, &query_source_ident, kind));
-    let valid_grouping_for_table_columns = generate_valid_grouping_for_table_columns(&input);
+    let valid_grouping_for_table_columns = generate_valid_grouping_for_table_columns(&input, kind);
 
     let sql_name = &input.view.sql_name;
     let static_query_fragment_impl_for_table = if let Some(schema) = input.view.schema {
@@ -861,7 +868,10 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
     }
 }
 
-fn generate_valid_grouping_for_table_columns(table: &TableDecl) -> Vec<TokenStream> {
+fn generate_valid_grouping_for_table_columns(
+    table: &TableDecl,
+    kind: QuerySourceMacroKind,
+) -> Vec<TokenStream> {
     let mut ret = Vec::with_capacity(table.view.column_defs.len() * table.view.column_defs.len());
 
     let primary_key = if let Some(ref pk) = table.primary_keys {
@@ -870,8 +880,10 @@ fn generate_valid_grouping_for_table_columns(table: &TableDecl) -> Vec<TokenStre
         } else {
             None
         }
-    } else {
+    } else if matches!(kind, QuerySourceMacroKind::Table) {
         Some(DEFAULT_PRIMARY_KEY_NAME.into())
+    } else {
+        None
     };
 
     for (id, right_col_def) in table.view.column_defs.iter().enumerate() {

@@ -1,6 +1,6 @@
 use std::process::{Command, Stdio};
 
-use cargo_metadata::{Metadata, MetadataCommand};
+use cargo_metadata::Metadata;
 
 use crate::Backend;
 
@@ -21,7 +21,7 @@ pub struct ClippyArgs {
 
 impl ClippyArgs {
     pub(crate) fn run(&self) {
-        let metadata = MetadataCommand::default().exec().unwrap();
+        let metadata = crate::utils::workspace_metadata();
         let failed = if matches!(self.backend, Backend::All) {
             let mut failed = false;
             for backend in Backend::ALL {
