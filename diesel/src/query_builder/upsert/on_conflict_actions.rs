@@ -36,6 +36,44 @@ where
     }
 }
 
+#[cfg(feature = "postgres_backend")]
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct DoSelect {
+    pub(crate) lock: Option<ConflictSelectLock>,
+}
+
+#[cfg(feature = "postgres_backend")]
+impl QueryId for DoSelect {
+    type QueryId = ();
+
+    const HAS_STATIC_QUERY_ID: bool = false;
+}
+
+#[cfg(feature = "postgres_backend")]
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ConflictSelectLock {
+    Update,
+    NoKeyUpdate,
+    Share,
+    KeyShare,
+}
+
+#[cfg(feature = "postgres_backend")]
+impl QueryFragment<crate::pg::Pg> for DoSelect {
+    fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, crate::pg::Pg>) -> QueryResult<()> {
+        out.push_sql(" DO SELECT");
+        match self.lock {
+            Some(ConflictSelectLock::Update) => out.push_sql(" FOR UPDATE"),
+            Some(ConflictSelectLock::NoKeyUpdate) => out.push_sql(" FOR NO KEY UPDATE"),
+            Some(ConflictSelectLock::Share) => out.push_sql(" FOR SHARE"),
+            Some(ConflictSelectLock::KeyShare) => out.push_sql(" FOR KEY SHARE"),
+            None => {}
+        }
+        Ok(())
+    }
+}
+
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, QueryId)]
 pub struct DoUpdate<T, Tab> {

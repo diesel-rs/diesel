@@ -1421,6 +1421,77 @@ fn batch_upsert_with_returning() {
 
 #[diesel_test_helper::test]
 #[cfg(feature = "postgres")]
+fn on_conflict_do_select() {
+    use crate::schema::users::dsl::*;
+    use diesel::pg::returning::old;
+    use diesel::query_dsl::methods::FilterDsl;
+    use diesel::upsert::excluded;
+
+    let conn = &mut connection();
+    if conn.version().unwrap() < diesel::connection::DatabaseVersion::new(19, 0, 0) {
+        return;
+    }
+
+    let inserted: User = insert_into(users)
+        .values((id.eq(1001), name.eq("original")))
+        .on_conflict(id)
+        .do_select()
+        .get_result(conn)
+        .unwrap();
+    assert_eq!(inserted, User::new(1001, "original"));
+
+    let (previous, current): (Option<String>, String) = insert_into(users)
+        .values((id.eq(1001), name.eq("replacement")))
+        .on_conflict(id)
+        .do_select()
+        .for_update()
+        .filter(name.ne(excluded(name)))
+        .returning((old(name).nullable(), name))
+        .get_result(conn)
+        .unwrap();
+    assert_eq!(previous.as_deref(), Some("original"));
+    assert_eq!(current, "original");
+
+    let not_selected: Vec<String> = insert_into(users)
+        .values((id.eq(1001), name.eq("original")))
+        .on_conflict(id)
+        .do_select()
+        .filter(name.ne(excluded(name)))
+        .returning(name)
+        .get_results(conn)
+        .unwrap();
+    assert!(not_selected.is_empty());
+
+    let rows: Vec<User> = insert_into(users)
+        .values(&[
+            (id.eq(1001), name.eq("other")),
+            (id.eq(1002), name.eq("new")),
+        ])
+        .on_conflict(id)
+        .do_select()
+        .for_key_share()
+        .get_results(conn)
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![User::new(1001, "original"), User::new(1002, "new")]
+    );
+
+    let (previous, current): (Option<String>, String) = insert_into(users)
+        .values((id.eq(1003), name.eq("fresh")))
+        .on_conflict(diesel::upsert::on_constraint("users_pkey"))
+        .do_select()
+        .for_share()
+        .filter(name.eq("does not match"))
+        .returning((old(name).nullable(), name))
+        .get_result(conn)
+        .unwrap();
+    assert_eq!(previous, None);
+    assert_eq!(current, "fresh");
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
 fn returning_old_column_in_insert_on_conflict_do_update() {
     use crate::schema::users::dsl::*;
     use diesel::pg::returning::old;
