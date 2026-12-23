@@ -425,11 +425,16 @@ impl<ST, QS, DB, GB> LimitDsl for BoxedCloneSelectStatement<'_, ST, QS, DB, GB>
 where
     DB: Backend,
     LimitClause<AsExprOf<i64, BigInt>>: QueryFragment<DB>,
+    for<'a> LimitClause<AsExprOf<i64, BigInt>>: IntoBoxedCloneClause<
+            'a,
+            DB,
+            BoxedCloneClause = Option<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>,
+        >,
 {
     type Output = Self;
 
     fn limit(mut self, limit: i64) -> Self::Output {
-        self.limit_offset.limit = Some(Arc::new(LimitClause(limit.into_sql::<BigInt>())));
+        self.limit_offset.limit = LimitClause(limit.into_sql::<BigInt>()).into_boxed_clone();
         self
     }
 }
@@ -438,11 +443,16 @@ impl<ST, QS, DB, GB> OffsetDsl for BoxedCloneSelectStatement<'_, ST, QS, DB, GB>
 where
     DB: Backend,
     OffsetClause<AsExprOf<i64, BigInt>>: QueryFragment<DB>,
+    for<'a> OffsetClause<AsExprOf<i64, BigInt>>: IntoBoxedCloneClause<
+            'a,
+            DB,
+            BoxedCloneClause = Option<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>,
+        >,
 {
     type Output = Self;
 
     fn offset(mut self, offset: i64) -> Self::Output {
-        self.limit_offset.offset = Some(Arc::new(OffsetClause(offset.into_sql::<BigInt>())));
+        self.limit_offset.offset = OffsetClause(offset.into_sql::<BigInt>()).into_boxed_clone();
         self
     }
 }

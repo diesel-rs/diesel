@@ -132,6 +132,28 @@ where
     }
 }
 
+impl<'a, DB: MysqlLikeBackend, L> IntoBoxedClause<'a, DB> for LimitClause<L>
+where
+    L: QueryFragment<DB> + Send + 'a,
+{
+    type BoxedClause = Option<Box<dyn QueryFragment<DB> + Send + 'a>>;
+
+    fn into_boxed(self) -> Self::BoxedClause {
+        Some(Box::new(self))
+    }
+}
+
+impl<'a, DB: MysqlLikeBackend, O> IntoBoxedClause<'a, DB> for OffsetClause<O>
+where
+    O: QueryFragment<DB> + Send + 'a,
+{
+    type BoxedClause = Option<Box<dyn QueryFragment<DB> + Send + 'a>>;
+
+    fn into_boxed(self) -> Self::BoxedClause {
+        Some(Box::new(self))
+    }
+}
+
 impl<DB: MysqlLikeBackend> QueryFragment<DB> for BoxedCloneLimitOffsetClause<'_, DB> {
     fn walk_ast<'b>(&'b self, out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
         walk_boxed_limit_offset(self.limit.as_ref(), self.offset.as_ref(), out)
@@ -179,5 +201,27 @@ where
             limit: Some(Arc::new(self.limit_clause)),
             offset: Some(Arc::new(self.offset_clause)),
         }
+    }
+}
+
+impl<'a, DB: MysqlLikeBackend, L> IntoBoxedCloneClause<'a, DB> for LimitClause<L>
+where
+    L: QueryFragment<DB> + Send + Sync + 'a,
+{
+    type BoxedCloneClause = Option<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>;
+
+    fn into_boxed_clone(self) -> Self::BoxedCloneClause {
+        Some(Arc::new(self))
+    }
+}
+
+impl<'a, DB: MysqlLikeBackend, L> IntoBoxedCloneClause<'a, DB> for OffsetClause<L>
+where
+    L: QueryFragment<DB> + Send + Sync + 'a,
+{
+    type BoxedCloneClause = Option<Arc<dyn QueryFragment<DB> + Send + Sync + 'a>>;
+
+    fn into_boxed_clone(self) -> Self::BoxedCloneClause {
+        Some(Arc::new(self))
     }
 }
