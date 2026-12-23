@@ -322,6 +322,45 @@ pub trait SqlDialect: self::private::TrustedBackend {
     )]
     type SelectStatementSyntax;
 
+    /// Configures how this backend structures `UPDATE` queries
+    ///
+    /// This allows backends to provide custom [`QueryFragment`](crate::query_builder::QueryFragment)
+    /// implementations for
+    #[cfg_attr(
+        not(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"),
+        doc = "`UpdateStatement` and `BoxedUpdateStatement`"
+    )]
+    #[cfg_attr(
+        not(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"),
+        doc = "[`UpdateStatement`](crate::query_builder::UpdateStatement) and
+               [`BoxedUpdateStatement`](crate::query_builder::BoxedUpdateStatement)"
+    )]
+    ///
+    #[cfg_attr(
+        feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes",
+        doc = "See [`sql_dialect::update_statement_syntax`] for provided default implementations"
+    )]
+    type UpdateStatementSyntax;
+
+    /// Configures how this backend structures `INSERT` queries
+    ///
+    /// This allows backends to provide custom [`QueryFragment`](crate::query_builder::QueryFragment)
+    /// implementations for
+    #[cfg_attr(
+        not(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"),
+        doc = "`InsertStatement`"
+    )]
+    #[cfg_attr(
+        not(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"),
+        doc = "[`InsertStatement`](crate::query_builder::InsertStatement)"
+    )]
+    ///
+    #[cfg_attr(
+        feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes",
+        doc = "See [`sql_dialect::insert_statement_syntax`] for provided default implementations"
+    )]
+    type InsertStatementSyntax;
+
     /// Configures how this backend structures `SELECT` queries
     ///
     /// This allows backends to provide custom [`QueryFragment`](crate::query_builder::QueryFragment)
@@ -592,6 +631,30 @@ pub(crate) mod sql_dialect {
         /// ANSI select statement structure
         #[derive(Debug, Copy, Clone)]
         pub struct AnsiSqlSelectStatement;
+    }
+
+    /// This module contains all reusable options to configure
+    /// [`SqlDialect::UpdateStatementSyntax`]
+    #[diesel_derives::__diesel_public_if(
+        feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
+    )]
+    pub mod update_statement_syntax {
+        /// Indicates that this backend uses the
+        /// Postgresql update statement structure
+        #[derive(Debug, Copy, Clone)]
+        pub struct PostgreSqlUpdateStatement;
+    }
+
+    /// This module contains all reusable options to configure
+    /// [`SqlDialect::InsertStatementSyntax`]
+    #[diesel_derives::__diesel_public_if(
+        feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
+    )]
+    pub mod insert_statement_syntax {
+        /// Indicates that this backend uses the
+        /// Postgresql insert statement structure
+        #[derive(Debug, Copy, Clone)]
+        pub struct PostgreSqlInsertStatement;
     }
 
     /// This module contains all reusable options to configure
