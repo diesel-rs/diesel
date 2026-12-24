@@ -1,4 +1,8 @@
-use {heck::*, proc_macro2::Span, syn::Ident};
+use {
+    heck::*,
+    proc_macro2::Span,
+    syn::{Ident, ext::IdentExt},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Case {
@@ -12,7 +16,7 @@ pub enum Case {
 
 impl Case {
     pub(crate) fn ident_with_case(self, ident: &Ident) -> syn::Ident {
-        let s = ident.to_string();
+        let s = ident.unraw().to_string();
         let cased_s: String = match self {
             Case::DoNotChange => s,
             Case::UpperCamel => s.to_upper_camel_case(),
@@ -21,7 +25,12 @@ impl Case {
             Case::Snake => s.to_snake_case(),
             Case::ShoutySnake => s.to_shouty_snake_case(),
         };
-        Ident::new(&cased_s, ident.span())
+        // Keep raw identifiers (`r#as`) raw: keywords are not valid plain idents.
+        if ident.to_string().starts_with("r#") {
+            Ident::new_raw(&cased_s, ident.span())
+        } else {
+            Ident::new(&cased_s, ident.span())
+        }
     }
 }
 

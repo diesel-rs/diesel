@@ -15,35 +15,29 @@ const _: () = {
             <crate::schema::admin_users::r#name as diesel::Expression>::SqlType,
         >,
     {
-        type Values = <(
-            std::option::Option<diesel::dsl::Eq<crate::schema::admin_users::r#id, i32>>,
-            std::option::Option<
-                diesel::dsl::Eq<crate::schema::admin_users::r#name, String>,
-            >,
-        ) as diesel::insertable::Insertable<crate::schema::admin_users::table>>::Values;
-        fn values(
-            self,
-        ) -> <(
-            std::option::Option<diesel::dsl::Eq<crate::schema::admin_users::r#id, i32>>,
-            std::option::Option<
-                diesel::dsl::Eq<crate::schema::admin_users::r#name, String>,
-            >,
-        ) as diesel::insertable::Insertable<crate::schema::admin_users::table>>::Values {
-            diesel::insertable::Insertable::<
-                crate::schema::admin_users::table,
-            >::values((
-                std::option::Option::Some(
-                    diesel::ExpressionMethods::eq(
-                        crate::schema::admin_users::r#id,
-                        self.id,
-                    ),
-                ),
-                std::option::Option::Some(
-                    diesel::ExpressionMethods::eq(
-                        crate::schema::admin_users::r#name,
-                        self.name,
-                    ),
-                ),
+        type Values = diesel::internal::derives::insertable::Values<
+            (
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    crate::schema::admin_users::r#id,
+                    i32,
+                >,
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    crate::schema::admin_users::r#name,
+                    String,
+                >,
+            ),
+            crate::schema::admin_users::table,
+        >;
+        fn values(self) -> Self::Values {
+            diesel::internal::derives::insertable::values_clause((
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    crate::schema::admin_users::r#id,
+                    _,
+                >(std::option::Option::Some(self.id)),
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    crate::schema::admin_users::r#name,
+                    _,
+                >(std::option::Option::Some(self.name)),
             ))
         }
     }
@@ -57,39 +51,29 @@ const _: () = {
             <crate::schema::admin_users::r#name as diesel::Expression>::SqlType,
         >,
     {
-        type Values = <(
-            std::option::Option<
-                diesel::dsl::Eq<crate::schema::admin_users::r#id, &'insert i32>,
-            >,
-            std::option::Option<
-                diesel::dsl::Eq<crate::schema::admin_users::r#name, &'insert String>,
-            >,
-        ) as diesel::insertable::Insertable<crate::schema::admin_users::table>>::Values;
-        fn values(
-            self,
-        ) -> <(
-            std::option::Option<
-                diesel::dsl::Eq<crate::schema::admin_users::r#id, &'insert i32>,
-            >,
-            std::option::Option<
-                diesel::dsl::Eq<crate::schema::admin_users::r#name, &'insert String>,
-            >,
-        ) as diesel::insertable::Insertable<crate::schema::admin_users::table>>::Values {
-            diesel::insertable::Insertable::<
-                crate::schema::admin_users::table,
-            >::values((
-                std::option::Option::Some(
-                    diesel::ExpressionMethods::eq(
-                        crate::schema::admin_users::r#id,
-                        &self.id,
-                    ),
-                ),
-                std::option::Option::Some(
-                    diesel::ExpressionMethods::eq(
-                        crate::schema::admin_users::r#name,
-                        &self.name,
-                    ),
-                ),
+        type Values = diesel::internal::derives::insertable::Values<
+            (
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    crate::schema::admin_users::r#id,
+                    &'insert i32,
+                >,
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    crate::schema::admin_users::r#name,
+                    &'insert String,
+                >,
+            ),
+            crate::schema::admin_users::table,
+        >;
+        fn values(self) -> Self::Values {
+            diesel::internal::derives::insertable::values_clause((
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    crate::schema::admin_users::r#id,
+                    _,
+                >(std::option::Option::Some(&self.id)),
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    crate::schema::admin_users::r#name,
+                    _,
+                >(std::option::Option::Some(&self.name)),
             ))
         }
     }

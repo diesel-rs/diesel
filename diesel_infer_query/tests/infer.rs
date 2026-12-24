@@ -259,6 +259,36 @@ pub(crate) fn simple_left_join() {
 }
 
 #[test]
+pub(crate) fn duplicate_alias_left_join_unqualified_column() {
+    check_infer_with_dialect(
+        "CREATE VIEW test AS SELECT bv FROM a AS x LEFT JOIN b AS x ON 1 = 0",
+        [IsNull::IsNullable],
+        [
+            ("a", "id", IsNull::NotNullable),
+            ("a", "av", IsNull::NotNullable),
+            ("b", "id", IsNull::NotNullable),
+            ("b", "bv", IsNull::NotNullable),
+        ],
+        diesel_infer_query::Dialect::SQLite,
+    );
+}
+
+#[test]
+pub(crate) fn alias_shadowing_left_joined_table_unqualified_column() {
+    check_infer_with_dialect(
+        "CREATE VIEW test AS SELECT bv FROM a AS b LEFT JOIN b ON 1 = 0",
+        [IsNull::IsNullable],
+        [
+            ("a", "id", IsNull::NotNullable),
+            ("a", "av", IsNull::NotNullable),
+            ("b", "id", IsNull::NotNullable),
+            ("b", "bv", IsNull::NotNullable),
+        ],
+        diesel_infer_query::Dialect::SQLite,
+    );
+}
+
+#[test]
 pub(crate) fn simple_inner_join() {
     check_infer(
         "CREATE VIEW test AS SELECT users.id, posts.id FROM users INNER JOIN posts ON posts.user_id = users.id",
@@ -275,6 +305,15 @@ pub(crate) fn simple_inner_join() {
         [
             ("users", "id", IsNull::NotNullable),
             ("posts", "id", IsNull::NotNullable),
+        ],
+    );
+
+    check_infer(
+        "CREATE VIEW test AS SELECT t.id, u.id FROM t JOIN u ON u.id = 1",
+        [IsNull::NotNullable, IsNull::NotNullable],
+        [
+            ("t", "id", IsNull::NotNullable),
+            ("u", "id", IsNull::NotNullable),
         ],
     );
 }
@@ -321,6 +360,88 @@ fn functions() {
         "CREATE VIEW test AS SELECT count(*), COUNT(id), sum(id) FROM users",
         [IsNull::NotNullable, IsNull::NotNullable, IsNull::IsNullable],
         [("users", "id", IsNull::NotNullable)],
+    );
+}
+
+#[test]
+fn grouped_aggregates() {
+    // Every group contains at least one row, so these aggregates over a
+    // non-nullable argument cannot return NULL.
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n), min(n), max(n), avg(n) FROM t GROUP BY g",
+        [
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+        ],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+
+    // Without GROUP BY the whole input is one group that may be empty.
+    check_infer(
+        "CREATE VIEW test AS SELECT sum(n), min(n), max(n), avg(n) FROM t",
+        [
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+        ],
+        [("t", "n", IsNull::NotNullable)],
+    );
+
+    // A nullable argument can be NULL in every row of a group.
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) FROM t GROUP BY g",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::IsNullable),
+        ],
+    );
+
+    // Grouping by the aggregated column itself still gives non-empty
+    // groups.
+    check_infer(
+        "CREATE VIEW test AS SELECT sum(n) FROM t GROUP BY n",
+        [IsNull::NotNullable],
+        [("t", "n", IsNull::NotNullable)],
+    );
+
+    // The argument can be NULL in every row of a group if it is the
+    // result of a function that might return NULL.
+    check_infer(
+        "CREATE VIEW test AS SELECT sum(other_function_that_might_return_null(n)) FROM t GROUP BY id",
+        [IsNull::IsNullable],
+        [
+            ("t", "id", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+
+    // FILTER can leave a group with no matching rows.
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) FILTER (WHERE n > 0) FROM t GROUP BY g",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+
+    // Grouping sets with the empty set produce a grand-total row even for
+    // empty input, so the aggregate can still be NULL there.
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) FROM t GROUP BY GROUPING SETS ((g), ())",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
     );
 }
 

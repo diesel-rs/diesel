@@ -22,11 +22,15 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 ### Fixed
 
 * Reject aggregate expressions nested in aggregate function arguments, `GROUP BY`, aggregate `FILTER`/`ORDER BY` clauses, and join `ON` clauses at compile time instead of generating SQL rejected by the database. Custom expression types used in these positions may need a `ValidGrouping` implementation so Diesel can prove they are not aggregate
+* `table!` now reports a compile error instead of panicking when the table has no columns
+* `#[diesel::dsl::auto_type]` no longer panics on raw identifiers (`r#as`) or on a tuple pattern whose initializer has a different number of elements, and now accepts float and hex literal suffixes like `1.5_f64` and `0xFF_u8`
 * Fixed SQLite WAL automatic checkpointing staying disabled after a WAL hook registered inside a WAL callback is freed when the callback returns; the hook reset now restores the default threshold of 1000 pages, like `SqliteConnection::remove_wal_hook` does
 * Correctly implement `Error::source` for `diesel::r2d2::Error` and for the error types of `diesel_migrations` and `diesel_infer_query`. The `Display` output of `RunMigrationsError` and `diesel_infer_query::Error` no longer includes the underlying error, which `Error::source` returns instead. Diesel CLI now prints the complete error chain
 * `SqliteConnection`, also wrapped in diesel-async's `SyncConnectionWrapper`, and `PgConnection` are now considered broken by connection pools when the database has a transaction open that Diesel's transaction manager does not track, for example one opened by executing `BEGIN` as SQL text
 * `DebugQuery`'s `Display` and `Debug` implementations no longer return a formatting error for a query that cannot be built, for example an update with an empty changeset. They render the build error instead, so an instrumentation that formats `StartQuery` no longer panics and the call returns the original error such as `EmptyChangeset`
 * Fixed `diesel_infer_query::parse_view_def` misparsing PostgreSQL array casts such as `'{}'::text[]` as SQLite. It now takes an explicit `Dialect` (`PostgreSql`, `SQLite`, `MySql` or `MariaDb`) matching the backend the view definition came from
+* `diesel print-schema` with `experimental_infer_nullable_for_views` no longer infers `sum()`, `min()`, `max()` or `avg()` over a `NOT NULL` column as nullable when the view query has a plain `GROUP BY`, since every group then contains at least one row. Without `GROUP BY`, with `FILTER`, or with grouping sets that include the empty set, these aggregates stay nullable
+* Fixed a possible out of bounds read in the MySQL/MariaDB backend if a custom `ToSql` implementation wrote less bytes than expected by the underlying static type.
 
 ### Changed
 
@@ -49,6 +53,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `#[derive(QueryableByName)]` now respects `#[sql_name]` on table columns
 * Fix SSL mode for MariaDB feature.
 * `AsyncPgConnection` now maps the PostgreSQL connection exception codes that `PgConnection` reports as `DatabaseErrorKind::ClosedConnection` to the same kind
+* Fixed `diesel print-schema` now correctly emits `Json` as column type on MariaDB for json columns 
 * `SqliteConnection` now detects when SQLite rolls back the open transaction on its own (for example via `ON CONFLICT ROLLBACK`, `RAISE(ROLLBACK, ...)` or an I/O error) on every statement path. The transaction then stays open in Diesel and refuses every statement and commit with the new `Error::TransactionRolledBackByDatabase` until it is rolled back, so `Connection::transaction` returns the original error and nothing the closure runs afterwards is committed
 * `diesel print-schema` no longer treats a user-defined PostgreSQL type as a type provided by Diesel if it has the same name as one, like an enum named `range`, `money` or `interval`, or a domain named `longtext` that is selected by `pg_domains_as_custom_types`. Such types now get a definition in the `sql_types` module like any other custom type
 * Fixed a potential use after free bug related to `ZEROFILL` columns in the mysql backend if `libmariadb` is used and you reuse a result iterator after catching a panic.

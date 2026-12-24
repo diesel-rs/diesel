@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use diesel::deserialize::FromStaticSqlRow;
-use diesel::query_dsl::methods::LoadQuery;
+use diesel::query_dsl::methods::{LoadQuery, OrderDsl};
 use diesel::*;
 use heck::ToUpperCamelCase;
 
@@ -22,66 +22,85 @@ extern "SQL" {
 
 impl<ST, DB: mysql_like::MysqlLikeBackend> Queryable<ST, DB> for ColumnInformation
 where
-    (
-        String,
-        String,
-        Option<String>,
-        String,
-        Option<u64>,
-        Option<String>,
-        String,
-    ): FromStaticSqlRow<ST, DB>,
+    (String, String, String, Option<u64>, Option<String>, String): FromStaticSqlRow<ST, DB>,
 {
-    type Row = (
-        String,
-        String,
-        Option<String>,
-        String,
-        Option<u64>,
-        Option<String>,
-        String,
-    );
+    type Row = (String, String, String, Option<u64>, Option<String>, String);
 
     fn build(row: Self::Row) -> deserialize::Result<Self> {
         Ok(ColumnInformation::new(
             row.0,
             row.1,
-            row.2,
+            None,
             0,
-            row.3 == "YES",
+            row.2 == "YES",
+            row.3,
             row.4,
-            row.5,
-            row.6.to_lowercase().contains("auto_increment"),
+            row.5.to_lowercase().contains("auto_increment"),
         ))
     }
 }
 
-mod column_query {
+pub(super) mod column_query {
+
+    use std::borrow::Cow;
+
     use diesel::helper_types::AsExprOf;
-    use diesel::sql_types::{Nullable, Text};
-    use diesel::{ExpressionMethods, IntoSql, QueryDsl, dsl};
+    use diesel::mysql_like::MysqlLikeBackend;
+    use diesel::prelude::QueryResult;
+    use diesel::sql_types::Text;
+    use diesel::{ExpressionMethods, QueryDsl, dsl, mysql_like};
+
+    use crate::infer_schema_internals::TableName;
+    use crate::infer_schema_internals::information_schema::DefaultSchema;
 
     use super::information_schema::columns::dsl::*;
     use super::null_if_text;
 
+    pub fn get_schema_name<'a, DB>(
+        table: &'a TableName,
+        conn: &mut mysql_like::MysqlLikeConnection<DB>,
+    ) -> QueryResult<Cow<'a, str>>
+    where
+        DB: MysqlLikeBackend + DefaultSchema,
+    {
+        Ok(match table.schema {
+            Some(ref name) => Cow::Borrowed(name),
+            None => Cow::Owned(DB::default_schema(conn)?),
+        })
+    }
+
     #[dsl::auto_type(type_case = "PascalCase")]
-    pub(super) fn query<'a>(table: &'a str, schema: &'a str) -> _ {
-        let type_schema: AsExprOf<Option<String>, Nullable<Text>> =
-            None::<String>.into_sql::<Nullable<Text>>();
+    pub(in crate::infer_schema_internals) fn base_query<'a>(table: &'a str, schema: &'a str) -> _ {
         columns
-            .select((
-                column_name,
-                column_type,
-                type_schema,
-                __is_nullable,
-                character_maximum_length,
-                // MySQL comments are not nullable and are empty strings if not set
-                null_if_text(column_comment, ""),
-                extra,
-            ))
             .filter(table_name.eq(table))
             .filter(table_schema.eq(schema))
     }
+
+    pub fn select_clause<Expr>(is_json_expr: Expr) -> ColumnInformationAndJsonSelect<Expr> {
+        (
+            (
+                column_name,
+                column_type,
+                __is_nullable,
+                character_maximum_length,
+                null_if_text(column_comment, ""),
+                extra,
+            ),
+            is_json_expr,
+        )
+    }
+
+    pub(super) type ColumnInformationAndJsonSelect<Expr> = (
+        (
+            column_name,
+            column_type,
+            __is_nullable,
+            character_maximum_length,
+            null_if_text<column_comment, AsExprOf<&'static str, Text>>,
+            extra,
+        ),
+        Expr,
+    );
 }
 
 mod comment_query {
@@ -98,44 +117,45 @@ mod comment_query {
     }
 }
 
-pub fn get_table_data<DB>(
+pub fn get_table_data<'a, DB, Query>(
     conn: &mut mysql_like::MysqlLikeConnection<DB>,
-    table: &TableName,
     column_sorting: &ColumnSorting,
+    query: Query,
 ) -> QueryResult<Vec<ColumnInformation>>
 where
     DB: mysql_like::MysqlLikeBackend + DefaultSchema,
-    for<'a> diesel::helper_types::Order<
-        column_query::Query<'a>,
-        information_schema::columns::ordinal_position,
-    >: LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, ColumnInformation>,
-    for<'a> diesel::helper_types::Order<column_query::Query<'a>, information_schema::columns::column_name>:
-        LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, ColumnInformation>,
+    Query: OrderDsl<information_schema::columns::ordinal_position>,
+    Query: OrderDsl<information_schema::columns::column_name>,
+    helper_types::Order<Query, information_schema::columns::ordinal_position>:
+        LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, (ColumnInformation, bool)>,
+    helper_types::Order<Query, information_schema::columns::column_name>:
+        LoadQuery<'a, mysql_like::MysqlLikeConnection<DB>, (ColumnInformation, bool)>,
 {
-    use information_schema::columns::dsl::*;
+    use information_schema::columns::dsl::{column_name, ordinal_position};
 
-    let schema_name = match table.schema {
-        Some(ref name) => Cow::Borrowed(name),
-        None => Cow::Owned(DB::default_schema(conn)?),
-    };
-
-    let query = column_query::query(&table.sql_name, &schema_name);
-    let mut table_columns = match column_sorting {
+    let table_columns: Vec<(ColumnInformation, bool)> = match column_sorting {
         ColumnSorting::OrdinalPosition => query.order(ordinal_position).load(conn),
         ColumnSorting::Name => query.order(column_name).load(conn),
     }?;
-    for c in &mut table_columns {
-        if c.max_length.is_some() && !c.type_name.contains('(') {
-            // Mysql returns something in character_maximum_length regardless
-            // of whether it's specified at field creation time
-            // In addition there is typically a shared limitation at row level,
-            // so it's typically not even the real max.
-            // This basically means no max.
-            // https://dev.mysql.com/doc/refman/8.0/en/column-count-limit.html
-            // https://chartio.com/resources/tutorials/understanding-strorage-sizes-for-mysql-text-data-types/
-            c.max_length = None;
-        }
-    }
+    let table_columns = table_columns
+        .into_iter()
+        .map(|(mut c, is_json)| {
+            if c.max_length.is_some() && !c.type_name.contains('(') {
+                // Mysql returns something in character_maximum_length regardless
+                // of whether it's specified at field creation time
+                // In addition there is typically a shared limitation at row level,
+                // so it's typically not even the real max.
+                // This basically means no max.
+                // https://dev.mysql.com/doc/refman/8.0/en/column-count-limit.html
+                // https://chartio.com/resources/tutorials/understanding-strorage-sizes-for-mysql-text-data-types/
+                c.max_length = None;
+            }
+            if is_json && c.type_name == "longtext" {
+                c.type_name = "json".to_owned();
+            }
+            c
+        })
+        .collect();
     Ok(table_columns)
 }
 
@@ -190,7 +210,18 @@ pub(in crate::infer_schema_internals) mod information_schema {
         }
     }
 
+    table! {
+        information_schema.check_constraints (constraint_schema, table_name, constraint_name) {
+            constraint_schema -> VarChar,
+            table_name -> VarChar,
+            constraint_name -> VarChar,
+            level -> VarChar,
+            check_clause -> VarChar,
+        }
+    }
+
     allow_tables_to_appear_in_same_query!(table_constraints, key_column_usage);
+    allow_tables_to_appear_in_same_query!(columns, check_constraints);
 }
 
 #[tracing::instrument]
