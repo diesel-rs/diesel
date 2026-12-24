@@ -38,6 +38,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * `SqliteConnection` no longer prepares a cached statement again on each execution if the statement binds a value that the SQLite query planner uses, such as the `LIMIT` of `first()` and `limit()`. This was a performance regression in 2.4.0, visible with SQLite 3.54.1 and newer
 * Fixed undefined behaviour (an abort in debug builds) when SQLite built with `SQLITE_ENABLE_STAT4`, such as the `bundled` build of `libsqlite3-sys`, evaluates a deterministic custom SQL function without arguments while planning a query
 * The error message a custom SQLite function raises now includes the source chain of the Diesel error, so an argument that fails to deserialize raises `Error deserializing field` followed by the `FromSql` error instead of `Error deserializing field` alone
+* Encoding a `serde_json::Value` as a SQLite JSONB literal now uses an iterative two-pass approach instead of building intermediate per-container `Vec<u8>` scratch buffers. Pass 1 computes exact payload sizes for all nested containers; Pass 2 emits headers and values directly into the pre-reserved output buffer. This removes the O(depth²) byte-copy work that the previous implementation incurred on deeply nested JSON and replaces it with a single O(n) traversal.
 
 ## [2.4.1] 2026-12-04
 
@@ -62,7 +63,6 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Fixed `diesel::view!` incorrectly inferring a default primary key named `id`, which caused `group_by` queries selecting non-`id` columns on views with an `id` column to fail to compile
 * Fixed PostgreSQL bind numbering in `#[derive(MultiConnection)]` when a query fragment adds a bind after `sql_query(..).bind(..)`, which could cause the query to return incorrect rows
 * `SelectStatement` (including boxed variants) now returns an `EmptyQuery` query builder error instead of generating invalid SQL when the select clause is a no-op (e.g. an empty `diesel_dynamic_schema::SelectClause`), and query clauses built with `simple_clause!` (as well as boxed `ORDER BY` clauses) omit their SQL keyword when empty
-
 
 ## [2.4.0] 2026-11-13
 
