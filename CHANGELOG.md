@@ -18,6 +18,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 * Added `SqliteConnection::in_transaction`, which reports whether SQLite has a transaction open on the connection, including transactions opened or closed by SQL text that Diesel's transaction manager does not track
 * Added a `SqliteWindowFunction` trait so custom SQLite aggregates declared with `#[aggregate]` and `#[window]` can be registered as aggregate window functions usable inside `OVER` clauses (requires SQLite 3.25.0 or newer)
 * Added `SqliteConnection::batch_execute_sensitive` to run uncached SQL whose instrumentation events and error messages are redacted, while authorization and error kinds are kept.
+* Added `BatchOperationValueCount`, implemented by the records of a batch insert (`InsertOperation<table>`) or of a batch update (`UpdateOperation`): the number of values each record sends, to split a large batch into statements that stay under the bind parameter limit of the database
 
 ### Fixed
 
