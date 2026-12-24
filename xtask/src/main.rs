@@ -3,6 +3,7 @@ use std::fmt::Display;
 
 use clap::{Parser, ValueEnum};
 
+mod bench;
 mod clippy;
 mod compile_tests;
 mod semver_checks;
@@ -35,6 +36,11 @@ enum Commands {
     /// These check the error messages diesel emits for code that should
     /// not compile. Use `--bless` to update the expected output
     CompileTests(compile_tests::CompileTestArgs),
+    /// Run the benchmarks in `diesel_bench`
+    ///
+    /// Select the benchmarked libraries with `--variant`, and use `--test`
+    /// to only check that every benchmark runs, as CI does
+    Bench(bench::BenchArgs),
 }
 
 impl Commands {
@@ -45,6 +51,7 @@ impl Commands {
             Commands::Tidy(tidy) => tidy.run(),
             Commands::SemverChecks(semver) => semver.run(),
             Commands::CompileTests(compile_tests) => compile_tests.run(),
+            Commands::Bench(bench) => bench.run(),
         }
     }
 }
