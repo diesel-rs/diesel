@@ -262,6 +262,20 @@ where
         )
     }
 
+    /// Returns the cached statement for a query with the given
+    /// [`QueryId`](crate::query_builder::QueryId) type id, if there is one
+    ///
+    /// This does not prepare or insert anything, so callers can use it to
+    /// skip building the SQL string for already cached statements
+    #[allow(unreachable_pub)]
+    #[cfg(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes")]
+    pub fn cached_statement_for_type_id(&mut self, id: TypeId) -> Option<&mut Statement> {
+        match self.cache.lookup_statement(StatementCacheKey::Type(id)) {
+            LookupStatementResult::CacheEntry(Entry::Occupied(e)) => Some(e.into_mut()),
+            _ => None,
+        }
+    }
+
     /// Prepare a query as prepared statement
     ///
     /// This function closely mirrors `Self::cached_statement` but

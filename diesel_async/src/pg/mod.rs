@@ -554,7 +554,7 @@ impl AsyncPgConnection {
     where
         T: QueryFragment<diesel::pg::Pg> + QueryId,
         F: Future<Output = QueryResult<R>> + Send + 'a,
-        R: Send,
+        R: Send + 'a,
     {
         self.record_instrumentation(InstrumentationEvent::start_query(&diesel::debug_query(
             &query,
@@ -570,6 +570,24 @@ impl AsyncPgConnection {
 
         let bind_data = construct_bind_data(&query);
 
+        // Fast path: if the statement is already cached we don't need the SQL string at all
+        if let Some(stmt) = self.cached_statement_without_sql(
+            T::query_id(),
+            query.is_safe_to_cache_prepared(&Pg),
+            &bind_data,
+        ) {
+            let raw_connection = &self.conn;
+            let tm = &self.transaction_state;
+            return async move {
+                let res =
+                    execute_statement(raw_connection, callback, stmt, bind_data.bind_collector)
+                        .await;
+                let mut tm = tm.lock().await;
+                update_transaction_manager_status(res, &mut tm)
+            }
+            .boxed();
+        }
+
         // The code that doesn't need the `T` generic parameter is in a separate function to reduce LLVM IR lines
         self.with_prepared_statement_after_sql_built(
             callback,
@@ -579,6 +597,44 @@ impl AsyncPgConnection {
             query_builder,
             bind_data,
         )
+    }
+
+    /// Look up an already prepared statement by its query id, without building the SQL.
+    ///
+    /// Returns `None` whenever the regular path is required: no query id, uncacheable
+    /// query, binds that failed to serialize or need type lookups, active instrumentation
+    /// (which reports the SQL), a busy statement cache or a cache miss.
+    ///
+    /// The statement is cloned out of the cache, so it can't be evicted before it's used.
+    fn cached_statement_without_sql(
+        &self,
+        query_id: Option<std::any::TypeId>,
+        is_safe_to_cache_prepared: QueryResult<bool>,
+        bind_data: &BindData,
+    ) -> Option<Statement> {
+        let query_id = query_id?;
+        if !matches!(is_safe_to_cache_prepared, Ok(true))
+            || bind_data.collect_bind_result.is_err()
+            || bind_data.generated_oids.is_some()
+        {
+            return None;
+        }
+        let instrumentation_active = self
+            .instrumentation
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_active();
+        if instrumentation_active {
+            return None;
+        }
+        let mut stmt_cache = self.stmt_cache.try_lock().ok()?;
+        let stmt = stmt_cache.cached_statement_for_type_id(query_id)?.0.clone();
+        // a mismatch means the cached statement doesn't belong to this query
+        if stmt.params().len() == bind_data.bind_collector.binds.len() {
+            Some(stmt)
+        } else {
+            None
+        }
     }
 
     fn with_prepared_statement_after_sql_built<'a, F, R>(
@@ -592,7 +648,7 @@ impl AsyncPgConnection {
     ) -> BoxFuture<'a, QueryResult<R>>
     where
         F: Future<Output = QueryResult<R>> + Send + 'a,
-        R: Send,
+        R: Send + 'a,
     {
         let raw_connection = &self.conn;
         let stmt_cache = &self.stmt_cache;
@@ -609,98 +665,107 @@ impl AsyncPgConnection {
         async move {
             let sql = to_sql_result.map(|_| query_builder.finish())?;
             let res = async {
-            let is_safe_to_cache_prepared = is_safe_to_cache_prepared?;
-            collect_bind_result?;
-            // Check whether we need to resolve some types at all
-            //
-            // If the user doesn't use custom types there is no need
-            // to bother with that at all
-            if let Some(ref unresolved_types) = generated_oids {
-                let metadata_cache = &mut *metadata_cache.lock().await;
-                let mut real_oids = HashMap::new();
+                let is_safe_to_cache_prepared = is_safe_to_cache_prepared?;
+                collect_bind_result?;
+                // Check whether we need to resolve some types at all
+                //
+                // If the user doesn't use custom types there is no need
+                // to bother with that at all
+                if let Some(ref unresolved_types) = generated_oids {
+                    let metadata_cache = &mut *metadata_cache.lock().await;
+                    let mut real_oids = HashMap::new();
 
-                for ((schema, lookup_type_name), (fake_oid, fake_array_oid)) in
-                    unresolved_types
-                {
-                    // for each unresolved item
-                    // we check whether it's already in the cache
-                    // or perform a lookup and insert it into the cache
-                    let cache_key = PgMetadataCacheKey::new(
-                        schema.as_deref().map(Into::into),
-                        lookup_type_name.into(),
-                    );
-                    let real_metadata = if let Some(type_metadata) =
-                        metadata_cache.lookup_type(&cache_key)
+                    for ((schema, lookup_type_name), (fake_oid, fake_array_oid)) in unresolved_types
                     {
-                        type_metadata
-                    } else {
-                        let type_metadata =
-                            lookup_type(schema.clone(), lookup_type_name.clone(), raw_connection)
+                        // for each unresolved item
+                        // we check whether it's already in the cache
+                        // or perform a lookup and insert it into the cache
+                        let cache_key = PgMetadataCacheKey::new(
+                            schema.as_deref().map(Into::into),
+                            lookup_type_name.into(),
+                        );
+                        let real_metadata =
+                            if let Some(type_metadata) = metadata_cache.lookup_type(&cache_key) {
+                                type_metadata
+                            } else {
+                                let type_metadata = lookup_type(
+                                    schema.clone(),
+                                    lookup_type_name.clone(),
+                                    raw_connection,
+                                )
                                 .await?;
-                        metadata_cache.store_type(cache_key, type_metadata);
+                                metadata_cache.store_type(cache_key, type_metadata);
 
-                        PgTypeMetadata::from_result(Ok(type_metadata))
-                    };
-                    // let (fake_oid, fake_array_oid) = metadata_lookup.fake_oids(index);
-                    let (real_oid, real_array_oid) = unwrap_oids(&real_metadata);
-                    real_oids.extend([(*fake_oid, real_oid), (*fake_array_oid, real_array_oid)]);
-                }
+                                PgTypeMetadata::from_result(Ok(type_metadata))
+                            };
+                        // let (fake_oid, fake_array_oid) = metadata_lookup.fake_oids(index);
+                        let (real_oid, real_array_oid) = unwrap_oids(&real_metadata);
+                        real_oids
+                            .extend([(*fake_oid, real_oid), (*fake_array_oid, real_array_oid)]);
+                    }
 
-                // Replace fake OIDs with real OIDs in `bind_collector.metadata`
-                for m in &mut bind_collector.metadata {
-                    let (oid, array_oid) = unwrap_oids(m);
-                    *m = PgTypeMetadata::new(
-                        real_oids.get(&oid).copied().unwrap_or(oid),
-                        real_oids.get(&array_oid).copied().unwrap_or(array_oid)
-                    );
-                }
-                // Replace fake OIDs with real OIDs in `bind_collector.binds`
-                for (bind_index, byte_index) in fake_oid_locations {
-                    replace_fake_oid(&mut bind_collector.binds, &real_oids, bind_index, byte_index)
+                    // Replace fake OIDs with real OIDs in `bind_collector.metadata`
+                    for m in &mut bind_collector.metadata {
+                        let (oid, array_oid) = unwrap_oids(m);
+                        *m = PgTypeMetadata::new(
+                            real_oids.get(&oid).copied().unwrap_or(oid),
+                            real_oids.get(&array_oid).copied().unwrap_or(array_oid),
+                        );
+                    }
+                    // Replace fake OIDs with real OIDs in `bind_collector.binds`
+                    for (bind_index, byte_index) in fake_oid_locations {
+                        replace_fake_oid(
+                            &mut bind_collector.binds,
+                            &real_oids,
+                            bind_index,
+                            byte_index,
+                        )
                         .ok_or_else(|| {
                             Error::SerializationError(
-                                format!("diesel_async failed to replace a type OID serialized in bind value {bind_index}").into(),
+                                format!(
+                                    "diesel_async failed to replace a type OID \
+                                     serialized in bind value {bind_index}"
+                                )
+                                .into(),
                             )
                         })?;
+                    }
                 }
-            }
-            let stmt = {
-                let mut stmt_cache = stmt_cache.lock().await;
-                let helper = QueryFragmentHelper {
-                    sql: sql.clone(),
-                    safe_to_cache: is_safe_to_cache_prepared,
-                    bind_count: bind_collector.binds.len(),
+                let stmt = {
+                    let mut stmt_cache = stmt_cache.lock().await;
+                    let helper = QueryFragmentHelper {
+                        sql: sql.clone(),
+                        safe_to_cache: is_safe_to_cache_prepared,
+                        bind_count: bind_collector.binds.len(),
+                    };
+                    let instrumentation = Arc::clone(&instrumentation);
+                    stmt_cache
+                        .cached_statement_non_generic(
+                            query_id,
+                            &helper,
+                            &Pg,
+                            &bind_collector.metadata,
+                            raw_connection,
+                            prepare_statement_helper,
+                            &mut move |event: InstrumentationEvent<'_>| {
+                                // we wrap this lock into another callback to prevent locking
+                                // the instrumentation longer than necessary
+                                instrumentation
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .on_connection_event(event);
+                            },
+                        )
+                        .await?
+                        .0
+                        .0
+                        .clone()
                 };
-                let instrumentation = Arc::clone(&instrumentation);
-                stmt_cache
-                    .cached_statement_non_generic(
-                        query_id,
-                        &helper,
-                        &Pg,
-                        &bind_collector.metadata,
-                        raw_connection,
-                        prepare_statement_helper,
-                        &mut move |event: InstrumentationEvent<'_>| {
-                            // we wrap this lock into another callback to prevent locking
-                            // the instrumentation longer than necessary
-                            instrumentation.lock().unwrap_or_else(|e| e.into_inner())
-                                .on_connection_event(event);
-                        },
-                    )
-                    .await?
-                    .0
-                    .0
-                    .clone()
-            };
 
-            let binds = bind_collector
-                .metadata
-                .into_iter()
-                .zip(bind_collector.binds)
-                .map(|(meta, bind)| ToSqlHelper(meta, bind))
-                .collect::<Vec<_>>();
-                callback(raw_connection, stmt.clone(), binds).await
+                execute_statement(raw_connection, callback, stmt, bind_collector).await
             };
+            // this needs to see every error, including those from the type lookup
+            // and from preparing the statement
             let res = res.await;
             let mut tm = tm.lock().await;
             let r = update_transaction_manager_status(res, &mut tm);
@@ -774,6 +839,25 @@ impl AsyncPgConnection {
             })),
         }
     }
+}
+
+async fn execute_statement<'a, F, R>(
+    raw_connection: &'a tokio_postgres::Client,
+    callback: fn(&'a tokio_postgres::Client, Statement, Vec<ToSqlHelper>) -> F,
+    stmt: Statement,
+    bind_collector: RawBytesBindCollector<Pg>,
+) -> QueryResult<R>
+where
+    F: Future<Output = QueryResult<R>> + Send + 'a,
+    R: Send + 'a,
+{
+    let binds = bind_collector
+        .metadata
+        .into_iter()
+        .zip(bind_collector.binds)
+        .map(|(meta, bind)| ToSqlHelper(meta, bind))
+        .collect::<Vec<_>>();
+    callback(raw_connection, stmt, binds).await
 }
 
 struct BindData {
