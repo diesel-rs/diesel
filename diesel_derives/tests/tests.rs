@@ -10,6 +10,7 @@ mod as_changeset;
 mod as_expression;
 mod associations;
 mod auto_type;
+mod derives_without_prelude;
 #[cfg(any(feature = "postgres", feature = "mysql", feature = "mariadb"))]
 mod enum_;
 mod identifiable;
