@@ -82,6 +82,7 @@ serde_json = { version = "1.0.54", features = ["float_roundtrip"] }
 tempfile = "3.10.1"
 diesel_test_helper = { path = "../diesel_test_helper" }
 quickcheck = "1.0.3"
+
 [features]
 default = ["with-deprecated", "32-column-tables", "std"]
 extras = ["chrono", "time", "jiff", "serde_json", "uuid", "network-address", "numeric", "r2d2"]
