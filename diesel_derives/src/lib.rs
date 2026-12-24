@@ -748,7 +748,7 @@ fn derive_queryable_inner(input: proc_macro2::TokenStream) -> proc_macro2::Token
 /// If the name of a field on your struct is different from the column in your
 /// `table!` declaration, or if you're deriving this trait on a tuple struct,
 /// you can annotate the field with `#[diesel(column_name = some_column)]`. For tuple
-/// structs, all fields must have this annotation.
+/// structs, all fields must have this annotation. A column's `#[sql_name]` is respected.
 ///
 /// If a field is another struct which implements `QueryableByName`,
 /// instead of a column, you can annotate that with `#[diesel(embed)]`.
@@ -1218,7 +1218,7 @@ pub fn define_sql_function(input: TokenStream) -> TokenStream {
 
 fn define_sql_function_inner(input: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
     syn::parse2(input)
-        .map(|input| sql_function::expand(vec![input], false, false))
+        .map(|input| sql_function::expand(vec![input], false, false, false))
         .unwrap_or_else(syn::Error::into_compile_error)
 }
 
@@ -1258,7 +1258,7 @@ pub fn sql_function_proc(input: TokenStream) -> TokenStream {
 #[cfg(all(feature = "with-deprecated", not(feature = "without-deprecated")))]
 fn sql_function_proc_inner(input: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
     syn::parse2(input)
-        .map(|i| sql_function::expand(vec![i], true, false))
+        .map(|i| sql_function::expand(vec![i], true, false, false))
         .unwrap_or_else(syn::Error::into_compile_error)
 }
 
@@ -1953,7 +1953,7 @@ pub fn derive_multiconnection(input: TokenStream) -> TokenStream {
 
 fn derive_multiconnection_inner(input: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
     syn::parse2(input)
-        .map(multiconnection::derive)
+        .and_then(multiconnection::derive)
         .unwrap_or_else(syn::Error::into_compile_error)
 }
 
@@ -2174,6 +2174,37 @@ const AUTO_TYPE_DEFAULT_FUNCTION_TYPE_CASE: dsl_auto_type::Case = dsl_auto_type:
 /// `return_type_helpers` will be generated, containing all return type helpers. For more
 /// information, refer to the `Helper types generation` section.
 ///
+/// # Using Named Notation
+///
+/// If the `named_parameters` attribute is set to `true`, the generated SQL query will use
+/// "named notation" when passing parameters to the SQL function. This is useful to allow changing
+/// the order of parameters without breaking the generated query. The parameter name(s) passed
+/// in the SQL query will be the same as the parameter names in the diesel function, so the diesel
+/// function parameter names must match the parameter names in the SQL function definition. If this
+/// attribute is not provided, `declare_sql_function` defaults to using positional notation.
+///
+/// Currently, this is only supported on PostgreSQL. Providing this attribute will reject using
+/// this function with other backends at compile time
+///
+/// ```no_run
+/// # extern crate diesel;
+/// # use diesel::*;
+/// # use diesel::expression::functions::declare_sql_function;
+/// #
+/// use diesel::sql_types::Text;
+///
+/// #[declare_sql_function(named_parameters = true)]
+/// extern "SQL" {
+///     fn has_named_parameters(a: Text);
+/// }
+///
+/// # fn main() {
+/// select(has_named_parameters("text"));
+/// // This will generate the following SQL (binding "text" to the $1 placeholder)
+/// // SELECT has_named_parameters(a=>$1)
+/// # }
+/// ```
+///
 /// # Adding Doc Comments
 ///
 /// ```no_run
@@ -2217,6 +2248,9 @@ const AUTO_TYPE_DEFAULT_FUNCTION_TYPE_CASE: dsl_auto_type::Case = dsl_auto_type:
 ///   - Indicates that this is a variadic function, where `argument_count` is a
 ///     nonnegative integer representing the number of variadic arguments the
 ///     function accepts.
+/// - `#[named_parameters = true/false]`
+///   - Allows overriding the block-level `named_parameters` setting. Useful to opt individual
+///     functions in or out of passing parameters to the SQL function by name.
 ///
 /// Functions can also be generic. Take the definition of `sum`, for example:
 ///
@@ -2500,6 +2534,98 @@ const AUTO_TYPE_DEFAULT_FUNCTION_TYPE_CASE: dsl_auto_type::Case = dsl_auto_type:
 /// }
 /// ```
 ///
+/// ## Custom Window Functions
+///
+/// A custom aggregate additionally marked with `#[window]` also works inside
+/// an `OVER` clause. Its `register_impl` requires the
+/// [SqliteWindowFunction](../diesel/sqlite/trait.SqliteWindowFunction.html)
+/// trait, which adds `value` for reading the current window result and
+/// `inverse` for removing a row from it, and registers through
+/// `sqlite3_create_window_function` (SQLite 3.25.0 or newer).
+///
+/// ```rust
+/// # extern crate diesel;
+/// # use diesel::*;
+/// # use diesel::expression::functions::declare_sql_function;
+/// #
+/// # #[cfg(feature = "sqlite")]
+/// # fn main() {
+/// #   run().unwrap();
+/// # }
+/// #
+/// # #[cfg(not(feature = "sqlite"))]
+/// # fn main() {
+/// # }
+/// use diesel::sql_types::Integer;
+/// # #[cfg(feature = "sqlite")]
+/// use diesel::sqlite::{SqliteAggregateFunction, SqliteWindowFunction};
+///
+/// #[declare_sql_function]
+/// extern "SQL" {
+///     #[aggregate]
+///     #[window]
+///     fn my_win_sum(x: Integer) -> Integer;
+/// }
+///
+/// #[derive(Default)]
+/// struct MyWinSum { sum: i32 }
+///
+/// # #[cfg(feature = "sqlite")]
+/// impl SqliteAggregateFunction<i32> for MyWinSum {
+///     type Output = i32;
+///
+///     fn step(&mut self, expr: i32) {
+///         self.sum += expr;
+///     }
+///
+///     fn finalize(aggregator: Option<Self>) -> Self::Output {
+///         aggregator.map(|a| a.sum).unwrap_or_default()
+///     }
+/// }
+///
+/// # #[cfg(feature = "sqlite")]
+/// impl SqliteWindowFunction<i32> for MyWinSum {
+///     fn value(aggregator: Option<&Self>) -> Self::Output {
+///         aggregator.map(|a| a.sum).unwrap_or_default()
+///     }
+///
+///     fn inverse(&mut self, expr: i32) {
+///         self.sum -= expr;
+///     }
+/// }
+/// # table! {
+/// #     players {
+/// #         id -> Integer,
+/// #         score -> Integer,
+/// #     }
+/// # }
+///
+/// # #[cfg(feature = "sqlite")]
+/// fn run() -> Result<(), Box<dyn (::std::error::Error)>> {
+/// #    use self::players::dsl::*;
+///     let connection = &mut SqliteConnection::establish(":memory:")?;
+/// #    diesel::sql_query("create table players (id integer primary key autoincrement, score integer)")
+/// #        .execute(connection)
+/// #        .unwrap();
+/// #    diesel::sql_query("insert into players (score) values (10), (20), (30)")
+/// #        .execute(connection)
+/// #        .unwrap();
+///
+///     my_win_sum_utils::register_impl::<MyWinSum, _>(connection)?;
+///
+///     let sliding_sums = players
+///         .select(my_win_sum(score).window_order(id).frame_by(
+///             dsl::frame::Rows.frame_between(1.preceding(), dsl::frame::CurrentRow),
+///         ))
+///         .load::<i32>(connection)?;
+///
+///     println!("The sliding sums are: {sliding_sums:?}");
+///
+/// #    assert_eq!(vec![10, 30, 50], sliding_sums);
+///     Ok(())
+/// }
+/// ```
+///
 /// ## Variadic functions
 ///
 /// Since Rust does not support variadic functions, the SQL variadic functions are
@@ -2688,7 +2814,7 @@ fn declare_sql_function_inner(
     attr: proc_macro2::TokenStream,
     input: proc_macro2::TokenStream,
 ) -> proc_macro2::TokenStream {
-    let attr = crate::sql_function::DeclareSqlFunctionArgs::parse_from_macro_input(attr);
+    let attr = syn::parse2::<crate::sql_function::DeclareSqlFunctionArgs>(attr);
 
     let result = syn::parse2::<ExternSqlBlock>(input.clone()).map(|res| {
         sql_function::expand(
@@ -2697,6 +2823,9 @@ fn declare_sql_function_inner(
             attr.as_ref()
                 .map(|attr| attr.generate_return_type_helpers)
                 .unwrap_or(true),
+            attr.as_ref()
+                .map(|attr| attr.named_parameters)
+                .unwrap_or(false),
         )
     });
 

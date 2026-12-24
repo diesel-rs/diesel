@@ -219,6 +219,12 @@ fn print_schema_custom_enum_derives() {
 }
 
 #[test]
+#[cfg(any(feature = "postgres", feature = "mysql", feature = "mariadb"))]
+fn print_schema_with_unmappable_enum_names() {
+    test_print_schema("print_schema_with_unmappable_enum_names", vec![]);
+}
+
+#[test]
 fn print_schema_with_unmappable_names() {
     test_print_schema("print_schema_with_unmappable_names", vec!["--with-docs"]);
 }
@@ -396,6 +402,27 @@ fn print_schema_comments_dont_fallback_on_generated() {
 }
 
 #[test]
+#[cfg(feature = "postgres")]
+fn print_schema_type_comments_fallback() {
+    test_print_schema("print_schema_type_comments_fallback", vec!["--with-docs"])
+}
+
+#[test]
+#[cfg(feature = "postgres")]
+fn print_schema_type_comments_only_database() {
+    test_print_schema(
+        "print_schema_type_comments_only_database",
+        vec!["--with-docs-config", "only-database-comments"],
+    )
+}
+
+#[test]
+#[cfg(feature = "postgres")]
+fn print_schema_type_comments_no_docs() {
+    test_print_schema("print_schema_type_comments_no_docs", vec![])
+}
+
+#[test]
 fn print_schema_fk_related_tables() {
     test_print_schema(
         "print_schema_fk_related_tables",
@@ -456,6 +483,12 @@ fn print_schema_quoted_schema_and_table_name() {
 #[test]
 fn print_schema_citext() {
     test_print_schema("print_schema_citext", vec![])
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn print_schema_custom_type_named_like_builtin_type() {
+    test_print_schema("print_schema_custom_type_named_like_builtin_type", vec![])
 }
 
 #[test]
@@ -616,6 +649,24 @@ fn print_schema_view_infer_nullable_mixed_schema() {
 }
 
 #[test]
+#[cfg(feature = "postgres")]
+fn print_schema_with_materialized_view() {
+    test_print_schema(
+        "print_schema_with_materialized_view",
+        vec!["--include-views", "--with-docs"],
+    );
+}
+
+#[test]
+#[cfg(feature = "postgres")]
+fn print_schema_materialized_view_infer_nullable() {
+    test_print_schema(
+        "print_schema_materialized_view_infer_nullable",
+        vec!["--include-views", "--experimental-infer-nullable-for-views"],
+    );
+}
+
+#[test]
 #[cfg(feature = "sqlite")]
 fn print_schema_table_name_injecetion() {
     test_print_schema("print_schema_table_name_injection", vec![])
@@ -658,6 +709,12 @@ include!(env!("SCHEMA")); mod y
 "#,
         ],
     )
+}
+
+#[cfg(not(feature = "sqlite"))]
+#[test]
+fn print_schema_json() {
+    test_print_schema("print_schema_json", vec![]);
 }
 
 #[cfg(feature = "sqlite")]

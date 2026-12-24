@@ -52,6 +52,10 @@
 //!         .execute(conn)
 //! }
 //!
+//! # // This test uses synchronization primitives that are unsupported under miri.
+//! #[cfg(miri)]
+//! fn main() {}
+//! #[cfg(not(miri))]
 //! fn main() {
 //!     let pool = get_connection_pool();
 //!     let mut threads = vec![];
@@ -90,6 +94,9 @@
 //! by whether or not the `TransactionManagerStatus` (as a part
 //! of the `AnsiTransactionManager` struct) is in an `InError` state
 //! or contains an open transaction when the connection goes out of scope.
+//! SQLite and PostgreSQL connections are also considered broken when the
+//! database has a transaction open that the `AnsiTransactionManager` does not
+//! track, for example one opened by executing `BEGIN` as SQL text.
 //!
 //!
 //! # Testing with connections pools
@@ -247,7 +254,14 @@ impl fmt::Display for Error {
     }
 }
 
-impl ::core::error::Error for Error {}
+impl ::core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn ::core::error::Error + 'static)> {
+        match *self {
+            Error::ConnectionError(ref e) => e.source(),
+            Error::QueryError(ref e) => e.source(),
+        }
+    }
+}
 
 impl From<crate::result::Error> for Error {
     fn from(other: crate::result::Error) -> Self {
@@ -469,7 +483,16 @@ impl<C: Connection> CustomizeConnection<C, crate::r2d2::Error> for TestCustomize
     }
 }
 
-#[cfg(all(test, not(all(target_family = "wasm", target_os = "unknown"))))]
+// The r2d2 pool spawns worker threads via `scheduled-thread-pool`, which
+// relies on `parking_lot_core`'s futex usage. Miri flags that futex call as
+// undefined behavior (incorrect c-variadic argument type), which is a known
+// issue in `parking_lot_core` rather than in diesel, so these tests are
+// excluded from miri runs.
+#[cfg(all(
+    test,
+    not(miri),
+    not(all(target_family = "wasm", target_os = "unknown"))
+))]
 mod tests {
     use std::sync::Arc;
     use std::sync::mpsc;
@@ -478,6 +501,22 @@ mod tests {
 
     use crate::r2d2::*;
     use crate::test_helpers::*;
+    use crate::util::format_error;
+
+    #[diesel_test_helper::test]
+    fn error_forwards_the_source_of_the_wrapped_error() {
+        let integer_error = u8::try_from(256_i32).unwrap_err();
+        let expected = format!("Internal integer conversion failed: {integer_error}");
+
+        let error = Error::QueryError(crate::result::Error::IntegerConversion(integer_error));
+        assert_eq!(format_error(&error), expected);
+
+        let error =
+            Error::ConnectionError(crate::result::ConnectionError::CouldntSetupConfiguration(
+                crate::result::Error::IntegerConversion(integer_error),
+            ));
+        assert_eq!(format_error(&error), expected);
+    }
 
     #[diesel_test_helper::test]
     fn establish_basic_connection() {

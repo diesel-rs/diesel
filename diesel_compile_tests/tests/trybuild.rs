@@ -11,12 +11,32 @@ fn main() -> ui_test::color_eyre::Result<()> {
     let diesel_root_path = PathBuf::from(env!("CARGO_MANIFEST_DIR").to_owned() + "/../")
         .canonicalize()
         .unwrap();
-    config.path_filter(&diesel_root_path, "DIESEL");
+
+    // that works better in container setups where diesel might be mounted
+    // to `/src`
+    for dir in std::fs::read_dir(&diesel_root_path).unwrap() {
+        let dir = dir.unwrap();
+        if dir.file_type().unwrap().is_dir() {
+            let mut path = dir.path().canonicalize().unwrap();
+            let last = path
+                .components()
+                .last()
+                .unwrap()
+                .as_os_str()
+                .to_str()
+                .unwrap()
+                .to_owned();
+            path.push("src"); // ui_test calls parent() internally
+            if path.exists() {
+                config.path_filter(&path, String::leak(format!("ROOT/{last}")));
+            }
+        }
+    }
     if let Ok(target_dir) = env::var("CARGO_TARGET_DIR") {
         // When `CARGO_TARGET_DIR` points outside of the diesel workspace -- e.g.
         // when tests are run from a sandbox that redirects build artifacts to a
-        // temporary location -- `path_filter(&diesel_root_path, "DIESEL")` alone
-        // doesn't normalize paths emitted by rustc that point at the target
+        // temporary location -- the per-crate `path_filter` calls above alone
+        // don't normalize paths emitted by rustc that point at the target
         // directory (such as `<target>/ui/0/.../*.long-type-*.txt`), so they
         // would leak into the blessed `.stderr` files. Map the actual target
         // directory to the canonical in-workspace location so blessing produces
@@ -33,7 +53,7 @@ fn main() -> ui_test::color_eyre::Result<()> {
             if !target_dir.starts_with(&diesel_root_path) {
                 config.filter(
                     &regex::escape(&target_dir.to_string_lossy()),
-                    "DIESEL/diesel/diesel_compile_tests/target",
+                    "ROOT/diesel_compile_tests/target",
                 );
             }
         }
@@ -58,19 +78,39 @@ fn main() -> ui_test::color_eyre::Result<()> {
     );
     // not sure how well that works on windows
     config.filter(
-        "diesel\\/diesel\\/([a-zA-Z_0-9\\/]*)\\.rs:[0-9]*:[0-9]*",
-        "diesel/diesel/$1.rs",
+        "/diesel\\/([a-zA-Z_0-9\\/]*)\\.rs:[0-9]*:[0-9]*",
+        "/diesel/$1.rs",
     );
     // replace rust standard library paths
     config.filter(
         "\\/rustc\\/[a-z0-9]*\\/library",
         "/rustc/0000000000000000000000000000000000000000/library",
     );
-    // replace rust standard library paths
-    config.filter("[a-z0-9_\\-\\.\\/]*rust/library", "/rustc/library");
+    // replace rust standard library paths of a local `rust-src` component
+    // with the same path rustc emits if `rust-src` is not installed (as in CI)
+    config.filter(
+        "[a-zA-Z0-9_\\-\\.\\/]*rust/library",
+        "/rustc/0000000000000000000000000000000000000000/library",
+    );
+
     // that's not perfect as it might
     // as it breaks layout it some cases
     config.filter("[0-9]+ \\|", "LL |");
+    // Without `rust-src` rustc reports a different column for standard library
+    // spans, so drop line and column there
+    config.filter("(/rustc/0{40}/library/[^:\\n]*\\.rs):[0-9]+:[0-9]+", "$1");
+    // With `rust-src` rustc shows a snippet of the standard library source.
+    // Without it, a labelled span is printed as `= note: <label>` and an
+    // unlabelled span is omitted, so rewrite the snippet to that form
+    config.filter(
+        "(--> /rustc/0{40}/library/[^\\n]*\\n)( *)\\|\\n *LL \\|[^\\n]*\\n *\\| *\\^+ ([^\\n]+)\\n",
+        "${1}${2}|\n${2}= note: ${3}\n",
+    );
+    config.filter(
+        "(--> /rustc/0{40}/library/[^\\n]*\\n) *\\|\\n *LL \\|[^\\n]*\\n *\\| *\\^+\\n",
+        "$1",
+    );
+
     // longer type name error name are non-deterministic
     config.filter(
         "long-type-[0-9]+.txt'",

@@ -25,11 +25,11 @@ LL |             .filter(posts::user_id.eq(old_value(users::id)))
              (T,)
              (T, T1)
              (T, T1, T2)
-             (T, T1, T2, T3)
-             (T, T1, T2, T3, T4)
-             (T, T1, T2, T3, T4, T5)
-             (T, T1, T2, T3, T4, T5, T6)
-             (T, T1, T2, T3, T4, T5, T6, T7)
+             (T2, T, T3, T1)
+             (T2, T, T3, T1, T4)
+             (T4, T2, T, T5, T3, T1)
+             (T4, T2, T, T5, T3, T1, T6)
+             (T6, T4, T2, T, T7, T5, T3, T1)
            and N others
    = note: required for `Eq<user_id, OldValue<id>>` to implement `Expression`
    = note: required for `SelectStatement<FromClause<table>, _>` to implement `FilterDsl<Grouped<Eq<user_id, OldValue<id>>>>`
@@ -51,7 +51,7 @@ error[E0277]: the trait bound `OldValue<id>: AppearsOnTable<_>` is not satisfied
     |
 help: the trait `AppearsOnTable<diesel::internal::table_macro::Join<posts::table, ReturningQuerySource<_, _>, diesel::internal::table_macro::Inner>>` is not implemented for `diesel::mariadb::returning::old_impl::OldValue<users::columns::id>`
       but trait `AppearsOnTable<ReturningQuerySource<_, _>>` is implemented for it
-   --> DIESEL/diesel/diesel/src/mariadb/returning/old_impl.rs
+   --> ROOT/diesel/src/mariadb/returning/old_impl.rs
     |
 LL | / impl<C, QS> AppearsOnTable<ReturningQuerySource<UpdateStmt, QS>> for OldValue<C>
 LL | | where
@@ -72,10 +72,11 @@ LL | |         >,
     = note: required for `(Grouped<Subselect<_, _>>,)` to implement `SelectableExpression<ReturningQuerySource<_, table>>`
     = note: required for `UpdateStatement<table, WhereClause<_>, _, _>` to implement `Query`
 note: required by a bound in `UpdateStatement::<T, U, V>::returning`
-   --> DIESEL/diesel/diesel/src/query_builder/update_statement/mod.rs
+   --> ROOT/diesel/src/query_builder/update_statement/mod.rs
     |
+LL | impl<T: QuerySource, U, V> UpdateStatement<T, U, V, NoReturningClause> {
+...
 LL |     pub fn returning<E>(self, returns: E) -> UpdateStatement<T, U, V, ReturningClause<E>>
-    |            --------- required by a bound in this associated function
 ...
 LL |         UpdateStatement<T, U, V, ReturningClause<E>>: Query,
     |                                                       ^^^^^ required by this bound in `UpdateStatement::<T, U, V>::returning`
@@ -99,11 +100,11 @@ error[E0277]: the trait bound `OldValueOf<Integer>: SqlType` is not satisfied
               (T,)
               (T, T1)
               (T, T1, T2)
-              (T, T1, T2, T3)
-              (T, T1, T2, T3, T4)
-              (T, T1, T2, T3, T4, T5)
-              (T, T1, T2, T3, T4, T5, T6)
-              (T, T1, T2, T3, T4, T5, T6, T7)
+              (T2, T, T3, T1)
+              (T2, T, T3, T1, T4)
+              (T4, T2, T, T5, T3, T1)
+              (T4, T2, T, T5, T3, T1, T6)
+              (T6, T4, T2, T, T7, T5, T3, T1)
             and N others
     = note: required for `Eq<user_id, OldValue<id>>` to implement `Expression`
     = note: 1 redundant requirement hidden
@@ -116,10 +117,11 @@ error[E0277]: the trait bound `OldValueOf<Integer>: SqlType` is not satisfied
     = note: required for `(Grouped<Subselect<_, _>>,)` to implement `SelectableExpression<ReturningQuerySource<_, table>>`
     = note: required for `UpdateStatement<table, WhereClause<_>, _, _>` to implement `Query`
 note: required by a bound in `UpdateStatement::<T, U, V>::returning`
-   --> DIESEL/diesel/diesel/src/query_builder/update_statement/mod.rs
+   --> ROOT/diesel/src/query_builder/update_statement/mod.rs
     |
+LL | impl<T: QuerySource, U, V> UpdateStatement<T, U, V, NoReturningClause> {
+...
 LL |     pub fn returning<E>(self, returns: E) -> UpdateStatement<T, U, V, ReturningClause<E>>
-    |            --------- required by a bound in this associated function
 ...
 LL |         UpdateStatement<T, U, V, ReturningClause<E>>: Query,
     |                                                       ^^^^^ required by this bound in `UpdateStatement::<T, U, V>::returning`

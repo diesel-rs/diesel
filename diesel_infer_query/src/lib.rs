@@ -19,7 +19,7 @@ pub use crate::error::{Error, Result};
 #[doc(inline)]
 pub use crate::resolver::{SchemaField, SchemaResolver};
 #[doc(inline)]
-pub use crate::views::{ViewData, parse_view_def};
+pub use crate::views::{Dialect, ViewData, parse_view_def};
 
 /// Indicates if a certain expression is nullable or not
 #[derive(Debug, Clone, Copy, PartialEq)]

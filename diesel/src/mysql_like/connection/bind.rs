@@ -45,16 +45,17 @@ struct Binds {
 }
 
 impl PreparedStatementBinds {
-    pub(super) fn from_input_data<Iter>(input: Iter) -> Self
+    pub(super) fn from_input_data<Iter>(
+        input: Iter,
+    ) -> Result<Self, Box<dyn core::error::Error + Send + Sync>>
     where
         Iter: IntoIterator<Item = (MysqlType, Option<Vec<u8>>)>,
     {
-        let data = input
+        input
             .into_iter()
             .map(BindData::for_input)
-            .collect::<Vec<_>>();
-
-        Self(Binds { data })
+            .collect::<Result<Vec<_>, _>>()
+            .map(|data| Self(Binds { data }))
     }
 
     pub(super) fn with_mysql_binds<F, T>(&mut self, f: F) -> T
@@ -62,6 +63,10 @@ impl PreparedStatementBinds {
         F: FnOnce(*mut ffi::MYSQL_BIND) -> T,
     {
         self.0.with_mysql_binds(f)
+    }
+
+    pub(super) fn len(&self) -> u64 {
+        self.0.data.len() as u64
     }
 }
 
@@ -87,21 +92,32 @@ impl OutputBinds {
         &mut self,
         stmt: &StatementUse<'_, DB>,
     ) -> QueryResult<()> {
-        for (i, data) in self.binds.data.iter_mut().enumerate() {
-            data.did_numeric_overflow_occur()?;
-            // This is safe because we are re-binding the invalidated buffers
-            // at the end of this function
-            unsafe {
-                if let Some((mut bind, offset)) = data.bind_for_truncated_data() {
-                    stmt.fetch_column(&mut bind, i, offset)?
-                } else {
-                    data.update_buffer_length()
+        fn fetch_binds<DB: MysqlLikeBackend>(
+            binds: &mut Binds,
+            stmt: &StatementUse<'_, DB>,
+        ) -> QueryResult<()> {
+            for (i, data) in binds.data.iter_mut().enumerate() {
+                data.did_numeric_overflow_occur()?;
+                // This is safe because we are re-binding the invalidated buffers
+                // at the end of this function
+                unsafe {
+                    if let Some((mut bind, offset)) = data.bind_for_truncated_data() {
+                        stmt.fetch_column(&mut bind, i, offset)?
+                    } else {
+                        data.update_buffer_length()
+                    }
                 }
             }
+            Ok(())
         }
+        // mark binds as invalid in case of an unexpected panic corrupting the bind state
+        self.binds_are_invalid = true;
+        // we need to be carefully here to always set `self.binds_are_invalid` even
+        // if we return an error
+        let res = fetch_binds(&mut self.binds, stmt);
         // binds need to be rebound with `mysql_stmt_bind_result` before calling `mysql_stmt_fetch`
         self.binds_are_invalid = true;
-        Ok(())
+        res
     }
 
     pub(super) fn update_buffer_lengths(&mut self) {
@@ -269,24 +285,38 @@ impl Drop for BindData {
 }
 
 impl BindData {
-    fn for_input((tpe, data): (MysqlType, Option<Vec<u8>>)) -> Self {
-        let (tpe, flags) = tpe.into();
+    fn for_input(
+        (tpe, data): (MysqlType, Option<Vec<u8>>),
+    ) -> Result<Self, Box<dyn core::error::Error + Send + Sync>> {
+        let (client_tpe, flags) = tpe.into();
+        let buffer_size = known_buffer_size_for_ffi_type(client_tpe);
+        if let Some(buffer_size) = buffer_size
+            && let Some(data) = data.as_ref()
+            && data.len() != buffer_size
+        {
+            return Err(format!(
+                "expected a fixed size buffer of {buffer_size} bytes, \
+                 but got {} bytes instead while serializing {tpe:?}",
+                data.len(),
+            )
+            .into());
+        }
         let is_null = ffi::my_bool::from(data.is_none());
         let (ptr, len, capacity) = bind_buffer(data.unwrap_or_default());
-        Self {
-            tpe,
+        Ok(Self {
+            tpe: client_tpe,
             bytes: ptr,
             length: len,
             capacity,
             flags,
             is_null,
             is_truncated: None,
-        }
+        })
     }
 
     fn for_output(
         tpe: Option<MysqlType>,
-        metadata: &MysqlFieldMetadata<'_>,
+        metadata: &MysqlFieldMetadata,
     ) -> Result<Self, Box<dyn core::error::Error + Send + Sync>> {
         let (tpe, flags) = if let Some(tpe) = tpe {
             match (tpe, metadata.field_type()) {
@@ -566,28 +596,31 @@ impl BindData {
     /// This invalidates the bind previously returned by `mysql_bind`. Calling
     /// this function is unsafe unless the binds are immediately rebound.
     unsafe fn bind_for_truncated_data(&mut self) -> Option<(ffi::MYSQL_BIND, usize)> {
-        if self.is_truncated() {
+        let length = usize::try_from(self.length).expect("Usize is at least 32 bit");
+        // we need to check here if it's really a truncation or the underlying library "lied" to us
+        // it turns out that libmariadb sometimes incorrectly reports truncations even if the data
+        // would fit. In that case we just reuse the existing buffer
+        if self.is_truncated() && self.capacity < length {
+            let offset = self.capacity;
+            let truncated_amount = length
+                .checked_sub(offset)
+                .expect("offset is always smaller than the actual length");
+
             if let Some(bytes) = self.bytes.take() {
+                // make sure to not panic in between
+                // constructing the buffer and binding it
                 let mut bytes =
                     unsafe { Vec::from_raw_parts(bytes.as_ptr(), self.capacity, self.capacity) };
-
-                let offset = self.capacity;
-                let length = usize::try_from(self.length).expect("Usize is at least 32 bit");
-                let truncated_amount = length
-                    .checked_sub(offset)
-                    .expect("offset is always smaller than the actual length");
-
-                debug_assert!(
-                    truncated_amount > 0,
-                    "output buffers were invalidated \
-                     without calling `mysql_stmt_bind_result`"
-                );
 
                 // reserve space for any missing byte
                 // we know the exact size here
                 // We use resize instead reserve to initialize the whole memory
                 // to prevent exposing memory if libmariadb/libmysqlclient (again)
                 // returns a wrong size here
+                // we call `reserve_exact` first to get exactly that size
+                // as otherwise `resize` might allocate more bytes than requested
+                // but it will only set the requested amount to the provided value
+                bytes.reserve_exact(length);
                 bytes.resize(length, 0);
                 let (ptr, _length, capacity) = bind_buffer(bytes);
                 self.capacity = capacity;
@@ -857,6 +890,7 @@ mod tests {
     use crate::mysql_like::connection::stmt::Statement;
     use crate::prelude::*;
     use crate::sql_types::*;
+    use crate::test_helpers::connection;
     #[cfg(feature = "numeric")]
     use std::str::FromStr;
 
@@ -867,7 +901,7 @@ mod tests {
 
     fn to_value<ST, T>(
         bind: &BindData,
-    ) -> Result<T, Box<dyn std::error::Error + Send + Sync + 'static>>
+    ) -> Result<T, Box<dyn core::error::Error + Send + Sync + 'static>>
     where
         T: FromSql<ST, DB> + std::fmt::Debug,
     {
@@ -1963,5 +1997,28 @@ mod tests {
             set_col_as_set.value().unwrap().as_bytes(),
             set_col_as_text.value().unwrap().as_bytes()
         );
+    }
+
+    #[diesel_test_helper::test]
+    fn check_too_short_tosql() {
+        use crate::expression::AsExpression;
+        use crate::serialize::{IsNull, Output, ToSql};
+        use std::io::Write;
+
+        // A safe ToSql impl that writes fewer bytes than the bind type is wide.
+        #[derive(Debug, AsExpression)]
+        #[diesel(sql_type = BigInt)]
+        struct Short([u8; 1]);
+
+        impl ToSql<BigInt, DB> for Short {
+            fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, DB>) -> crate::serialize::Result {
+                out.write_all(&self.0)?;
+                Ok(IsNull::No)
+            }
+        }
+
+        let r =
+            diesel::select(Short([1]).into_sql::<BigInt>()).get_result::<i64>(&mut connection());
+        assert!(r.is_err(), "short payload accepted: {r:?}");
     }
 }

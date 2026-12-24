@@ -11,10 +11,6 @@ fn cfg_attributes(attrs: &[syn::Attribute]) -> Vec<&syn::Attribute> {
         .collect()
 }
 
-fn has_cfg_attributes(column: &ColumnDef) -> bool {
-    column.meta.iter().any(|attr| attr.path().is_ident("cfg"))
-}
-
 struct CfgGroup<'a> {
     cfg_attrs: Vec<&'a syn::Attribute>,
     columns: Vec<&'a ColumnDef>,
@@ -78,49 +74,53 @@ struct AggregateTokens {
     all_columns_type_variants: TokenStream,
 }
 
-fn all_columns_tuple_expr<'a>(
-    non_gated_columns: &[&'a ColumnDef],
-    cfg_groups: &[CfgGroup<'a>],
-) -> TokenStream {
-    let mut fields: Vec<TokenStream> = Vec::new();
-    for col in non_gated_columns {
+fn all_columns_tuple_expr<'a>(columns: &'a [&'a ColumnDef]) -> TokenStream {
+    let fields = columns.iter().map(|col| {
+        let attrs = cfg_attributes(&col.meta);
         let name = &col.column_name;
-        fields.push(quote::quote! { #name, });
-    }
-    for group in cfg_groups {
-        let attrs = &group.cfg_attrs;
-        for col in &group.columns {
-            let name = &col.column_name;
-            fields.push(quote::quote! { #(#attrs)* #name, });
-        }
-    }
+        quote::quote! { #(#attrs)* #name, }
+    });
     quote::quote! { (#(#fields)*) }
 }
 
 /// `AllColumns` needs `2^n` cfg-gated variants because Rust does not allow
 /// `#[cfg]` on tuple type fields (rust-lang/rfcs#3532). `SqlType` is derived
 /// from `AllColumns` and the remaining items reference these aliases, so they
-/// stay as single declarations.
+/// stay as single declarations. A gated column keeps its declared position and
+/// appears only in the variants where its gate is active.
 fn generate_aggregate_variants<'a>(
-    non_gated_columns: &[&'a ColumnDef],
-    cfg_groups: &[CfgGroup<'a>],
+    columns: &'a [&'a ColumnDef],
+    cfg_groups: &'a [CfgGroup<'a>],
     kind_name: &str,
 ) -> AggregateTokens {
-    let base_column_names: Vec<_> = non_gated_columns.iter().map(|c| &c.column_name).collect();
+    let group_indices: Vec<Option<usize>> = columns
+        .iter()
+        .map(|col| {
+            let attrs = cfg_attributes(&col.meta);
+            if attrs.is_empty() {
+                return None;
+            }
+            let key = cfg_group_key(&attrs);
+            cfg_groups
+                .iter()
+                .position(|group| cfg_group_key(&group.cfg_attrs) == key)
+        })
+        .collect();
 
     let mut all_columns_type_variants = Vec::new();
 
     for flags in cfg_combinations(cfg_groups.len()) {
         let cfg_condition = generate_combined_cfg_condition(cfg_groups, &flags);
 
-        let mut column_names = base_column_names.clone();
-        for (group, &enabled) in cfg_groups.iter().zip(&flags) {
-            if enabled {
-                for col in &group.columns {
-                    column_names.push(&col.column_name);
-                }
-            }
-        }
+        let column_names: Vec<&Ident> = columns
+            .iter()
+            .zip(&group_indices)
+            .filter_map(|(col, group_index)| match group_index {
+                None => Some(&col.column_name),
+                Some(index) if flags[*index] => Some(&col.column_name),
+                Some(_) => None,
+            })
+            .collect();
 
         all_columns_type_variants.push(quote::quote! {
             #cfg_condition
@@ -130,7 +130,7 @@ fn generate_aggregate_variants<'a>(
         });
     }
 
-    let tuple_expr = all_columns_tuple_expr(non_gated_columns, cfg_groups);
+    let tuple_expr = all_columns_tuple_expr(columns);
 
     let all_columns_const = quote::quote! {
         #[allow(non_upper_case_globals, dead_code)]
@@ -222,6 +222,15 @@ fn generate_kind_specific_impls(
     }
 }
 
+/// String key grouping columns by identical `#[cfg(...)]` attribute set.
+fn cfg_group_key(cfg_attrs: &[&syn::Attribute]) -> String {
+    cfg_attrs
+        .iter()
+        .map(|a| quote::quote!(#a).to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn collect_cfg_groups<'a>(
     columns: impl IntoIterator<Item = &'a ColumnDef> + Clone,
 ) -> Vec<CfgGroup<'a>> {
@@ -237,11 +246,7 @@ fn collect_cfg_groups<'a>(
             continue;
         }
 
-        let key = cfg_attrs
-            .iter()
-            .map(|a| quote::quote!(#a).to_string())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let key = cfg_group_key(&cfg_attrs);
 
         groups_map
             .entry(key)
@@ -264,11 +269,7 @@ fn collect_cfg_groups<'a>(
             continue;
         }
 
-        let key = cfg_attrs
-            .iter()
-            .map(|a| quote::quote!(#a).to_string())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let key = cfg_group_key(&cfg_attrs);
 
         if !seen_keys.contains(&key) {
             seen_keys.insert(key.clone());
@@ -318,6 +319,14 @@ pub fn query_source_macro(
 
 fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
     let kind_name = kind.macro_name();
+    let table_name = &input.view.table_name;
+    if input.view.column_defs.is_empty() {
+        let span = Span::mixed_site().located_at(table_name.span());
+        return quote::quote_spanned! {span=>
+            compile_error!(concat!("a ", #kind_name, " must have at least one column"));
+        };
+    }
+
     let column_count = input.view.column_defs.len() as u16;
     let too_many_columns_error_message = format!(
         "`{}` contains {column_count} columns, which is more than the supported maximum number of columns\n\
@@ -325,7 +334,6 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         input.view.table_name
     );
     let meta = &input.view.meta;
-    let table_name = &input.view.table_name;
     let imports = if input.view.use_statements.is_empty() {
         vec![parse_quote!(
             use diesel::sql_types::*;
@@ -334,12 +342,7 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         input.view.use_statements.clone()
     };
 
-    let non_gated_columns: Vec<_> = input
-        .view
-        .column_defs
-        .iter()
-        .filter(|c| !has_cfg_attributes(c))
-        .collect();
+    let ordered_columns: Vec<_> = input.view.column_defs.iter().collect();
     let cfg_groups = collect_cfg_groups(&input.view.column_defs);
 
     let column_names = input
@@ -419,7 +422,7 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
         .column_defs
         .iter()
         .map(|c| expand_column_def(c, &query_source_ident, kind));
-    let valid_grouping_for_table_columns = generate_valid_grouping_for_table_columns(&input);
+    let valid_grouping_for_table_columns = generate_valid_grouping_for_table_columns(&input, kind);
 
     let sql_name = &input.view.sql_name;
     let static_query_fragment_impl_for_table = if let Some(schema) = input.view.schema {
@@ -476,7 +479,7 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
     let AggregateTokens {
         all_columns_const,
         all_columns_type_variants,
-    } = generate_aggregate_variants(&non_gated_columns, &cfg_groups, kind_name);
+    } = generate_aggregate_variants(&ordered_columns, &cfg_groups, kind_name);
 
     let kind_specific_impls = generate_kind_specific_impls(&primary_key, kind);
 
@@ -865,7 +868,10 @@ fn expand(input: TableDecl, kind: QuerySourceMacroKind) -> TokenStream {
     }
 }
 
-fn generate_valid_grouping_for_table_columns(table: &TableDecl) -> Vec<TokenStream> {
+fn generate_valid_grouping_for_table_columns(
+    table: &TableDecl,
+    kind: QuerySourceMacroKind,
+) -> Vec<TokenStream> {
     let mut ret = Vec::with_capacity(table.view.column_defs.len() * table.view.column_defs.len());
 
     let primary_key = if let Some(ref pk) = table.primary_keys {
@@ -874,8 +880,10 @@ fn generate_valid_grouping_for_table_columns(table: &TableDecl) -> Vec<TokenStre
         } else {
             None
         }
-    } else {
+    } else if matches!(kind, QuerySourceMacroKind::Table) {
         Some(DEFAULT_PRIMARY_KEY_NAME.into())
+    } else {
+        None
     };
 
     for (id, right_col_def) in table.view.column_defs.iter().enumerate() {

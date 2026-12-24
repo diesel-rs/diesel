@@ -1,16 +1,9 @@
 use std::io::prelude::*;
 
-use crate::deserialize::{self, FromSql, FromSqlRow};
-use crate::expression::AsExpression;
+use crate::deserialize::{self, FromSql};
 use crate::pg::{Pg, PgValue};
 use crate::serialize::{self, IsNull, Output, ToSql};
 use crate::sql_types::Uuid;
-
-#[derive(AsExpression, FromSqlRow)]
-#[diesel(foreign_derive)]
-#[diesel(sql_type = Uuid)]
-#[allow(dead_code)]
-struct UuidProxy(uuid::Uuid);
 
 #[cfg(all(feature = "postgres_backend", feature = "uuid"))]
 impl FromSql<Uuid, Pg> for uuid::Uuid {
@@ -31,7 +24,7 @@ impl ToSql<Uuid, Pg> for uuid::Uuid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
 
     #[diesel_test_helper::test]
     fn uuid_to_sql() {

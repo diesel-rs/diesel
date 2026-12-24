@@ -39,7 +39,7 @@ pub(crate) struct Join {
     ///
     /// You can use that directly to lookup the query source via the query
     /// source lookup map
-    pub(crate) to: String,
+    pub(crate) to: Option<String>,
     /// The kind of join
     pub(crate) kind: JoinKind,
 }
@@ -91,12 +91,17 @@ impl<'a> QuerySource<'a> {
         if let Some(join) = &self.join {
             match join.kind {
                 JoinKind::Inner => {
-                    let source = query_source_lookup
-                        .get(&Some(join.to.as_str()))
-                        .ok_or_else(|| Error::InvalidQuerySource {
-                            query_source: join.to.clone(),
-                        })?;
-                    source.contains_left_join(query_source_lookup)
+                    if let Some(to) = &join.to {
+                        let source =
+                            query_source_lookup.get(&Some(to.as_str())).ok_or_else(|| {
+                                Error::InvalidQuerySource {
+                                    query_source: to.clone(),
+                                }
+                            })?;
+                        source.contains_left_join(query_source_lookup)
+                    } else {
+                        Ok(false)
+                    }
                 }
                 JoinKind::Left => Ok(true),
             }
@@ -120,13 +125,15 @@ impl<'a> QuerySource<'a> {
                 partitions,
                 json_path: None,
                 sample: None,
-                index_hints,
+                index_directives,
+                inheritance,
             }
             // we try to be conservative with what we support here
             // so disallow almost everything for now
             if with_hints.is_empty()
                 && partitions.is_empty()
-                && index_hints.is_empty()
+                && index_directives.is_empty()
+                && inheritance.is_none()
                 && name.0.len() <= 2
                 && name
                     .0
@@ -252,14 +259,16 @@ impl<'a> QuerySource<'a> {
         }
         // we should now have only one table left
         // that's the table we are joining to
-        let to = if join_expr.len() == 1 {
-            join_expr.into_iter().next().unwrap()
-        } else {
-            // otherwise this is a complicated join
-            // we don't support yet
-            return Err(crate::error::Error::UnsupportedSql {
-                msg: format!("Unsupported join clause: `{join}`"),
-            });
+        let to = match join_expr.len() {
+            0 => None,
+            1 => Some(join_expr.into_iter().next().unwrap()),
+            _ => {
+                // otherwise this is a complicated join
+                // we don't support yet
+                return Err(crate::error::Error::UnsupportedSql {
+                    msg: format!("Unsupported join clause: `{join}`"),
+                });
+            }
         };
         for (l, mut v) in inner {
             v.join = Some(Join {

@@ -1,0 +1,81 @@
+---
+source: diesel_derives/src/tests/mod.rs
+expression: out
+info:
+  input: "#[derive(Insertable)]\nstruct User {\n    id: i32,\n    name: String,\n    #[diesel(skip_insertion)]\n    generated: String,\n}\n"
+---
+const _: () = {
+    use diesel;
+    impl diesel::insertable::Insertable<users::table> for User
+    where
+        i32: diesel::expression::AsExpression<
+            <users::r#id as diesel::Expression>::SqlType,
+        >,
+        String: diesel::expression::AsExpression<
+            <users::r#name as diesel::Expression>::SqlType,
+        >,
+    {
+        type Values = diesel::internal::derives::insertable::Values<
+            (
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    users::r#id,
+                    i32,
+                >,
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    users::r#name,
+                    String,
+                >,
+            ),
+            users::table,
+        >;
+        fn values(self) -> Self::Values {
+            diesel::internal::derives::insertable::values_clause((
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    users::r#id,
+                    _,
+                >(std::option::Option::Some(self.id)),
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    users::r#name,
+                    _,
+                >(std::option::Option::Some(self.name)),
+            ))
+        }
+    }
+    impl<'insert> diesel::insertable::Insertable<users::table> for &'insert User
+    where
+        &'insert i32: diesel::expression::AsExpression<
+            <users::r#id as diesel::Expression>::SqlType,
+        >,
+        &'insert String: diesel::expression::AsExpression<
+            <users::r#name as diesel::Expression>::SqlType,
+        >,
+    {
+        type Values = diesel::internal::derives::insertable::Values<
+            (
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    users::r#id,
+                    &'insert i32,
+                >,
+                diesel::internal::derives::insertable::DefaultableColumnValue<
+                    users::r#name,
+                    &'insert String,
+                >,
+            ),
+            users::table,
+        >;
+        fn values(self) -> Self::Values {
+            diesel::internal::derives::insertable::values_clause((
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    users::r#id,
+                    _,
+                >(std::option::Option::Some(&self.id)),
+                diesel::internal::derives::insertable::defaultable_column_value::<
+                    users::r#name,
+                    _,
+                >(std::option::Option::Some(&self.name)),
+            ))
+        }
+    }
+    impl diesel::internal::derives::insertable::UndecoratedInsertRecord<users::table>
+    for User {}
+};

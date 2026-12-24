@@ -32,7 +32,7 @@ use crate::query_dsl::methods::*;
 use crate::query_dsl::order_dsl::ValidOrderingForDistinct;
 use crate::query_dsl::*;
 use crate::query_source::QuerySource;
-use crate::query_source::joins::{Join, JoinOn, JoinTo};
+use crate::query_source::joins::{Join, JoinOn, JoinTo, ValidJoinOn};
 use crate::sql_types::{BigInt, BoolOrNullableBool};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
@@ -42,7 +42,7 @@ impl<F, D, W, O, LOf, G, H, LC, Rhs, Kind, On> InternalJoinDsl<Rhs, Kind, On>
 where
     F: QuerySource,
     Rhs: QuerySource,
-    JoinOn<Join<F, Rhs, Kind>, On>: QuerySource,
+    JoinOn<Join<F, Rhs, Kind>, On>: QuerySource + ValidJoinOn,
     SelectStatement<
         FromClause<JoinOn<Join<F, Rhs, Kind>, On>>,
         DefaultSelectClause<FromClause<JoinOn<Join<F, Rhs, Kind>, On>>>,
@@ -88,7 +88,7 @@ impl<F, S, D, W, O, LOf, G, H, LC, Rhs, Kind, On> InternalJoinDsl<Rhs, Kind, On>
 where
     F: QuerySource,
     Rhs: QuerySource,
-    JoinOn<Join<F, Rhs, Kind>, On>: QuerySource,
+    JoinOn<Join<F, Rhs, Kind>, On>: QuerySource + ValidJoinOn,
     SelectStatement<
         FromClause<JoinOn<Join<F, Rhs, Kind>, On>>,
         SelectClause<S>,

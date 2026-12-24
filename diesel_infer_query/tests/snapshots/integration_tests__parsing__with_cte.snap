@@ -43,6 +43,9 @@ ViewData {
                 arguments: [
                     Unknown,
                 ],
+                grouped: true,
+                filter: false,
+                over: false,
             },
         },
     ],

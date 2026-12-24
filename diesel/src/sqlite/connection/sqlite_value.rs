@@ -477,7 +477,7 @@ mod tests {
             panic_message, run_in_child, with_heap_limit,
         };
         use crate::sqlite::{Sqlite, SqliteConnection};
-        use crate::test_helpers::format_error;
+        use crate::util::format_error;
         use alloc::string::{String, ToString};
 
         const VALUE_LEN: usize = 1_048_576;

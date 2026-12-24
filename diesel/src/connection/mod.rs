@@ -1,5 +1,6 @@
 //! Types related to database connections
 
+mod database_version;
 pub(crate) mod instrumentation;
 #[cfg(all(
     not(feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"),
@@ -22,6 +23,8 @@ use crate::result::*;
 use crate::sql_types::TypeMetadata;
 use core::fmt::Debug;
 
+#[doc(inline)]
+pub use self::database_version::{DatabaseVersion, ParseDatabaseVersionError};
 #[cfg(feature = "std")]
 #[doc(inline)]
 pub use self::instrumentation::set_default_instrumentation;
@@ -286,6 +289,11 @@ where
     /// # include!("../doctest_setup.rs");
     /// use diesel::result::Error;
     ///
+    /// # // Reading the query result requires reading memory allocated by the
+    /// # // native sqlite library, which miri cannot track provenance for.
+    /// # #[cfg(miri)]
+    /// # fn main() {}
+    /// # #[cfg(not(miri))]
     /// # fn main() {
     /// #     run_test().unwrap();
     /// # }
@@ -358,6 +366,11 @@ where
     /// # include!("../doctest_setup.rs");
     /// use diesel::result::Error;
     ///
+    /// # // Reading the query result requires reading memory allocated by the
+    /// # // native sqlite library, which miri cannot track provenance for.
+    /// # #[cfg(miri)]
+    /// # fn main() {}
+    /// # #[cfg(not(miri))]
     /// # fn main() {
     /// #     run_test().unwrap();
     /// # }
@@ -416,6 +429,16 @@ where
     fn transaction_state(
         &mut self,
     ) -> &mut <Self::TransactionManager as TransactionManager<Self>>::TransactionStateData;
+
+    /// Returns whether the database reports a transaction open on this
+    /// connection, including one the [`TransactionManager`] does not track.
+    /// Connections that cannot tell return `false`.
+    #[diesel_derives::__diesel_public_if(
+        feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
+    )]
+    fn has_open_database_transaction(&self) -> bool {
+        false
+    }
 
     /// Get the instrumentation instance stored in this connection
     #[diesel_derives::__diesel_public_if(

@@ -174,6 +174,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
         Ok(())
     })
     .unwrap();
+    assert_eq!(user_ids.len(), 100);
 
     let mut insert_query = String::from("INSERT INTO posts(title, user_id, body) VALUES ");
     for (idx, user_id) in user_ids.iter().enumerate() {
@@ -198,6 +199,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
         Ok(())
     })
     .unwrap();
+    assert_eq!(all_posts.len(), 100 * 10);
 
     let mut insert_query = String::from("INSERT INTO comments(text, post_id) VALUES ");
     for (idx, post_id) in all_posts.iter().enumerate() {
@@ -215,6 +217,11 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
     }
     conn.query_drop(&insert_query).unwrap();
 
+    let user_count = user_ids.len();
+    let post_count = all_posts.len();
+    // every post gets 10 comments
+    let comment_count = post_count * 10;
+
     let mut user_stmt = conn
         .prepare(TRIVIAL_QUERY)
         .unwrap();
@@ -226,6 +233,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             Ok(())
         })
         .unwrap();
+        assert_eq!(users.len(), user_count);
 
         let user_ids: Vec<i32> = users.iter().map(|u| u.id).collect();
         let user_ids_str = user_ids
@@ -245,6 +253,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             Ok(())
         })
         .unwrap();
+        assert_eq!(posts.len(), post_count);
 
         let post_ids: Vec<i32> = posts.iter().map(|p| p.id).collect();
         let post_ids_str = post_ids
@@ -264,6 +273,7 @@ pub fn loading_associations_sequentially(b: &mut Bencher) {
             Ok(())
         })
         .unwrap();
+        assert_eq!(comments.len(), comment_count);
 
         let mut posts = posts
             .into_iter()

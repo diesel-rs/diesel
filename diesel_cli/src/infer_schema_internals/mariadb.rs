@@ -1,10 +1,13 @@
+use diesel::dsl::sql;
 use diesel::mariadb::{Mariadb, MariadbConnection};
+use diesel::sql_types::Text;
 use diesel::*;
-use std::collections::HashMap;
 
 use super::data_structures::*;
 use super::information_schema::DefaultSchema;
 use super::table_data::TableName;
+use crate::infer_schema_internals::mysql_like::information_schema;
+use crate::print_schema::ColumnSorting;
 
 /// Even though this is using `information_schema`, Mariadb needs non-ANSI columns
 /// in order to do this.
@@ -21,7 +24,7 @@ pub fn load_foreign_key_constraints(
         None => &default_schema,
     };
 
-    let constraints = tc::table
+    let rows = tc::table
         .filter(tc::constraint_type.eq("FOREIGN KEY"))
         .filter(tc::table_schema.eq(schema_name))
         .filter(kcu::referenced_column_name.is_not_null())
@@ -38,50 +41,67 @@ pub fn load_foreign_key_constraints(
             kcu::referenced_column_name,
             kcu::constraint_name,
         ))
-        .load::<(TableName, TableName, String, String, String)>(connection)?
-        .into_iter()
-        .fold(
-            HashMap::new(),
-            |mut acc, (child_table, parent_table, foreign_key, primary_key, fk_constraint_name)| {
-                let entry = acc
-                    .entry((parent_table.clone(), fk_constraint_name))
-                    .or_insert_with(|| (child_table, parent_table, Vec::new(), Vec::new()));
-                entry.2.push(foreign_key);
-                entry.3.push(primary_key);
-                acc
-            },
-        )
-        .into_values()
-        .map(
-            |(mut child_table, mut parent_table, foreign_key_columns, primary_key_columns)| {
-                child_table.strip_schema_if_matches(&default_schema);
-                parent_table.strip_schema_if_matches(&default_schema);
+        .load::<(TableName, TableName, String, String, String)>(connection)?;
 
-                let foreign_key_columns_rust = foreign_key_columns
-                    .iter()
-                    .map(|s| super::inference::rust_name_for_sql_name(s, Some(&child_table)))
-                    .collect();
+    Ok(super::mysql_like::group_foreign_key_constraints(
+        rows,
+        &default_schema,
+    ))
+}
 
-                ForeignKeyConstraint {
-                    child_table,
-                    parent_table,
-                    primary_key_columns,
-                    foreign_key_columns_rust,
-                    foreign_key_columns,
-                }
-            },
+pub fn get_table_data(
+    conn: &mut MariadbConnection,
+    table: &TableName,
+    column_sorting: &ColumnSorting,
+) -> QueryResult<Vec<ColumnInformation>> {
+    use information_schema::check_constraints::dsl::{
+        check_clause, check_constraints, constraint_name, constraint_schema,
+        table_name as cc_table_name,
+    };
+    use information_schema::columns::dsl::{column_name, table_name, table_schema};
+
+    /*
+    In MariaDB, the JSON type is an alias for LONGTEXT with a json_valid(`column_name`) check constraint.
+    Since additional column constraints can overwrite this JSON constraint,
+    and fully parsing constraints to identify JSON columns is outside the scope of this implementation,
+    we check for the constraint named after the column that equals json_valid(`column_name`).
+    MariaDB automatically creates this constraint.
+
+    Relevant Mariadb Issues:
+    https://jira.mariadb.org/browse/MDEV-13916
+    https://jira.mariadb.org/browse/MDEV-39985
+    https://github.com/MariaDB/server/blob/b565b3e7e041c480fd8013e3beec6b99544d6bf8/sql/field.cc#L9280-L9289
+
+    Once https://jira.mariadb.org/browse/MDEV-38740 lands this should be redundant for newer Mariadb Versions.
+    */
+
+    let is_json_expr =
+        check_clause
+            .assume_not_null()
+            .is_not_null()
+            .and(check_clause.assume_not_null().eq(sql::<Text>(
+                "CONCAT('json_valid(`',REPLACE(`columns`.`column_name`,'`','``'),'`)')",
+            )));
+
+    let schema_name = super::mysql_like::column_query::get_schema_name(table, conn)?;
+
+    let query = super::mysql_like::column_query::base_query(&table.sql_name, &schema_name)
+        .left_join(
+            check_constraints.on(cc_table_name
+                .eq(table_name)
+                .and(constraint_schema.eq(table_schema))
+                .and(constraint_name.eq(column_name))),
         )
-        .collect();
-    Ok(constraints)
+        .select(super::mysql_like::column_query::select_clause(is_json_expr));
+
+    super::mysql_like::get_table_data(conn, column_sorting, query)
 }
 
 #[cfg(test)]
 use super::mysql_like::{
     determine_column_type, determine_type_name, determine_unsigned, get_enum_variants,
-    get_table_comment, get_table_data,
+    get_table_comment,
 };
-#[cfg(test)]
-use crate::print_schema::ColumnSorting;
 
 #[test]
 fn values_which_already_map_to_type_are_returned_unchanged() {
@@ -178,13 +198,14 @@ mod test {
             "id",
             "varchar(255)",
             None,
+            0,
             false,
             Some(255),
             Some("column comment".to_string()),
             false,
         );
         let id_without_comment =
-            ColumnInformation::new("id", "varchar(255)", None, false, Some(255), None, false);
+            ColumnInformation::new("id", "varchar(255)", None, 0, false, Some(255), None, false);
         assert_eq!(
             Ok(vec![id_with_comment]),
             get_table_data(&mut connection, &table_1, &ColumnSorting::OrdinalPosition)
@@ -293,5 +314,53 @@ mod test {
         );
         let enum_variants_c = super::get_enum_variants(&c);
         assert!(enum_variants_c.is_none());
+    }
+
+    #[test]
+    fn foreign_keys_reusing_a_constraint_name_stay_separate() {
+        let mut connection = connection();
+        // Foreign key names are unique per database before MariaDB 12.1.1 (MDEV-28933), so the
+        // second child below cannot reuse the first child's constraint name.
+        if connection.version().unwrap() < diesel::connection::DatabaseVersion::new(12, 1, 1) {
+            return;
+        }
+
+        for table in ["fk_dup_child_a", "fk_dup_child_b", "fk_dup_parent"] {
+            diesel::sql_query(format!("DROP TABLE IF EXISTS {table}"))
+                .execute(&mut connection)
+                .unwrap();
+        }
+        diesel::sql_query("CREATE TABLE fk_dup_parent (id INT PRIMARY KEY)")
+            .execute(&mut connection)
+            .unwrap();
+        diesel::sql_query(
+            "CREATE TABLE fk_dup_child_a (id INT PRIMARY KEY, parent_id INT, \
+             CONSTRAINT fk_dup FOREIGN KEY (parent_id) REFERENCES fk_dup_parent (id))",
+        )
+        .execute(&mut connection)
+        .unwrap();
+        diesel::sql_query(
+            "CREATE TABLE fk_dup_child_b (id INT PRIMARY KEY, parent_id INT, \
+             CONSTRAINT fk_dup FOREIGN KEY (parent_id) REFERENCES fk_dup_parent (id))",
+        )
+        .execute(&mut connection)
+        .unwrap();
+
+        let mut constraints = load_foreign_key_constraints(&mut connection, None)
+            .unwrap()
+            .into_iter()
+            .filter(|fk| fk.parent_table.sql_name == "fk_dup_parent")
+            .collect::<Vec<_>>();
+        constraints.sort_by(|a, b| a.child_table.sql_name.cmp(&b.child_table.sql_name));
+
+        let children = constraints
+            .iter()
+            .map(|fk| fk.child_table.sql_name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(children, ["fk_dup_child_a", "fk_dup_child_b"]);
+        for fk in &constraints {
+            assert_eq!(fk.foreign_key_columns, ["parent_id"]);
+            assert_eq!(fk.primary_key_columns, ["id"]);
+        }
     }
 }

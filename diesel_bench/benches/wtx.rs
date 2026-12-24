@@ -89,6 +89,7 @@ pub fn bench_loading_associations_sequentially(b: &mut Bencher) {
             })
             .await
             .unwrap();
+            assert_eq!(users.len(), LEN);
 
             let mut posts_query =
                 String::from("SELECT id, title, user_id, body FROM posts WHERE user_id IN(");

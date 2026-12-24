@@ -7,7 +7,7 @@ use crate::query_source::QuerySource;
 use crate::select::{CaseCondition, Expression};
 use crate::views::ParseContext;
 use sqlparser::ast::{
-    Expr, FunctionArg, FunctionArgExpr, FunctionArguments, ObjectNamePart, Value,
+    Expr, FunctionArg, FunctionArgExpr, FunctionArguments, InTarget, ObjectNamePart, Value,
 };
 use std::collections::HashMap;
 
@@ -15,6 +15,7 @@ pub(crate) fn infer_expr(
     expr: &sqlparser::ast::Expr,
     query_source_lookup: &HashMap<Option<&str>, QuerySource>,
     context: &mut ParseContext,
+    grouped: bool,
 ) -> Result<Expression> {
     match expr {
         Expr::Value(v) => Ok(Expression::Literal {
@@ -27,13 +28,13 @@ pub(crate) fn infer_expr(
                     .values()
                     .next()
                     .expect("We checked there is only one value");
+                let via_left_join = table.contains_left_join(query_source_lookup)?;
                 Ok(Expression::Field {
                     schema: table.schema.map(|s| s.to_owned()),
                     query_source: table.name.map(|s| s.to_owned()),
                     field_name: id.value.clone(),
                     source_id: table.source_id,
-                    // no joins here so we should be fine
-                    via_left_join: false,
+                    via_left_join,
                 })
             } else {
                 Err(Error::UnsupportedSql {
@@ -69,15 +70,15 @@ pub(crate) fn infer_expr(
         Expr::Cast {
             expr, data_type, ..
         } => {
-            let inner = infer_expr(expr, query_source_lookup, context)?;
+            let inner = infer_expr(expr, query_source_lookup, context, grouped)?;
             Ok(Expression::Cast {
                 inner: Box::new(inner),
                 tpe: data_type.to_string(),
             })
         }
         Expr::BinaryOp { left, op, right } => {
-            let left = Box::new(infer_expr(left, query_source_lookup, context)?);
-            let right = Box::new(infer_expr(right, query_source_lookup, context)?);
+            let left = Box::new(infer_expr(left, query_source_lookup, context, grouped)?);
+            let right = Box::new(infer_expr(right, query_source_lookup, context, grouped)?);
             Ok(Expression::BinaryOp {
                 left,
                 right,
@@ -86,7 +87,7 @@ pub(crate) fn infer_expr(
             })
         }
         Expr::IsNull(e) => {
-            let inner = Box::new(infer_expr(e, query_source_lookup, context)?);
+            let inner = Box::new(infer_expr(e, query_source_lookup, context, grouped)?);
             Ok(Expression::PostfixOp {
                 expr: inner,
                 op: String::from("IS NULL"),
@@ -94,14 +95,14 @@ pub(crate) fn infer_expr(
             })
         }
         Expr::IsNotNull(e) => {
-            let inner = Box::new(infer_expr(e, query_source_lookup, context)?);
+            let inner = Box::new(infer_expr(e, query_source_lookup, context, grouped)?);
             Ok(Expression::PostfixOp {
                 expr: inner,
                 op: String::from("IS NOT NULL"),
                 statically_not_null: true,
             })
         }
-        Expr::Function(f) => infer_functions(f, query_source_lookup, context),
+        Expr::Function(f) => infer_functions(f, query_source_lookup, context, grouped),
         Expr::Like {
             negated,
             any,
@@ -111,8 +112,8 @@ pub(crate) fn infer_expr(
         } if !*any && escape_char.is_none() => {
             let op = if *negated { "NOT LIKE" } else { "LIKE" };
             Ok(Expression::BinaryOp {
-                left: Box::new(infer_expr(expr, query_source_lookup, context)?),
-                right: Box::new(infer_expr(pattern, query_source_lookup, context)?),
+                left: Box::new(infer_expr(expr, query_source_lookup, context, grouped)?),
+                right: Box::new(infer_expr(pattern, query_source_lookup, context, grouped)?),
                 op: String::from(op),
                 statically_not_null: false,
             })
@@ -126,21 +127,21 @@ pub(crate) fn infer_expr(
         } if !*any && escape_char.is_none() => {
             let op = if *negated { "NOT ILIKE" } else { "ILIKE" };
             Ok(Expression::BinaryOp {
-                left: Box::new(infer_expr(expr, query_source_lookup, context)?),
-                right: Box::new(infer_expr(pattern, query_source_lookup, context)?),
+                left: Box::new(infer_expr(expr, query_source_lookup, context, grouped)?),
+                right: Box::new(infer_expr(pattern, query_source_lookup, context, grouped)?),
                 op: String::from(op),
                 statically_not_null: false,
             })
         }
         Expr::IsDistinctFrom(a, b) => Ok(Expression::BinaryOp {
-            left: Box::new(infer_expr(a, query_source_lookup, context)?),
-            right: Box::new(infer_expr(b, query_source_lookup, context)?),
+            left: Box::new(infer_expr(a, query_source_lookup, context, grouped)?),
+            right: Box::new(infer_expr(b, query_source_lookup, context, grouped)?),
             op: String::from("IS DISTINCT FROM"),
             statically_not_null: true,
         }),
         Expr::IsNotDistinctFrom(a, b) => Ok(Expression::BinaryOp {
-            left: Box::new(infer_expr(a, query_source_lookup, context)?),
-            right: Box::new(infer_expr(b, query_source_lookup, context)?),
+            left: Box::new(infer_expr(a, query_source_lookup, context, grouped)?),
+            right: Box::new(infer_expr(b, query_source_lookup, context, grouped)?),
             op: String::from("IS NOT DISTINCT FROM"),
             statically_not_null: true,
         }),
@@ -150,10 +151,10 @@ pub(crate) fn infer_expr(
             low,
             high,
         } => Ok(Expression::Between {
-            left: Box::new(infer_expr(expr, query_source_lookup, context)?),
+            left: Box::new(infer_expr(expr, query_source_lookup, context, grouped)?),
             negated: *negated,
-            low: Box::new(infer_expr(low, query_source_lookup, context)?),
-            high: Box::new(infer_expr(high, query_source_lookup, context)?),
+            low: Box::new(infer_expr(low, query_source_lookup, context, grouped)?),
+            high: Box::new(infer_expr(high, query_source_lookup, context, grouped)?),
         }),
         Expr::SimilarTo {
             negated,
@@ -167,8 +168,8 @@ pub(crate) fn infer_expr(
                 "SIMILAR TO"
             };
             Ok(Expression::BinaryOp {
-                left: Box::new(infer_expr(expr, query_source_lookup, context)?),
-                right: Box::new(infer_expr(pattern, query_source_lookup, context)?),
+                left: Box::new(infer_expr(expr, query_source_lookup, context, grouped)?),
+                right: Box::new(infer_expr(pattern, query_source_lookup, context, grouped)?),
                 op: String::from(op),
                 statically_not_null: false,
             })
@@ -187,8 +188,8 @@ pub(crate) fn infer_expr(
                 "RLIKE"
             };
             Ok(Expression::BinaryOp {
-                left: Box::new(infer_expr(expr, query_source_lookup, context)?),
-                right: Box::new(infer_expr(pattern, query_source_lookup, context)?),
+                left: Box::new(infer_expr(expr, query_source_lookup, context, grouped)?),
+                right: Box::new(infer_expr(pattern, query_source_lookup, context, grouped)?),
                 op: String::from(op),
                 statically_not_null: false,
             })
@@ -201,19 +202,20 @@ pub(crate) fn infer_expr(
         } => {
             let operand = operand
                 .as_ref()
-                .map(|o| infer_expr(o, query_source_lookup, context))
+                .map(|o| infer_expr(o, query_source_lookup, context, grouped))
                 .transpose()?
                 .map(Box::new);
             let else_clause = else_result
                 .as_ref()
-                .map(|e| infer_expr(e, query_source_lookup, context))
+                .map(|e| infer_expr(e, query_source_lookup, context, grouped))
                 .transpose()?
                 .map(Box::new);
             let conditions = conditions
                 .iter()
                 .map(|c| -> std::result::Result<_, _> {
-                    let condition = infer_expr(&c.condition, query_source_lookup, context)?;
-                    let result = infer_expr(&c.result, query_source_lookup, context)?;
+                    let condition =
+                        infer_expr(&c.condition, query_source_lookup, context, grouped)?;
+                    let result = infer_expr(&c.result, query_source_lookup, context, grouped)?;
                     Ok(CaseCondition { condition, result })
                 })
                 .collect::<Result<Vec<_>>>()?;
@@ -223,33 +225,35 @@ pub(crate) fn infer_expr(
                 else_clause,
             })
         }
-        Expr::InList {
+        Expr::In {
             expr,
-            list,
             negated,
+            target: InTarget::List(list),
+            global: false,
         } => Ok(Expression::In {
-            left: Box::new(infer_expr(expr, query_source_lookup, context)?),
+            left: Box::new(infer_expr(expr, query_source_lookup, context, grouped)?),
             negated: *negated,
             list: list
                 .iter()
-                .map(|e| infer_expr(e, query_source_lookup, context))
+                .map(|e| infer_expr(e, query_source_lookup, context, grouped))
                 .collect::<Result<Vec<_>, _>>()?,
         }),
-        Expr::Nested(n) => infer_expr(n, query_source_lookup, context)
+        Expr::Nested(n) => infer_expr(n, query_source_lookup, context, grouped)
             .map(Box::new)
             .map(Expression::Grouped),
         Expr::Subquery(query) => {
             let results = crate::select::parse_query(query, Some(query_source_lookup), context)?;
             Ok(Expression::Subquery { selection: results })
         }
-        Expr::InSubquery {
+        Expr::In {
             expr,
-            subquery,
             negated,
+            target: InTarget::Subquery(subquery),
+            global: false,
         } => {
             let results = crate::select::parse_query(subquery, Some(query_source_lookup), context)?;
             Ok(Expression::InSubQuery {
-                left: Box::new(infer_expr(expr, query_source_lookup, context)?),
+                left: Box::new(infer_expr(expr, query_source_lookup, context, grouped)?),
                 negated: *negated,
                 subquery: results,
             })
@@ -264,7 +268,11 @@ pub(crate) fn infer_expr(
         | Expr::IsUnknown(..)
         | Expr::IsNotUnknown(..)
         | Expr::IsNormalized { .. }
-        | Expr::InUnnest { .. }
+        | Expr::In {
+            target: InTarget::Table { .. } | InTarget::Unnest(..),
+            ..
+        }
+        | Expr::In { global: true, .. }
         | Expr::Like { .. }
         | Expr::ILike { .. }
         | Expr::SimilarTo { .. }
@@ -309,6 +317,7 @@ fn infer_functions(
     f: &sqlparser::ast::Function,
     query_source_lookup: &HashMap<Option<&str>, QuerySource<'_>>,
     context: &mut ParseContext,
+    grouped: bool,
 ) -> Result<Expression> {
     let (name, schema) = match f.name.0.as_slice() {
         [ObjectNamePart::Identifier(name)] => (&name.value, None),
@@ -326,7 +335,9 @@ fn infer_functions(
                 FunctionArg::Named { arg, .. }
                 | FunctionArg::ExprNamed { arg, .. }
                 | FunctionArg::Unnamed(arg) => match arg {
-                    FunctionArgExpr::Expr(expr) => infer_expr(expr, query_source_lookup, context),
+                    FunctionArgExpr::Expr(expr) => {
+                        infer_expr(expr, query_source_lookup, context, false)
+                    }
                     FunctionArgExpr::QualifiedWildcard(object_name) => {
                         if let Some(item) = object_name
                             .0
@@ -370,5 +381,8 @@ fn infer_functions(
         name: name.clone(),
         schema: schema.cloned(),
         arguments: args,
+        grouped,
+        filter: f.filter.is_some(),
+        over: f.over.is_some(),
     })
 }

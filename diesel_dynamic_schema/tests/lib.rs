@@ -6,6 +6,7 @@ use diesel::*;
 use diesel_dynamic_schema::{schema, table};
 
 mod dynamic_values;
+mod empty_dynamic_select_clause;
 
 mod connection_setup;
 

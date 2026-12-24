@@ -23,7 +23,7 @@ impl<DB: MysqlLikeBackend> ToSql<sql_types::Json, DB> for serde_json::Value {
 mod tests {
     use super::*;
     use crate::mysql::Mysql;
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
 
     #[diesel_test_helper::test]
     fn regression_json_float_survives_a_round_trip() {

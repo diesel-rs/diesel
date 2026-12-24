@@ -313,7 +313,12 @@ pub struct InnerPrintSchemaArgs {
         value_parser = clap::value_parser!(bool),
     )]
     pub sqlite_integer_primary_key_is_bigint: Vec<bool>,
-    /// A list of derives to implement for every automatically generated Rust enum in the schema, separated by commas.
+    /// A list of derives to implement for every automatically generated Rust enum in the schema,
+    /// separated by commas.
+    ///
+    /// Defaults to Clone, Copy, PartialEq and Eq if not specified.
+    ///
+    /// Debug and diesel::types::Enum are always included.
     #[arg(
         id = PrintSchemaArgs::CUSTOM_RUST_ENUM_TYPE_DERIVES,
         long = "custom-enum-derives",
@@ -419,6 +424,7 @@ pub fn run_print_schema<W: IoWrite>(
     Ok(())
 }
 
+#[cfg(any(feature = "sqlite", feature = "mysql", feature = "mariadb"))]
 fn common_diesel_types(types: &mut HashSet<&str>) {
     types.insert("Bool");
     types.insert("Integer");
@@ -466,48 +472,91 @@ fn mysql_like_diesel_types(types: &mut HashSet<&str>) {
     types.insert("Json");
 }
 
+/// Returns the metadata of the built-in PostgreSQL type that Diesel provides
+/// under the given name, if there is one
 #[cfg(feature = "postgres")]
-fn pg_diesel_types() -> HashSet<&'static str> {
-    let mut types = HashSet::new();
-    types.insert("Cidr");
-    types.insert("Citext");
-    types.insert("Inet");
-    types.insert("Jsonb");
-    types.insert("MacAddr");
-    types.insert("MacAddr8");
-    types.insert("Money");
-    types.insert("Oid");
-    types.insert("Range");
-    types.insert("Timestamptz");
-    types.insert("Uuid");
-    types.insert("Json");
-    types.insert("PgLsn");
-    types.insert("Record");
-    types.insert("Interval");
+fn pg_diesel_type_metadata(
+    conn: &mut diesel::PgConnection,
+    rust_name: &str,
+) -> Option<diesel::pg::PgTypeMetadata> {
+    use diesel::pg::{Pg, PgTypeMetadata};
+    use diesel::sql_types::{self, HasSqlType};
 
-    // hidden type defs
-    types.insert("Int4range");
-    types.insert("Int8range");
-    types.insert("Daterange");
-    types.insert("Numrange");
-    types.insert("Tsrange");
-    types.insert("Tstzrange");
-    types.insert("Int4multirange");
-    types.insert("Int8multirange");
-    types.insert("Datemultirange");
-    types.insert("Nummultirange");
-    types.insert("Tsmultirange");
-    types.insert("Tstzmultirange");
-    types.insert("SmallSerial");
-    types.insert("BigSerial");
-    types.insert("Serial");
-    types.insert("Bytea");
-    types.insert("Bpchar");
-    types.insert("Macaddr");
-    types.insert("Macaddr8");
+    fn metadata<ST>(conn: &mut diesel::PgConnection) -> PgTypeMetadata
+    where
+        Pg: HasSqlType<ST>,
+    {
+        <Pg as HasSqlType<ST>>::metadata(conn)
+    }
 
-    common_diesel_types(&mut types);
-    types
+    let metadata = match rust_name {
+        "Bool" => metadata::<sql_types::Bool>(conn),
+        "Int2" => metadata::<sql_types::SmallInt>(conn),
+        "Int4" => metadata::<sql_types::Integer>(conn),
+        "Int8" => metadata::<sql_types::BigInt>(conn),
+        "Float4" => metadata::<sql_types::Float>(conn),
+        "Float8" => metadata::<sql_types::Double>(conn),
+        "Numeric" => metadata::<sql_types::Numeric>(conn),
+        "Text" => metadata::<sql_types::Text>(conn),
+        "Bpchar" => metadata::<sql_types::Bpchar>(conn),
+        // The generated schema uses `diesel::sql_types::Char`, which is an alias for `Text`.
+        // The PostgreSQL type `"char"` itself is represented by `CChar`
+        "Char" => metadata::<sql_types::CChar>(conn),
+        // `diesel::sql_types::Varchar` is an alias for `Text` and `diesel::sql_types::Bit`
+        // is an alias for `Binary`, so there is no SQL type that carries the OID
+        // of `varchar` or `bit`
+        "Varchar" => PgTypeMetadata::new(1043, 1015),
+        "Bit" => PgTypeMetadata::new(1560, 1561),
+        "Bytea" => metadata::<sql_types::Binary>(conn),
+        "Date" => metadata::<sql_types::Date>(conn),
+        "Time" => metadata::<sql_types::Time>(conn),
+        "Timestamp" => metadata::<sql_types::Timestamp>(conn),
+        "Timestamptz" => metadata::<sql_types::Timestamptz>(conn),
+        "Interval" => metadata::<sql_types::Interval>(conn),
+        "Uuid" => metadata::<sql_types::Uuid>(conn),
+        "Json" => metadata::<sql_types::Json>(conn),
+        "Jsonb" => metadata::<sql_types::Jsonb>(conn),
+        "Inet" => metadata::<sql_types::Inet>(conn),
+        "Cidr" => metadata::<sql_types::Cidr>(conn),
+        "Macaddr" => metadata::<sql_types::MacAddr>(conn),
+        "Macaddr8" => metadata::<sql_types::MacAddr8>(conn),
+        "Money" => metadata::<sql_types::Money>(conn),
+        "Oid" => metadata::<sql_types::Oid>(conn),
+        "PgLsn" => metadata::<sql_types::PgLsn>(conn),
+        "Int4range" => metadata::<sql_types::Int4range>(conn),
+        "Int8range" => metadata::<sql_types::Int8range>(conn),
+        "Daterange" => metadata::<sql_types::Daterange>(conn),
+        "Numrange" => metadata::<sql_types::Numrange>(conn),
+        "Tsrange" => metadata::<sql_types::Tsrange>(conn),
+        "Tstzrange" => metadata::<sql_types::Tstzrange>(conn),
+        "Int4multirange" => metadata::<sql_types::Int4multirange>(conn),
+        "Int8multirange" => metadata::<sql_types::Int8multirange>(conn),
+        "Datemultirange" => metadata::<sql_types::Datemultirange>(conn),
+        "Nummultirange" => metadata::<sql_types::Nummultirange>(conn),
+        "Tsmultirange" => metadata::<sql_types::Tsmultirange>(conn),
+        "Tstzmultirange" => metadata::<sql_types::Tstzmultirange>(conn),
+        // `citext` comes from an extension, so its OID is looked up by name
+        "Citext" => metadata::<sql_types::Citext>(conn),
+        _ => return None,
+    };
+    Some(metadata)
+}
+
+/// Checks if the type of a column is a type provided by Diesel
+///
+/// A user defined type can have the same name as a built-in type,
+/// so the name is not enough: the OID of the type must match as well.
+#[cfg(feature = "postgres")]
+fn is_pg_diesel_type(conn: &mut diesel::PgConnection, ty: &ColumnType) -> bool {
+    let Some(metadata) = pg_diesel_type_metadata(conn, &ty.rust_name) else {
+        return false;
+    };
+    let diesel_type_oid = if ty.is_array {
+        metadata.array_oid().ok()
+    } else {
+        metadata.oid().ok()
+    };
+    diesel_type_oid == Some(ty.oid)
 }
 
 #[cfg(feature = "mysql")]
@@ -521,6 +570,7 @@ fn mysql_diesel_types() -> HashSet<&'static str> {
 fn mariadb_diesel_types() -> HashSet<&'static str> {
     let mut types = HashSet::new();
     mysql_like_diesel_types(&mut types);
+    types.insert("Uuid");
     types
 }
 
@@ -566,6 +616,7 @@ fn join_string(mut acc: String, el: &String) -> String {
 pub(crate) struct CustomTypeInfos {
     pub(crate) custom_type_list: Vec<Vec<Option<ColumnType>>>,
     pub(crate) enum_variant_list: HashMap<(String, Option<String>), Vec<EnumVariant>>,
+    pub(crate) type_comment_list: HashMap<(String, Option<String>), String>,
 }
 
 pub(crate) fn load_custom_types(
@@ -574,9 +625,11 @@ pub(crate) fn load_custom_types(
     config: &config::PrintSchema,
 ) -> QueryResult<CustomTypeInfos> {
     let backend = Backend::for_connection(connection);
-    let diesel_provided_types = match backend {
+    #[cfg(any(feature = "sqlite", feature = "mysql", feature = "mariadb"))]
+    let diesel_provided_types: HashSet<&str> = match backend {
+        // PostgreSQL types are compared by their OID, see `is_pg_diesel_type`
         #[cfg(feature = "postgres")]
-        Backend::Pg => pg_diesel_types(),
+        Backend::Pg => HashSet::new(),
         #[cfg(feature = "sqlite")]
         Backend::Sqlite => sqlite_diesel_types(),
         #[cfg(feature = "mysql")]
@@ -591,7 +644,12 @@ pub(crate) fn load_custom_types(
                 .iter()
                 .map(|c| {
                     Some(&c.ty)
-                        .filter(|ty| !diesel_provided_types.contains(ty.rust_name.as_str()))
+                        .filter(|ty| match connection {
+                            #[cfg(feature = "postgres")]
+                            InferConnection::Pg(conn) => !is_pg_diesel_type(conn, ty),
+                            #[cfg(any(feature = "sqlite", feature = "mysql", feature = "mariadb"))]
+                            _ => !diesel_provided_types.contains(ty.rust_name.as_str()),
+                        })
                         // Skip generating custom SQL type definitions if the type matches any
                         // regex specified in `except_custom_type_definitions`.
                         // Matching is performed against:
@@ -620,8 +678,8 @@ pub(crate) fn load_custom_types(
                                 // are dedicated to the column
                                 ColumnType {
                                     rust_name: mysql_enum_name(
-                                        &cd.table_name().rust_name,
-                                        &c.rust_name,
+                                        &cd.table_name().sql_name,
+                                        &c.sql_name,
                                         ty,
                                     ),
                                     max_length: None,
@@ -634,8 +692,8 @@ pub(crate) fn load_custom_types(
                                 // are dedicated to the column
                                 ColumnType {
                                     rust_name: mysql_enum_name(
-                                        &cd.table_name().rust_name,
-                                        &c.rust_name,
+                                        &cd.table_name().sql_name,
+                                        &c.sql_name,
                                         ty,
                                     ),
                                     max_length: None,
@@ -648,36 +706,72 @@ pub(crate) fn load_custom_types(
         })
         .collect::<Vec<_>>();
 
-    let enum_variants = match connection {
+    let (enum_variants, type_comments) = match connection {
         #[cfg(feature = "postgres")]
         InferConnection::Pg(pg_connection) => {
             let types_to_generate = pg_types_to_generate(&custom_types);
-            let mut out = HashMap::new();
+            let mut enum_variants = HashMap::new();
+            let mut type_comments = HashMap::new();
             for t in types_to_generate {
                 if let Some(variants) = crate::infer_schema_internals::pg::load_enum_variants(
                     pg_connection,
                     &t.sql_name,
                     t.schema.as_deref(),
                 )? {
-                    out.insert((t.sql_name.clone(), t.schema.clone()), variants);
+                    // No point in loading type comments if they are not going to be displayed:
+                    // only the generated Rust enums carry them
+                    if config.generate_rust_enum_definitions()
+                        && config.with_docs.use_database_comments()
+                        && let Some(comment) = crate::infer_schema_internals::pg::get_type_comment(
+                            pg_connection,
+                            &t.sql_name,
+                            t.schema.as_deref(),
+                        )?
+                    {
+                        type_comments.insert((t.sql_name.clone(), t.schema.clone()), comment);
+                    }
+                    enum_variants.insert((t.sql_name.clone(), t.schema.clone()), variants);
                 }
             }
-            out
+            (enum_variants, type_comments)
         }
         #[cfg(any(feature = "mysql", feature = "mariadb", feature = "sqlite"))]
-        _ => HashMap::new(),
+        _ => (HashMap::new(), HashMap::new()),
     };
 
     Ok(CustomTypeInfos {
         custom_type_list: custom_types,
         enum_variant_list: enum_variants,
+        type_comment_list: type_comments,
     })
 }
 
+/// The name of the custom type of a MySQL/MariaDB enum or set column
+///
+/// It is built from the SQL names of the table and column, as `migration generate --diff-schema`
+/// derives it from them too.
 #[cfg(any(feature = "mysql", feature = "mariadb"))]
-pub(crate) fn mysql_enum_name(table_name: &str, column_name: &str, ty: &ColumnType) -> String {
+pub(crate) fn mysql_enum_name(
+    table_sql_name: &str,
+    column_sql_name: &str,
+    ty: &ColumnType,
+) -> String {
+    use crate::infer_schema_internals::{
+        IdentifierKind, make_valid_identifier, replace_unmappable_chars,
+    };
     use heck::ToUpperCamelCase;
-    format!("{} {} {}", table_name, column_name, ty.rust_name).to_upper_camel_case()
+    make_valid_identifier(
+        format!(
+            "{table_name} {column_name} {rust_name}",
+            table_name = replace_unmappable_chars(table_sql_name),
+            column_name = replace_unmappable_chars(column_sql_name),
+            rust_name = ty.rust_name
+        )
+        .to_upper_camel_case()
+        .into(),
+        IdentifierKind::Type,
+    )
+    .into_owned()
 }
 
 fn safe_tables_for_config(
@@ -828,10 +922,12 @@ pub fn output_schema(
             backend,
             types_overrides_sorted: t.custom_type_list,
             enum_variants: t.enum_variant_list,
+            type_comments: t.type_comment_list,
             with_docs: match config.with_docs {
                 DocConfig::DatabaseCommentsFallbackToAutoGeneratedDocComment => true,
                 DocConfig::OnlyDatabaseComments | DocConfig::NoDocComments => false,
             },
+            rust_enum_with_docs: config.with_docs,
             sql_type_derives: config.custom_type_derives(),
             rust_type_derives: config.custom_rust_types_derives(),
             generate_rust_enums: config.generate_rust_enum_definitions(),
@@ -938,17 +1034,33 @@ struct RustEnum<'a> {
     tpe: &'a ColumnType,
     variants: Vec<EnumVariant>,
     custom_derives: &'a BTreeSet<String>,
+    with_docs: DocConfig,
+    comment: Option<&'a str>,
 }
 
 impl Display for RustEnum<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        writeln!(
-            f,
-            "/// A Rust enum matching the database type [`{s}`](super::sql_types::{s})",
-            s = self.tpe.rust_name
-        )?;
-        writeln!(f, "///")?;
-        writeln!(f, "/// (Automatically generated by Diesel.)")?;
+        match self.with_docs {
+            DocConfig::NoDocComments => {}
+            DocConfig::OnlyDatabaseComments => {
+                if let Some(comment) = self.comment {
+                    write_doc_comments(f, comment)?;
+                }
+            }
+            DocConfig::DatabaseCommentsFallbackToAutoGeneratedDocComment => {
+                if let Some(comment) = self.comment {
+                    write_doc_comments(f, comment)?;
+                } else {
+                    writeln!(
+                        f,
+                        "/// A Rust enum matching the database type [`{s}`](super::sql_types::{s})",
+                        s = self.tpe.rust_name
+                    )?;
+                    writeln!(f, "///")?;
+                    writeln!(f, "/// (Automatically generated by Diesel.)")?;
+                }
+            }
+        }
         writeln!(
             f,
             "#[derive({})]",
@@ -991,7 +1103,13 @@ struct CustomTypesForTables {
     // To be zipped with tables then columns
     types_overrides_sorted: Vec<Vec<Option<ColumnType>>>,
     enum_variants: HashMap<(String, Option<String>), Vec<EnumVariant>>,
+    // Comments of the enum types, for their Rust enums: `load_custom_types` loads none under
+    // `DocConfig::NoDocComments` or when no Rust enum is generated
+    type_comments: HashMap<(String, Option<String>), String>,
     with_docs: bool,
+    // Unlike the SQL types, the Rust enums can carry a database comment, so they follow the whole
+    // `DocConfig` rather than `with_docs`
+    rust_enum_with_docs: DocConfig,
     sql_type_derives: BTreeSet<String>,
     rust_type_derives: BTreeSet<String>,
     generate_rust_enums: bool,
@@ -1033,6 +1151,12 @@ impl Display for CustomTypesForTablesForDisplay<'_> {
                             tpe: ct,
                             variants: variants.clone(),
                             custom_derives: &self.custom_types.rust_type_derives,
+                            with_docs: self.custom_types.rust_enum_with_docs,
+                            comment: self
+                                .custom_types
+                                .type_comments
+                                .get(&(ct.sql_name.clone(), ct.schema.clone()))
+                                .map(String::as_str),
                         });
                         true
                     } else {
@@ -1089,7 +1213,12 @@ impl Display for CustomTypesForTablesForDisplay<'_> {
                 }
 
                 writeln!(f, "}}\n")?;
-                rust_enum_module(f, rust_types, self.custom_types.generate_rust_enums)?;
+                rust_enum_module(
+                    f,
+                    rust_types,
+                    self.custom_types.generate_rust_enums,
+                    self.custom_types.with_docs,
+                )?;
 
                 Ok(())
             }
@@ -1102,6 +1231,8 @@ impl Display for CustomTypesForTablesForDisplay<'_> {
                     &self.custom_types.generate_rust_enums,
                     &self.custom_types.rust_type_derives,
                     &self.custom_types.enum_variants,
+                    &self.custom_types.type_comments,
+                    self.custom_types.rust_enum_with_docs,
                     &self.custom_types.sql_type_derives,
                 );
 
@@ -1128,7 +1259,7 @@ impl Display for CustomTypesForTablesForDisplay<'_> {
                         sql_name: "".into(),
                     };
                     let _ = a.rust_name();
-                    rust_enum_module(f, Vec::new(), false)?;
+                    rust_enum_module(f, Vec::new(), false, false)?;
                 }
                 unreachable!(
                     "Diesel only support a closed set of types for Sqlite. \
@@ -1149,6 +1280,7 @@ impl<'a> CustomTypesForTablesForDisplay<'a> {
     #[cfg(any(feature = "mysql", feature = "mariadb"))]
     fn mysql_like_display(&self, f: &mut Formatter<'_>) -> Result<(), fmt::Error> {
         let _ = &self.custom_types.enum_variants;
+        let _ = &self.custom_types.type_comments;
         let CustomTypesForTables {
             types_overrides_sorted,
             with_docs,
@@ -1187,6 +1319,8 @@ impl<'a> CustomTypesForTablesForDisplay<'a> {
                     tpe: custom_type,
                     variants,
                     custom_derives: &self.custom_types.rust_type_derives,
+                    with_docs: self.custom_types.rust_enum_with_docs,
+                    comment: None,
                 });
                 true
             } else {
@@ -1235,7 +1369,12 @@ impl<'a> CustomTypesForTablesForDisplay<'a> {
         }
 
         writeln!(f, "}}\n")?;
-        rust_enum_module(f, rust_types, self.custom_types.generate_rust_enums)?;
+        rust_enum_module(
+            f,
+            rust_types,
+            self.custom_types.generate_rust_enums,
+            *with_docs,
+        )?;
         Ok(())
     }
 }
@@ -1244,11 +1383,14 @@ fn rust_enum_module(
     f: &mut Formatter<'_>,
     rust_types: Vec<RustEnum<'_>>,
     generate_rust_enums: bool,
+    with_docs: bool,
 ) -> Result<(), fmt::Error> {
     if generate_rust_enums && !rust_types.is_empty() {
-        writeln!(f, "/// A module containing custom Rust type definitions")?;
-        writeln!(f, "///")?;
-        writeln!(f, "/// (Automatically generated by Diesel.)")?;
+        if with_docs {
+            writeln!(f, "/// A module containing custom Rust type definitions")?;
+            writeln!(f, "///")?;
+            writeln!(f, "/// (Automatically generated by Diesel.)")?;
+        }
         writeln!(f, "pub mod rust_types {{")?;
         let mut out = PadAdapter::new(f);
         writeln!(out, "{}", RustEnums(rust_types))?;
@@ -1266,7 +1408,11 @@ impl Display for ModuleDefinition<'_> {
             writeln!(
                 out,
                 "pub mod {} {{",
-                crate::infer_schema_internals::rust_name_for_sql_name(self.0, None)
+                crate::infer_schema_internals::rust_name_for_sql_name(
+                    self.0,
+                    crate::infer_schema_internals::IdentifierKind::Schema,
+                    None,
+                )
             )?;
             if let Some(ref custom_types_for_tables) = self.1.custom_types_for_tables {
                 write!(
@@ -1572,7 +1718,7 @@ impl<'a> Display for QueryRelationDefinition<'a> {
                 writeln!(
                     out,
                     r#"#[sql_name = {}]"#,
-                    escape_rust_string(&full_sql_name)
+                    escape_rust_string(&self.table.table_name().sql_name)
                 )?;
             }
 
@@ -1749,6 +1895,15 @@ impl<'a, 'b: 'a> Write for PadAdapter<'a, 'b> {
 }
 
 impl DocConfig {
+    #[cfg(feature = "postgres")]
+    pub fn use_database_comments(self) -> bool {
+        match self {
+            Self::DatabaseCommentsFallbackToAutoGeneratedDocComment
+            | Self::OnlyDatabaseComments => true,
+            Self::NoDocComments => false,
+        }
+    }
+
     pub const VARIANTS_STR: &'static [&'static str] = &[
         "database-comments-fallback-to-auto-generated-doc-comment",
         "only-database-comments",

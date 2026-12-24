@@ -645,7 +645,7 @@ mod tests {
     use crate::sqlite::JsonValidFlag;
     #[cfg(not(miri))] // ffi call
     use crate::test_helpers::connection;
-    use crate::test_helpers::format_error;
+    use crate::util::format_error;
     #[cfg(not(miri))] // ffi call
     use crate::{IntoSql, dsl::sql};
     use serde_json::{Value, json};

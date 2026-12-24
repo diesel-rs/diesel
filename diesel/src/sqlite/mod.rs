@@ -9,6 +9,7 @@ pub(crate) mod backend;
 pub(crate) mod connection;
 pub mod expression;
 mod function_behavior;
+pub mod pragma;
 
 pub mod query_builder;
 
@@ -32,6 +33,7 @@ pub use self::connection::SqliteValue;
 pub use self::connection::WalCheckpointMode;
 pub use self::connection::WalCheckpointOutcome;
 pub use self::connection::authorizer;
+pub use self::connection::borrowed_connection::BorrowedSqliteConnection;
 pub use self::connection::sqlite_blob::SqliteReadOnlyBlob;
 pub use self::connection::{AuthorizerContext, AuthorizerDecision};
 pub use self::connection::{CollationNeededContext, SqliteTextRep};
@@ -70,6 +72,38 @@ pub trait SqliteAggregateFunction<Args>: Default {
     /// This is called through a C FFI, as such panics do not propagate to the caller. Panics are
     /// caught and cause a return with an error value.
     fn finalize(aggregator: Option<Self>) -> Self::Output;
+}
+
+/// Trait for the implementation of a SQLite aggregate window function
+///
+/// Implementing this trait in addition to [`SqliteAggregateFunction`] lets a
+/// custom aggregate also run as a window function inside an `OVER` clause
+/// (requires SQLite 3.25.0 or newer). See the
+/// [`#[declare_sql_function]`](crate::declare_sql_function)
+/// documentation for details.
+///
+/// SQLite computes frames with an `EXCLUDE` clause through
+/// [`finalize`](SqliteAggregateFunction::finalize) instead of
+/// [`value`](Self::value), so both must return the same result for the same
+/// state.
+///
+/// Panics in `value` and `inverse` are caught at the FFI boundary and
+/// reported as query errors. The implementation must still keep the state
+/// valid (refer to [`std::panic::UnwindSafe`] for a bit more detail).
+#[diagnostic::on_unimplemented(
+    note = "implement `SqliteWindowFunction` in addition to `SqliteAggregateFunction` to register `{Self}` for a window function"
+)]
+pub trait SqliteWindowFunction<Args>: SqliteAggregateFunction<Args> {
+    /// Returns the current value of the aggregate without consuming the state.
+    ///
+    /// `aggregator` is `None` until a row of the partition has been added, and
+    /// a frame emptied by [`inverse`](Self::inverse) arrives as `Some`, so both
+    /// must yield the same result.
+    fn value(aggregator: Option<&Self>) -> Self::Output;
+
+    /// Removes the oldest row from the window, given the same arguments
+    /// [`step`](SqliteAggregateFunction::step) received when adding it.
+    fn inverse(&mut self, args: Args);
 }
 
 /// SQLite specific sql types

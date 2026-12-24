@@ -90,7 +90,7 @@ where
 #[derive(Debug, Clone, Copy, QueryId)]
 pub struct Assign<Target, Expr> {
     pub(crate) target: Target,
-    expr: Expr,
+    pub(crate) expr: Expr,
 }
 
 // A changeset is a (possibly nested) tuple of assignments, each of which sends

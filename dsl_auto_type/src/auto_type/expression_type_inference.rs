@@ -245,8 +245,8 @@ impl TypeInferrer<'_> {
                 syn::Lit::ByteStr(_) => parse_quote_spanned!(lit.span()=> &'static [u8]),
                 syn::Lit::Byte(_) => parse_quote_spanned!(lit.span()=> u8),
                 syn::Lit::Char(_) => parse_quote_spanned!(lit.span()=> char),
-                syn::Lit::Int(lit_int) => literal_type(&lit_int.token())?,
-                syn::Lit::Float(lit_float) => literal_type(&lit_float.token())?,
+                syn::Lit::Int(lit_int) => literal_type(&lit_int.token(), lit_int.suffix())?,
+                syn::Lit::Float(lit_float) => literal_type(&lit_float.token(), lit_float.suffix())?,
                 syn::Lit::Bool(_) => parse_quote_spanned!(lit.span()=> bool),
                 _ => {
                     return Err(syn::Error::new(
@@ -427,16 +427,13 @@ impl TypeInferrer<'_> {
     }
 }
 
-fn literal_type(t: &proc_macro2::Literal) -> Result<syn::Type, syn::Error> {
-    let val = t.to_string();
-    let type_suffix = &val[val
-        .find(|c: char| !c.is_ascii_digit() && c != '_')
-        .ok_or_else(|| {
-            syn::Error::new_spanned(
-                t,
-                format_args!("literals must have type suffix for auto_type, e.g. `{val}_i64`"),
-            )
-        })?..];
-    syn::parse_str(type_suffix)
+fn literal_type(t: &proc_macro2::Literal, suffix: &str) -> Result<syn::Type, syn::Error> {
+    if suffix.is_empty() {
+        return Err(syn::Error::new_spanned(
+            t,
+            format_args!("literals must have type suffix for auto_type, e.g. `{t}_i64`"),
+        ));
+    }
+    syn::parse_str(suffix)
         .map_err(|_| syn::Error::new_spanned(t, "invalid type suffix for literal"))
 }

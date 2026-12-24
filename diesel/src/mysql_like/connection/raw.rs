@@ -1,15 +1,17 @@
 #![allow(unsafe_code)] // module uses ffi
+use alloc::ffi::CString;
 use core::ffi as libc;
 use core::ffi::CStr;
 use core::ptr::{self, NonNull};
 use mysqlclient_sys as ffi;
 use std::sync::Once;
 
+use super::error_information::{MysqlLikeErrorInformation, sqlstate_from_ptr};
 use super::statement_cache::PrepareForCache;
 use super::stmt::Statement;
 use super::url::ConnectionOptions;
 use crate::mysql_like::{MysqlLikeBackend, MysqlType};
-use crate::result::{ConnectionError, ConnectionResult, QueryResult};
+use crate::result::{ConnectionError, ConnectionResult, QueryResult, SqlState};
 
 pub(super) struct RawConnection(NonNull<ffi::MYSQL>);
 
@@ -118,13 +120,33 @@ impl RawConnection {
             .into_owned()
     }
 
+    fn last_error_sqlstate(&self) -> Option<SqlState> {
+        // SAFETY: `self.0` is the live handle owned by `self`.
+        let sqlstate = unsafe { ffi::mysql_sqlstate(self.0.as_ptr()) };
+        // SAFETY: the result is null or the NUL terminated SQLSTATE stored on the
+        // handle, which no call changes while `self` is borrowed here.
+        unsafe { sqlstate_from_ptr(sqlstate) }
+    }
+
+    pub(super) fn server_info(&self) -> Option<&CStr> {
+        // SAFETY: `self.0` is the live handle owned by `self`, and the call only reads it.
+        let info = unsafe { ffi::mysql_get_server_info(self.0.as_ptr()) };
+        // SAFETY: a non-null result is the NUL-terminated version string stored on the
+        // handle, which only a reconnect, never enabled by diesel, or `mysql_close` in
+        // `Drop` replaces, so it stays valid and unchanged while `self` is borrowed.
+        (!info.is_null()).then(|| unsafe { CStr::from_ptr(info) })
+    }
+
     pub(super) fn execute(&self, query: &str) -> QueryResult<()> {
+        use crate::result::Error::InvalidCString;
+
+        let query = CString::new(query).map_err(InvalidCString)?;
         unsafe {
             // Make sure you don't use the fake one!
             ffi::mysql_real_query(
                 self.0.as_ptr(),
                 query.as_ptr() as *const libc::c_char,
-                query.len() as libc::c_ulong,
+                query.count_bytes() as libc::c_ulong,
             );
         }
         self.did_an_error_occur()?;
@@ -181,11 +203,21 @@ impl RawConnection {
         if error_message.is_empty() {
             Ok(())
         } else {
+            let error_number = self.last_error_number();
             Err(DatabaseError(
                 DatabaseErrorKind::Unknown,
-                Box::new(error_message),
+                Box::new(MysqlLikeErrorInformation {
+                    message: error_message,
+                    sqlstate: self.last_error_sqlstate(),
+                    native_code: i32::try_from(error_number).ok().filter(|&code| code != 0),
+                }),
             ))
         }
+    }
+
+    fn last_error_number(&self) -> u32 {
+        // SAFETY: `self.0` is the live handle owned by `self`.
+        unsafe { ffi::mysql_errno(self.0.as_ptr()) }
     }
 
     fn flush_pending_results(&self) -> QueryResult<()> {
@@ -218,16 +250,65 @@ impl RawConnection {
     }
 
     fn set_ssl_mode(&self, ssl_mode: mysqlclient_sys::mysql_ssl_mode) {
-        let v = ssl_mode as u32;
-        let v_ptr: *const u32 = &v;
-        let n = ptr::NonNull::new(v_ptr as *mut u32).expect("NonNull::new failed");
-        unsafe {
-            mysqlclient_sys::mysql_options(
-                self.0.as_ptr(),
-                mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_MODE,
-                n.as_ptr() as *const core::ffi::c_void,
-            )
-        };
+        #[cfg(mariadbbuild)]
+        #[allow(clippy::cast_sign_loss, reason = "these constants are not unsigned")]
+        {
+            use mysqlclient_sys::mysql_ssl_mode::{
+                SSL_MODE_PREFERRED, SSL_MODE_REQUIRED, SSL_MODE_VERIFY_CA, SSL_MODE_VERIFY_IDENTITY,
+            };
+            let falsev = mysqlclient_sys::FALSE;
+            let falsevptr: *const u32 = &(falsev as u32);
+            let falsevptractivated =
+                ptr::NonNull::new(falsevptr as *mut u32).expect("NonNull::new failed");
+            let truev = mysqlclient_sys::TRUE;
+            let truevptr: *const u32 = &(truev as u32);
+            let truevptractivated =
+                ptr::NonNull::new(truevptr as *mut u32).expect("NonNull::new failed");
+            match ssl_mode {
+                SSL_MODE_PREFERRED => unsafe {
+                    mysqlclient_sys::mysql_optionsv(
+                        self.0.as_ptr(),
+                        mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_ENFORCE,
+                        truevptractivated.as_ptr() as *const core::ffi::c_void,
+                    );
+                    mysqlclient_sys::mysql_optionsv(
+                        self.0.as_ptr(),
+                        mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_VERIFY_SERVER_CERT,
+                        falsevptractivated.as_ptr() as *const core::ffi::c_void,
+                    );
+                },
+                SSL_MODE_REQUIRED | SSL_MODE_VERIFY_CA | SSL_MODE_VERIFY_IDENTITY => {
+                    unsafe {
+                        mysqlclient_sys::mysql_optionsv(
+                            self.0.as_ptr(),
+                            mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_ENFORCE,
+                            truevptractivated.as_ptr() as *const core::ffi::c_void,
+                        );
+                    }
+                    unsafe {
+                        mysqlclient_sys::mysql_optionsv(
+                            self.0.as_ptr(),
+                            mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_VERIFY_SERVER_CERT,
+                            truevptractivated.as_ptr() as *const core::ffi::c_void,
+                        );
+                    }
+                }
+                _ => (),
+            }
+        }
+        #[cfg(not(mariadbbuild))]
+        {
+            let v = ssl_mode as u32;
+            let v_ptr: *const u32 = &v;
+            let n = ptr::NonNull::new(v_ptr as *mut u32).expect("NonNull::new failed");
+            unsafe {
+                mysqlclient_sys::mysql_options(
+                    self.0.as_ptr(),
+                    mysqlclient_sys::mysql_option::MYSQL_OPT_SSL_MODE,
+                    n.as_ptr() as *const core::ffi::c_void,
+                )
+            };
+        }
     }
 
     fn set_ssl_ca(&self, ssl_ca: &CStr) {

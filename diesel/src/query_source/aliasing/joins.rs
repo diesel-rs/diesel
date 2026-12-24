@@ -111,6 +111,7 @@ where
 }
 
 // FIXME: Remove this when overlapping marker traits are stable
+#[diagnostic::do_not_recommend]
 impl<Join, On, S, C> SelectableExpression<JoinOn<Join, On>> for AliasedField<S, C> where
     Self: SelectableExpression<Join> + AppearsOnTable<JoinOn<Join, On>>
 {
