@@ -560,6 +560,19 @@ pub fn pg_server_supports_returning_old(connection: &mut TestConnection) -> bool
         >= diesel::connection::DatabaseVersion::new(18, 0, 0)
 }
 
+/// `ON CONFLICT (...) DO SELECT` was introduced in PostgreSQL 19; on older servers
+/// the query will be rejected at execution time, so we just skip.
+///
+/// Returns `true` if the connected PostgreSQL server is version 19 or newer.
+/// On non-postgres backends this always returns `false`.
+#[cfg(feature = "postgres")]
+pub fn pg_server_supports_do_select(connection: &mut TestConnection) -> bool {
+    connection
+        .version()
+        .expect("Failed to get PostgreSQL server version")
+        >= diesel::connection::DatabaseVersion::new(19, 0, 0)
+}
+
 /// `UPDATE ... RETURNING` was introduced in Mariadb 13.0; on older servers
 /// the query will be rejected at execution time, so we just skip.
 ///
