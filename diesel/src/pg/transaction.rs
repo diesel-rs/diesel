@@ -69,7 +69,7 @@ where
     /// #       id SERIAL PRIMARY KEY,
     /// #       name TEXT NOT NULL
     /// #     )").execute(conn)?;
-    /// conn.build_transaction()
+    /// let result = conn.build_transaction()
     ///     .read_only()
     ///     .run::<_, diesel::result::Error, _>(|conn| {
     ///         let read_attempt = users.select(name).load::<String>(conn);
@@ -80,8 +80,10 @@ where
     ///             .execute(conn);
     ///         assert!(write_attempt.is_err());
     ///
-    ///         Ok(())
-    ///     })?;
+    ///         // The failed write aborted the transaction, so it can't commit
+    ///         write_attempt
+    ///     });
+    /// assert!(result.is_err());
     /// #     sql_query("DROP TABLE users_for_read_only").execute(conn)?;
     /// #     Ok(())
     /// # }
