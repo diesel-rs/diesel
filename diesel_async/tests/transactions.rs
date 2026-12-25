@@ -268,3 +268,107 @@ async fn read_only_transaction_error_kind() {
 
     assert_matches!(err, Error::DatabaseError(kind, _) if kind == diesel::result::DatabaseErrorKind::ReadOnlyTransaction);
 }
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn commit_after_ignored_error_does_not_report_success() {
+    use diesel_async::AsyncConnection;
+    use diesel_async::RunQueryDsl;
+
+    let mut conn = super::connection_without_transaction().await;
+    diesel::sql_query("DROP TABLE IF EXISTS async_commit_rollback_repro")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    diesel::sql_query("CREATE TABLE async_commit_rollback_repro (id INTEGER PRIMARY KEY)")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+
+    let result = conn
+        .transaction::<_, diesel::result::Error, _>(async |conn| {
+            diesel::sql_query("INSERT INTO async_commit_rollback_repro VALUES (1)")
+                .execute(conn)
+                .await?;
+            let _ = diesel::sql_query("SELECT 1/0").execute(conn).await;
+            Ok(())
+        })
+        .await;
+
+    assert!(
+        matches!(
+            result,
+            Err(diesel::result::Error::TransactionRolledBackByDatabase)
+        ),
+        "COMMIT of an aborted PostgreSQL transaction must not report success, got {result:?}"
+    );
+
+    let remaining: i64 = diesel::sql_query("SELECT COUNT(*) FROM async_commit_rollback_repro")
+        .get_result::<CountRow>(&mut conn)
+        .await
+        .unwrap()
+        .count;
+    assert_eq!(0, remaining);
+
+    diesel::sql_query("INSERT INTO async_commit_rollback_repro VALUES (2)")
+        .execute(&mut conn)
+        .await
+        .expect("connection must stay usable after the aborted commit");
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn nested_transaction_recovers_after_ignored_error() {
+    use diesel_async::AsyncConnection;
+    use diesel_async::RunQueryDsl;
+
+    let mut conn = super::connection_without_transaction().await;
+    diesel::sql_query("DROP TABLE IF EXISTS async_commit_rollback_savepoint")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    diesel::sql_query("CREATE TABLE async_commit_rollback_savepoint (id INTEGER PRIMARY KEY)")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+
+    let result = conn
+        .transaction::<_, diesel::result::Error, _>(async |conn| {
+            diesel::sql_query("INSERT INTO async_commit_rollback_savepoint VALUES (1)")
+                .execute(conn)
+                .await?;
+            let inner = conn
+                .transaction::<_, diesel::result::Error, _>(async |conn| {
+                    diesel::sql_query("INSERT INTO async_commit_rollback_savepoint VALUES (2)")
+                        .execute(conn)
+                        .await?;
+                    diesel::sql_query("SELECT 1/0").execute(conn).await?;
+                    Ok(())
+                })
+                .await;
+            assert!(inner.is_err(), "inner transaction must fail, got {inner:?}");
+            diesel::sql_query("INSERT INTO async_commit_rollback_savepoint VALUES (3)")
+                .execute(conn)
+                .await?;
+            Ok(())
+        })
+        .await;
+
+    assert!(
+        result.is_ok(),
+        "ROLLBACK TO SAVEPOINT must recover the outer transaction, got {result:?}"
+    );
+    let remaining: i64 = diesel::sql_query("SELECT COUNT(*) FROM async_commit_rollback_savepoint")
+        .get_result::<CountRow>(&mut conn)
+        .await
+        .unwrap()
+        .count;
+    assert_eq!(2, remaining);
+}
+
+#[cfg(feature = "postgres")]
+#[derive(diesel::QueryableByName)]
+struct CountRow {
+    #[diesel(sql_type = diesel::sql_types::BigInt, column_name = "count")]
+    count: i64,
+}

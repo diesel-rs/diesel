@@ -508,6 +508,15 @@ impl RawResult {
         }
     }
 
+    pub(super) fn command_status(&self) -> &CStr {
+        unsafe {
+            // SAFETY:
+            // We have a unique not null pointer here
+            let status_ptr = PQcmdStatus(self.0.as_ptr());
+            CStr::from_ptr(status_ptr)
+        }
+    }
+
     pub(super) fn get_bytes(&self, row_idx: i32, col_idx: i32) -> &[u8] {
         unsafe {
             // SAFETY:

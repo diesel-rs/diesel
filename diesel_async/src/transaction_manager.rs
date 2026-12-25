@@ -395,6 +395,14 @@ where
         let depth = transaction_state
             .transaction_depth()
             .expect("We know that we are in a transaction here");
+        let requires_rollback = transaction_state
+            .in_transaction
+            .as_ref()
+            .is_some_and(|in_transaction| in_transaction.requires_rollback_maybe_up_to_top_level);
+        if committing_top_level && requires_rollback {
+            Self::rollback_transaction(conn).await?;
+            return Err(Error::TransactionRolledBackByDatabase);
+        }
         conn.instrumentation()
             .on_connection_event(InstrumentationEvent::commit_transaction(depth));
 

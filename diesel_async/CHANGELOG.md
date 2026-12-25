@@ -14,6 +14,7 @@ for Rust libraries in [RFC #1105](https://github.com/rust-lang/rfcs/blob/master/
 * Report the SQLSTATE of a PostgreSQL error through `DatabaseErrorInformation::sqlstate`
 * Reject a cached prepared statement whose number of bind parameters differs from the query's on PostgreSQL, MySQL and MariaDB connections
 * `get_result()` now consumes the full result stream before returning the first row, so errors reported after that row, including implicit commit failures, reach the caller.
+* `AsyncPgConnection` now returns an error when `COMMIT` would succeed after PostgreSQL aborted the transaction, instead of reporting that the writes were committed.
 
 ## [0.9.2] - 2026-06-19
 

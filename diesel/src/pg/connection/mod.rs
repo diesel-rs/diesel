@@ -31,6 +31,16 @@ use super::query_builder::copy::{CopyFromExpression, CopyTarget, CopyToCommand};
 
 pub(super) use self::result::PgResult;
 
+fn is_commit_sql(query: &str) -> bool {
+    let query = query.trim().trim_end_matches(';').trim();
+    query.eq_ignore_ascii_case("COMMIT")
+        || query.eq_ignore_ascii_case("COMMIT TRANSACTION")
+        || query.eq_ignore_ascii_case("COMMIT WORK")
+        || query.eq_ignore_ascii_case("END")
+        || query.eq_ignore_ascii_case("END TRANSACTION")
+        || query.eq_ignore_ascii_case("END WORK")
+}
+
 /// The connection string expected by `PgConnection::establish`
 /// should be a PostgreSQL connection string, as documented at
 /// <https://www.postgresql.org/docs/9.4/static/libpq-connect.html#LIBPQ-CONNSTRING>
@@ -165,6 +175,23 @@ impl SimpleConnection for PgConnection {
                         true,
                         r,
                     )
+                })
+                .and_then(|r| {
+                    // PostgreSQL answers COMMIT of an aborted transaction with
+                    // CommandComplete("ROLLBACK") and no error. Treat that as a
+                    // failed commit so callers cannot observe a successful
+                    // transaction whose writes were discarded.
+                    if is_commit_sql(query) && r.command_status()? == "ROLLBACK" {
+                        Err(Error::DatabaseError(
+                            crate::result::DatabaseErrorKind::Unknown,
+                            Box::new(
+                                "COMMIT rolled back because the transaction was aborted"
+                                    .to_string(),
+                            ),
+                        ))
+                    } else {
+                        Ok(r)
+                    }
                 })
             }),
             &mut self.connection_and_transaction_manager,
