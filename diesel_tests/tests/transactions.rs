@@ -260,6 +260,24 @@ fn nested_transaction_recovers_after_statement_error() {
 
 #[diesel_test_helper::test]
 #[cfg(feature = "postgres")]
+fn recovered_transaction_commits() {
+    let conn = &mut connection_without_transaction();
+    let test_name = "recovered_transaction_commits";
+    setup_temporary_test_table(conn, test_name);
+
+    conn.transaction::<_, Error, _>(|conn| {
+        diesel::sql_query(format!("INSERT INTO {test_name} DEFAULT VALUES")).execute(conn)?;
+        diesel::sql_query("SAVEPOINT s").execute(conn)?;
+        diesel::sql_query("SELECT 1/0").execute(conn).unwrap_err();
+        diesel::sql_query("ROLLBACK TO s").execute(conn)?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(1, count_test_table(conn, test_name));
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
 fn deferred_constraint_failure_on_commit_is_reported() {
     let conn = &mut connection_without_transaction();
     diesel::sql_query("DROP TABLE IF EXISTS deferred_commit_child")

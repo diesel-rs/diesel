@@ -558,16 +558,6 @@ where
             Self::rollback_transaction(conn)?;
             return Err(Error::TransactionRolledBackByDatabase);
         }
-        let requires_rollback = transaction_state
-            .in_transaction
-            .as_ref()
-            .is_some_and(|in_transaction| in_transaction.requires_rollback_maybe_up_to_top_level);
-        if committing_top_level && requires_rollback {
-            // PostgreSQL abort: COMMIT would answer ROLLBACK and libpq would
-            // report success. Roll back here and surface the failure.
-            Self::rollback_transaction(conn)?;
-            return Err(Error::TransactionRolledBackByDatabase);
-        }
         conn.instrumentation().on_connection_event(
             super::instrumentation::InstrumentationEvent::CommitTransaction { depth },
         );

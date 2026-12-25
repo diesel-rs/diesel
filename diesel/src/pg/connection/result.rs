@@ -107,13 +107,6 @@ impl PgResult {
         }
     }
 
-    pub(super) fn command_status(&self) -> QueryResult<&str> {
-        self.internal_result
-            .command_status()
-            .to_str()
-            .map_err(|e| Error::DeserializationError(Box::new(e)))
-    }
-
     pub(super) fn num_rows(&self) -> usize {
         self.row_count.try_into().expect(
             "Diesel expects to run on a >= 32 bit OS \

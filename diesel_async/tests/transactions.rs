@@ -372,3 +372,65 @@ struct CountRow {
     #[diesel(sql_type = diesel::sql_types::BigInt, column_name = "count")]
     count: i64,
 }
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn recovered_transaction_commits() {
+    use diesel_async::{AsyncConnection, RunQueryDsl, SimpleAsyncConnection};
+
+    let mut conn = super::connection_without_transaction().await;
+    conn.batch_execute("CREATE TEMPORARY TABLE recovered_transaction (id INTEGER PRIMARY KEY)")
+        .await
+        .unwrap();
+
+    for (id, rollback) in ["ROLLBACK TO SAVEPOINT s", "ROLLBACK TO s"]
+        .into_iter()
+        .enumerate()
+    {
+        conn.transaction::<_, diesel::result::Error, _>(async |conn| {
+            diesel::sql_query(format!("INSERT INTO recovered_transaction VALUES ({id})"))
+                .execute(conn)
+                .await?;
+            diesel::sql_query("SAVEPOINT s").execute(conn).await?;
+            diesel::sql_query("SELECT 1/0")
+                .execute(conn)
+                .await
+                .unwrap_err();
+            diesel::sql_query(rollback).execute(conn).await?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
+    let count = diesel::sql_query("SELECT COUNT(*) FROM recovered_transaction")
+        .get_result::<CountRow>(&mut conn)
+        .await
+        .unwrap()
+        .count;
+    assert_eq!(2, count);
+}
+
+#[cfg(feature = "postgres")]
+#[tokio::test]
+async fn error_before_transaction_does_not_affect_commit() {
+    use diesel_async::{AsyncConnection, RunQueryDsl};
+
+    let mut conn = super::connection_without_transaction().await;
+    diesel::sql_query("SELECT 1/0")
+        .execute(&mut conn)
+        .await
+        .unwrap_err();
+
+    conn.build_transaction()
+        .serializable()
+        .run::<_, diesel::result::Error, _>(async |conn| {
+            diesel::sql_query("SELECT 1").execute(conn).await?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    conn.transaction::<_, diesel::result::Error, _>(async |_| Ok(()))
+        .await
+        .unwrap();
+}

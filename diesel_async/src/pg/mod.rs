@@ -33,7 +33,6 @@ use futures_util::{FutureExt, StreamExt};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 use tokio_postgres::Statement;
 use tokio_postgres::types::ToSql;
@@ -47,46 +46,6 @@ mod serialize;
 mod transaction_builder;
 
 const FAKE_OID: u32 = 0;
-
-fn is_commit_sql(query: &str) -> bool {
-    let query = query.trim().trim_end_matches(';').trim();
-    query.eq_ignore_ascii_case("COMMIT")
-        || query.eq_ignore_ascii_case("COMMIT TRANSACTION")
-        || query.eq_ignore_ascii_case("COMMIT WORK")
-        || query.eq_ignore_ascii_case("END")
-        || query.eq_ignore_ascii_case("END TRANSACTION")
-        || query.eq_ignore_ascii_case("END WORK")
-}
-
-fn is_transaction_end_sql(query: &str) -> bool {
-    let query = query.trim().trim_end_matches(';').trim();
-    is_commit_sql(query)
-        || query.eq_ignore_ascii_case("ROLLBACK")
-        || query.eq_ignore_ascii_case("ROLLBACK TRANSACTION")
-        || query.eq_ignore_ascii_case("ROLLBACK WORK")
-        || query.eq_ignore_ascii_case("BEGIN")
-}
-
-fn is_rollback_to_savepoint_sql(query: &str) -> bool {
-    let query = query.trim().trim_end_matches(';').trim();
-    query
-        .get(..21)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ROLLBACK TO SAVEPOINT"))
-}
-
-fn mark_aborted_stream(
-    stream: BoxStream<'static, QueryResult<PgRow>>,
-    aborted: Arc<AtomicBool>,
-) -> BoxStream<'static, QueryResult<PgRow>> {
-    stream
-        .map(move |row| {
-            if row.is_err() {
-                aborted.store(true, Ordering::SeqCst);
-            }
-            row
-        })
-        .boxed()
-}
 
 /// A connection to a PostgreSQL database.
 ///
@@ -211,7 +170,6 @@ pub struct AsyncPgConnection {
     conn: tokio_postgres::Client,
     stmt_cache: Mutex<StatementCache<diesel::pg::Pg, StatementHelper<Statement>>>,
     transaction_state: Mutex<AnsiTransactionManager>,
-    transaction_aborted: Arc<AtomicBool>,
     metadata_cache: Mutex<PgMetadataCache>,
     connection_future: Option<broadcast::Receiver<Arc<tokio_postgres::Error>>>,
     notification_rx: Option<mpsc::UnboundedReceiver<QueryResult<diesel::pg::PgNotification>>>,
@@ -231,39 +189,33 @@ impl SimpleAsyncConnection for &AsyncPgConnection {
         self.record_instrumentation(InstrumentationEvent::start_query(&StrQueryHelper::new(
             query,
         )));
+        let is_commit = query == "COMMIT" && self.transaction_state.lock().await.is_commit;
         let connection_future = self.connection_future.as_ref().map(|rx| rx.resubscribe());
         let batch_execute = self
             .conn
-            .batch_execute(query)
+            // PostgreSQL answers `COMMIT` in an aborted transaction with a rollback and
+            // no error. Any other statement fails there, so send one along.
+            .batch_execute(if is_commit { "SELECT 1; COMMIT" } else { query })
             .map_err(ErrorHelper)
             .map_err(Into::into);
 
-        let r = if is_commit_sql(query) && self.transaction_aborted.load(Ordering::SeqCst) {
-            let mut transaction_manager = self.transaction_state.lock().await;
-            transaction_manager
-                .status
-                .set_requires_rollback_maybe_up_to_top_level(true);
-            Err(Error::TransactionRolledBackByDatabase)
-        } else {
-            drive_future(connection_future, batch_execute).await
-        };
+        let r = drive_future(connection_future, batch_execute).await;
         let r = {
             let mut transaction_manager = self.transaction_state.lock().await;
-            let r = update_transaction_manager_status(r, &mut transaction_manager);
-            if r.is_ok() && is_rollback_to_savepoint_sql(query) {
-                // PostgreSQL recovers the outer transaction after ROLLBACK TO SAVEPOINT.
-                // Keep that recovery visible to the later top-level COMMIT check.
-                transaction_manager
-                    .status
-                    .set_requires_rollback_maybe_up_to_top_level(false);
+            match r {
+                Err(Error::DatabaseError(_, info))
+                    if is_commit
+                        && info.sqlstate()
+                            == Some(diesel::pg::sql_state::IN_FAILED_SQL_TRANSACTION) =>
+                {
+                    transaction_manager
+                        .status
+                        .set_requires_rollback_maybe_up_to_top_level(true);
+                    Err(Error::TransactionRolledBackByDatabase)
+                }
+                r => update_transaction_manager_status(r, &mut transaction_manager),
             }
-            r
         };
-        if r.is_ok() && (is_transaction_end_sql(query) || is_rollback_to_savepoint_sql(query)) {
-            self.transaction_aborted.store(false, Ordering::SeqCst);
-        } else if r.is_err() && !is_commit_sql(query) {
-            self.transaction_aborted.store(true, Ordering::SeqCst);
-        }
         self.record_instrumentation(InstrumentationEvent::finish_query(
             &StrQueryHelper::new(query),
             r.as_ref().err(),
@@ -287,12 +239,8 @@ impl AsyncConnectionCore for AsyncPgConnection {
     {
         let query = source.as_query();
         let load_future = self.with_prepared_statement(query, load_prepared);
-        let aborted = self.transaction_aborted.clone();
 
-        self.run_with_connection_future(async move {
-            let stream = load_future.await?;
-            Ok(mark_aborted_stream(stream, aborted))
-        })
+        self.run_with_connection_future(load_future)
     }
 
     fn execute_returning_count<'conn, 'query, T>(
@@ -323,12 +271,8 @@ impl<'a> AsyncConnectionCore for &'a AsyncPgConnection {
     {
         let query = source.as_query();
         let load_future = self.with_prepared_statement(query, load_prepared);
-        let aborted = self.transaction_aborted.clone();
 
-        self.run_with_connection_future(async move {
-            let stream = load_future.await?;
-            Ok(mark_aborted_stream(stream, aborted))
-        })
+        self.run_with_connection_future(load_future)
     }
 
     fn execute_returning_count<'conn, 'query, T>(
@@ -444,12 +388,10 @@ fn update_transaction_manager_status<T>(
     query_result: QueryResult<T>,
     transaction_manager: &mut AnsiTransactionManager,
 ) -> QueryResult<T> {
-    if let Err(diesel::result::Error::DatabaseError(_, _)) = query_result
+    if let Err(diesel::result::Error::DatabaseError(DatabaseErrorKind::SerializationFailure, _)) =
+        query_result
         && !transaction_manager.is_commit
     {
-        // PostgreSQL abort the whole transaction on any error. A later COMMIT
-        // is answered with ROLLBACK and no error, so the transaction manager
-        // must refuse to treat that COMMIT as success.
         transaction_manager
             .status
             .set_requires_rollback_maybe_up_to_top_level(true);
@@ -583,7 +525,6 @@ impl AsyncPgConnection {
             conn,
             stmt_cache: Mutex::new(StatementCache::new()),
             transaction_state: Mutex::new(AnsiTransactionManager::default()),
-            transaction_aborted: Arc::new(AtomicBool::new(false)),
             metadata_cache: Mutex::new(PgMetadataCache::new()),
             connection_future,
             notification_rx,
@@ -672,7 +613,6 @@ impl AsyncPgConnection {
         let stmt_cache = &self.stmt_cache;
         let metadata_cache = &self.metadata_cache;
         let tm = &self.transaction_state;
-        let transaction_aborted = self.transaction_aborted.clone();
         let instrumentation = self.instrumentation.clone();
         let BindData {
             collect_bind_result,
@@ -779,9 +719,6 @@ impl AsyncPgConnection {
             let res = res.await;
             let mut tm = tm.lock().await;
             let r = update_transaction_manager_status(res, &mut tm);
-            if matches!(r, Err(Error::DatabaseError(_, _))) {
-                transaction_aborted.store(true, Ordering::SeqCst);
-            }
             instrumentation
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
