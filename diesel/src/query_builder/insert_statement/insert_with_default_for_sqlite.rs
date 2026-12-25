@@ -546,19 +546,16 @@ where
                 let stmt =
                     InsertStatement::new(query.target, record, query.operator, query.returning);
 
-                let result = stmt
-                    .internal_load(conn)?
-                    .next()
-                    .ok_or(crate::result::Error::NotFound)?;
-
-                match &result {
-                    Ok(_) | Err(crate::result::Error::DeserializationError(_)) => {
-                        results.push(result)
-                    }
-                    Err(_) => {
-                        result?;
-                    }
-                };
+                for result in stmt.internal_load(conn)? {
+                    match &result {
+                        Ok(_) | Err(crate::result::Error::DeserializationError(_)) => {
+                            results.push(result)
+                        }
+                        Err(_) => {
+                            result?;
+                        }
+                    };
+                }
             }
 
             Ok(results.into_iter())
@@ -615,19 +612,16 @@ where
                     into_clause: query.into_clause,
                 };
 
-                let result = stmt
-                    .internal_load(conn)?
-                    .next()
-                    .ok_or(crate::result::Error::NotFound)?;
-
-                match &result {
-                    Ok(_) | Err(crate::result::Error::DeserializationError(_)) => {
-                        results.push(result)
-                    }
-                    Err(_) => {
-                        result?;
-                    }
-                };
+                for result in stmt.internal_load(conn)? {
+                    match &result {
+                        Ok(_) | Err(crate::result::Error::DeserializationError(_)) => {
+                            results.push(result)
+                        }
+                        Err(_) => {
+                            result?;
+                        }
+                    };
+                }
             }
 
             Ok(results.into_iter())
