@@ -2012,10 +2012,15 @@ pub trait RunQueryDsl<Conn>: Sized {
     where
         Self: LoadQuery<'query, Conn, U>,
     {
-        match self.internal_load(conn)?.next() {
-            Some(v) => v,
-            None => Err(crate::result::Error::NotFound),
+        let mut rows = self.internal_load(conn)?;
+        let result = match rows.next() {
+            Some(v) => v?,
+            None => return Err(crate::result::Error::NotFound),
+        };
+        for row in rows {
+            row?;
         }
+        Ok(result)
     }
 
     /// Runs the command, returning an `Vec` with the affected rows.
