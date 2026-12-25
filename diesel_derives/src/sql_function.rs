@@ -1018,11 +1018,19 @@ fn generate_tokens_for_aggregate_functions(
     return_type: &syn::Type,
     sql_name: &str,
 ) -> TokenStream {
+    let non_aggregate_args = (!arg_name.is_empty()).then(|| {
+        quote! {
+            where
+                #(#arg_name: diesel::expression::NonAggregate,)*
+        }
+    });
+
     tokens = quote! {
         #tokens
 
         impl #impl_generics_internal ValidGrouping<__DieselInternal>
             for #fn_name #ty_generics
+        #non_aggregate_args
         {
             type IsAggregate = diesel::expression::is_aggregate::Yes;
         }
