@@ -21,6 +21,7 @@ Increasing the minimal supported Rust version will always be coupled at least wi
 
 ### Fixed
 
+* `get_result` now drives the query to completion before returning its first row, so SQLite `INSERT ... RETURNING` reports commit-time errors instead of returning a rolled-back row
 * `table!` now reports a compile error instead of panicking when the table has no columns
 * `#[diesel::dsl::auto_type]` no longer panics on raw identifiers (`r#as`) or on a tuple pattern whose initializer has a different number of elements, and now accepts float and hex literal suffixes like `1.5_f64` and `0xFF_u8`
 * Fixed SQLite WAL automatic checkpointing staying disabled after a WAL hook registered inside a WAL callback is freed when the callback returns; the hook reset now restores the default threshold of 1000 pages, like `SqliteConnection::remove_wal_hook` does
