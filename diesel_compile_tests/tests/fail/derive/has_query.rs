@@ -23,13 +23,13 @@ struct User1 {
 }
 
 #[derive(HasQuery)]
-//~^ ERROR: the trait bound `SelectStatement<FromClause<table>>: SelectDsl<_>` is not satisfied
+//~^ ERROR: cannot find type `name` in module `posts`
+//~| ERROR: cannot find value `name` in module `posts`
+//~| ERROR: the trait bound `SelectStatement<FromClause<table>>: SelectDsl<_>` is not satisfied
 #[diesel(table_name = posts)]
 struct UserMixedUp {
     id: i32,
     name: String,
-    //~^ ERROR: cannot find type `name` in module `posts`
-    //~| ERROR: cannot find value `name` in module `posts`
 }
 
 #[derive(HasQuery)]

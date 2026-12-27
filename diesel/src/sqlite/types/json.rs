@@ -1807,6 +1807,22 @@ mod tests {
     ))]
     const RECURSION_DEPTH: usize = 10;
 
+    /// Drops a deeply nested value without recursion.
+    ///
+    /// `serde_json::Value` is dropped recursively, which overflows the default
+    /// 2 MiB test thread stack for `RECURSION_DEPTH` levels in some builds
+    /// (for example unoptimized builds with AddressSanitizer).
+    fn drop_iteratively(value: serde_json::Value) {
+        let mut stack = vec![value];
+        while let Some(value) = stack.pop() {
+            match value {
+                serde_json::Value::Array(values) => stack.extend(values),
+                serde_json::Value::Object(map) => stack.extend(map.into_iter().map(|(_, v)| v)),
+                _ => {}
+            }
+        }
+    }
+
     #[diesel_test_helper::test]
     fn guard_against_stackoverflow_array() {
         let mut value = serde_json::Value::Number(42.into());
@@ -1822,6 +1838,9 @@ mod tests {
         let mut buffer = Vec::new();
         write_jsonb_value(&res, &mut buffer).unwrap();
         assert_eq!(expected_buffer, buffer);
+
+        drop_iteratively(value);
+        drop_iteratively(res);
     }
 
     #[diesel_test_helper::test]
@@ -1843,6 +1862,9 @@ mod tests {
         let mut buffer = Vec::new();
         write_jsonb_value(&res, &mut buffer).unwrap();
         assert_eq!(expected_buffer, buffer);
+
+        drop_iteratively(value);
+        drop_iteratively(res);
     }
 
     #[diesel_test_helper::test]
@@ -1871,6 +1893,9 @@ mod tests {
         let mut buffer = Vec::new();
         write_jsonb_value(&res, &mut buffer).unwrap();
         assert_eq!(expected_buffer, buffer);
+
+        drop_iteratively(value);
+        drop_iteratively(res);
     }
 
     #[diesel_test_helper::test]
