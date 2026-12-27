@@ -285,7 +285,6 @@ impl AsyncConnection for AsyncPgConnection {
             .await
             .map_err(ErrorHelper)?;
 
-        let reported_parameters = ReportedParameters::from_connection(&connection);
         let (error_rx, notification_rx, shutdown_tx) = drive_connection(connection);
 
         let r = Self::setup(
@@ -294,7 +293,7 @@ impl AsyncConnection for AsyncPgConnection {
             Some(notification_rx),
             Some(shutdown_tx),
             Arc::clone(&instrumentation),
-            reported_parameters,
+            ReportedParameters::default(),
         )
         .await;
 
@@ -465,11 +464,6 @@ impl AsyncPgConnection {
     }
 
     /// Construct a new `AsyncPgConnection` instance from an existing [`tokio_postgres::Client`]
-    ///
-    /// This function cannot see the settings the server reported at startup, so it always
-    /// sends `SET TIME ZONE 'UTC'` and `SET CLIENT_ENCODING TO 'UTF8'`. Use
-    /// [`AsyncPgConnection::try_from_client_and_connection`] to skip each statement whose
-    /// setting the server already reports.
     pub async fn try_from(conn: tokio_postgres::Client) -> ConnectionResult<Self> {
         Self::setup(
             conn,
@@ -493,7 +487,48 @@ impl AsyncPgConnection {
     where
         S: tokio_postgres::tls::TlsStream + Unpin + Send + 'static,
     {
+        Self::setup_with_connection(client, conn, ReportedParameters::default()).await
+    }
+
+    /// Constructs a new `AsyncPgConnection` from an existing [`tokio_postgres::Client`] and
+    /// [`tokio_postgres::Connection`], trusting the settings the server reports
+    ///
+    /// Diesel requires the `UTC` time zone and the `UTF8` client encoding. All other ways to
+    /// construct an `AsyncPgConnection` always send `SET TIME ZONE 'UTC'` and
+    /// `SET CLIENT_ENCODING TO 'UTF8'`. This function skips each statement whose value the server
+    /// already reported while connecting. This allows connection poolers like AWS RDS Proxy, which
+    /// pin a client to a single database connection after a `SET`, to share the connection.
+    ///
+    /// The reported values only describe the server that answered while connecting. By calling
+    /// this function you confirm that every database connection the pooler can forward to uses
+    /// `UTC` and `UTF8`. Otherwise queries may return wrong date and time values. Set the time zone
+    /// on the database or role to make sure of that, for example with
+    /// `ALTER DATABASE <name> SET timezone TO 'UTC'`. Without such a setting the connection also
+    /// follows later changes to the server configuration, for example after `ALTER SYSTEM` and a
+    /// configuration reload.
+    ///
+    /// Call this function from [`ManagerConfig::custom_setup`] to use it with a connection pool.
+    ///
+    /// [`ManagerConfig::custom_setup`]: crate::pooled_connection::ManagerConfig::custom_setup
+    pub async fn try_from_client_and_connection_trusting_server_settings<S>(
+        client: tokio_postgres::Client,
+        conn: tokio_postgres::Connection<tokio_postgres::Socket, S>,
+    ) -> ConnectionResult<Self>
+    where
+        S: tokio_postgres::tls::TlsStream + Unpin + Send + 'static,
+    {
         let reported_parameters = ReportedParameters::from_connection(&conn);
+        Self::setup_with_connection(client, conn, reported_parameters).await
+    }
+
+    async fn setup_with_connection<S>(
+        client: tokio_postgres::Client,
+        conn: tokio_postgres::Connection<tokio_postgres::Socket, S>,
+        reported_parameters: ReportedParameters,
+    ) -> ConnectionResult<Self>
+    where
+        S: tokio_postgres::tls::TlsStream + Unpin + Send + 'static,
+    {
         let (error_rx, notification_rx, shutdown_tx) = drive_connection(conn);
 
         Self::setup(
@@ -1297,11 +1332,27 @@ mod tests {
         .unwrap()
     }
 
+    async fn connect(
+        options: &str,
+    ) -> (
+        tokio_postgres::Client,
+        tokio_postgres::Connection<tokio_postgres::Socket, tokio_postgres::tls::NoTlsStream>,
+    ) {
+        tokio_postgres::connect(&database_url_with_options(options), tokio_postgres::NoTls)
+            .await
+            .unwrap()
+    }
+
     #[tokio::test]
-    async fn establish_skips_set_statements_for_settings_the_server_reports() {
+    async fn trusting_server_settings_skips_set_statements_for_settings_the_server_reports() {
         for time_zone in ["UTC", "Etc/UTC"] {
-            let url = database_url_with_options(&format!("-c TimeZone={time_zone}"));
-            let conn = &mut AsyncPgConnection::establish(&url).await.unwrap();
+            let (client, connection) = connect(&format!("-c TimeZone={time_zone}")).await;
+            let conn =
+                &mut AsyncPgConnection::try_from_client_and_connection_trusting_server_settings(
+                    client, connection,
+                )
+                .await
+                .unwrap();
 
             assert_eq!(
                 setting(conn, "TimeZone").await,
@@ -1315,9 +1366,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn establish_sets_utc_if_the_server_reports_another_time_zone() {
-        let url = database_url_with_options("-c TimeZone=Europe/Berlin");
-        let conn = &mut AsyncPgConnection::establish(&url).await.unwrap();
+    async fn trusting_server_settings_sets_utc_if_the_server_reports_another_time_zone() {
+        let (client, connection) = connect("-c TimeZone=Europe/Berlin").await;
+        let conn = &mut AsyncPgConnection::try_from_client_and_connection_trusting_server_settings(
+            client, connection,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(
             setting(conn, "TimeZone").await,
@@ -1326,41 +1381,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn try_from_client_and_connection_skips_set_statements_for_settings_the_server_reports() {
-        let url = database_url_with_options("-c TimeZone=UTC");
-        let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-            .await
-            .unwrap();
-        let conn = &mut AsyncPgConnection::try_from_client_and_connection(client, connection)
+    async fn default_constructors_set_utc_and_utf8_even_if_the_server_reports_them() {
+        let options = "-c TimeZone=UTC";
+
+        let established = AsyncPgConnection::establish(&database_url_with_options(options))
             .await
             .unwrap();
 
-        assert_eq!(
-            setting(conn, "TimeZone").await,
-            ("UTC".to_owned(), "client".to_owned())
-        );
-        assert_eq!(
-            setting(conn, "client_encoding").await,
-            ("UTF8".to_owned(), "client".to_owned())
-        );
-    }
+        let (client, connection) = connect(options).await;
+        let from_client_and_connection =
+            AsyncPgConnection::try_from_client_and_connection(client, connection)
+                .await
+                .unwrap();
 
-    #[tokio::test]
-    async fn try_from_sets_utc_and_utf8_without_the_reported_settings() {
-        let url = database_url_with_options("-c TimeZone=UTC");
-        let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-            .await
-            .unwrap();
+        let (client, connection) = connect(options).await;
         tokio::spawn(connection);
-        let conn = &mut AsyncPgConnection::try_from(client).await.unwrap();
+        let from_client = AsyncPgConnection::try_from(client).await.unwrap();
 
-        assert_eq!(
-            setting(conn, "TimeZone").await,
-            ("UTC".to_owned(), "session".to_owned())
-        );
-        assert_eq!(
-            setting(conn, "client_encoding").await,
-            ("UTF8".to_owned(), "session".to_owned())
-        );
+        for mut conn in [established, from_client_and_connection, from_client] {
+            assert_eq!(
+                setting(&mut conn, "TimeZone").await,
+                ("UTC".to_owned(), "session".to_owned())
+            );
+            assert_eq!(
+                setting(&mut conn, "client_encoding").await,
+                ("UTF8".to_owned(), "session".to_owned())
+            );
+        }
     }
 }
