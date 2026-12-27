@@ -493,23 +493,12 @@ impl AsyncPgConnection {
     /// Constructs a new `AsyncPgConnection` from an existing [`tokio_postgres::Client`] and
     /// [`tokio_postgres::Connection`], trusting the settings the server reports
     ///
-    /// Diesel requires the `UTC` time zone and the `UTF8` client encoding. All other ways to
-    /// construct an `AsyncPgConnection` always send `SET TIME ZONE 'UTC'` and
-    /// `SET CLIENT_ENCODING TO 'UTF8'`. This function skips each statement whose value the server
-    /// already reported while connecting. This allows connection poolers like AWS RDS Proxy, which
-    /// pin a client to a single database connection after a `SET`, to share the connection.
+    /// This function skips `SET TIME ZONE 'UTC'` and `SET CLIENT_ENCODING TO 'UTF8'` if the server
+    /// already reports that value, so connection poolers like AWS RDS Proxy can share the connection.
     ///
-    /// The reported values only describe the server that answered while connecting. By calling
-    /// this function you confirm that every database connection the pooler can forward to uses
-    /// `UTC` and `UTF8`. Otherwise queries may return wrong date and time values. Set the time zone
-    /// on the database or role to make sure of that, for example with
-    /// `ALTER DATABASE <name> SET timezone TO 'UTC'`. Without such a setting the connection also
-    /// follows later changes to the server configuration, for example after `ALTER SYSTEM` and a
-    /// configuration reload.
-    ///
-    /// Call this function from [`ManagerConfig::custom_setup`] to use it with a connection pool.
-    ///
-    /// [`ManagerConfig::custom_setup`]: crate::pooled_connection::ManagerConfig::custom_setup
+    /// The caller needs to make sure that every database connection the pooler can forward to uses
+    /// these values, for example with `ALTER DATABASE <name> SET timezone TO 'UTC'`. Otherwise
+    /// queries may return wrong date and time values.
     pub async fn try_from_client_and_connection_trusting_server_settings<S>(
         client: tokio_postgres::Client,
         conn: tokio_postgres::Connection<tokio_postgres::Socket, S>,
