@@ -26,7 +26,6 @@ fn main() {
         .returning(old(name))
         //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<_, table>`
         .get_result::<String>(&mut connection)
-        //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<_, table>`
         .unwrap();
 
     // DELETE: `old(col)` is pointless because all columns already refer to the
@@ -35,7 +34,6 @@ fn main() {
         .returning(old(name))
         //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<DeleteStmt, table>`
         .get_result::<String>(&mut connection)
-        //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<DeleteStmt, table>`
         .unwrap();
 
     // INSERT ... ON CONFLICT DO NOTHING: conflicting rows are never returned,
@@ -47,6 +45,5 @@ fn main() {
         .returning(old(name))
         //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<_, table>`
         .get_result::<String>(&mut connection)
-        //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<_, table>`
         .unwrap();
 }

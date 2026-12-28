@@ -49,7 +49,7 @@ fn assert_tags_in_order(output: &str, tags: &[&str]) {
             (index, s)
         })
         .collect();
-    for window in matches.as_slice().windows(2) {
+    for window in matches.windows(2) {
         assert!(
             window[0].0 < window[1].0,
             "expected {:?} before {:?}",

@@ -46,13 +46,13 @@ struct Post {
 }
 
 #[derive(Selectable)]
+//~^ ERROR: cannot find type `titel` in module `posts`
+//~| ERROR: cannot find value `titel` in module `posts`
 #[diesel(table_name = posts)]
 struct PostWithWrongField {
     id: i32,
     // There is a typo here:
     titel: String,
-    //~^ ERROR: cannot find type `titel` in module `posts`
-    //~| ERROR: cannot find value `titel` in module `posts`
 }
 
 #[derive(Selectable)]
@@ -199,9 +199,7 @@ fn main() {
         //~| ERROR: cannot select `posts::columns::title` from `ReturningQuerySource<_, table>`
         //~| ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
         .load(&mut conn)
-        //~^ ERROR: cannot select `posts::columns::id` from `ReturningQuerySource<_, table>`
-        //~| ERROR: cannot select `posts::columns::title` from `ReturningQuerySource<_, table>`
-        //~| ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
+        //~^ ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
         .unwrap();
 
     // cannot load results from more than one table via
@@ -213,9 +211,7 @@ fn main() {
         //~| ERROR: cannot select `posts::columns::title` from `ReturningQuerySource<UpdateStmt, table>`
         //~| ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
         .load(&mut conn)
-        //~^ ERROR: cannot select `posts::columns::id` from `ReturningQuerySource<UpdateStmt, table>`
-        //~| ERROR: cannot select `posts::columns::title` from `ReturningQuerySource<UpdateStmt, table>`
-        //~| ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
+        //~^ ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
         .unwrap();
 
     // cannot load results from more than one table via
@@ -226,9 +222,7 @@ fn main() {
         //~| ERROR: cannot select `posts::columns::title` from `ReturningQuerySource<DeleteStmt, table>`
         //~| ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
         .load(&mut conn)
-        //~^ ERROR: cannot select `posts::columns::id` from `ReturningQuerySource<DeleteStmt, table>`
-        //~| ERROR: cannot select `posts::columns::title` from `ReturningQuerySource<DeleteStmt, table>`
-        //~| ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
+        //~^ ERROR: type mismatch resolving `<ReturningQuerySource<_, table> as AppearsInFromClause<table>>::Count == Once`
         .unwrap();
 
     // cannot use this method without deriving selectable

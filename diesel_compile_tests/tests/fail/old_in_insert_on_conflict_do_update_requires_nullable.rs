@@ -35,7 +35,6 @@ fn main() {
         .returning(UpsertOldNew::as_select())
         //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<_, table>`
         .get_result::<UpsertOldNew>(&mut connection)
-        //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<_, table>`
         .unwrap();
 
     // The plain tuple version mirrors the same constraint: writing
@@ -48,7 +47,6 @@ fn main() {
         .returning(old(users::name))
         //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<_, table>`
         .get_result::<String>(&mut connection)
-        //~^ ERROR: cannot select `diesel::pg::returning::old_impl::Old<columns::name>` from `ReturningQuerySource<_, table>`
         .unwrap();
 
     // With Nullable, this compiles

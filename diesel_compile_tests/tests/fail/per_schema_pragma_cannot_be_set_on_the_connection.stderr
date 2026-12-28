@@ -7,8 +7,15 @@ error[E0061]: this function takes 3 arguments but 2 arguments were supplied
 note: associated function defined here
    --> ROOT/diesel/src/sqlite/pragma.rs
     |
+LL | pub trait SchemaPragma: Pragma<Scope = PerSchema> {
+...
 LL |     fn set<'a>(
     |        ^^^
+note: associated function provided through this blanket `impl`
+   --> ROOT/diesel/src/sqlite/pragma.rs
+    |
+LL | impl<P: Pragma<Scope = PerSchema>> SchemaPragma for P {}
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: provide the argument
     |
  LL |     let _ = UserVersion::set(7, /* Option<&str> */, &mut connection);

@@ -61,73 +61,6 @@ LL |     crate::dsl::select<T>: AsQuery,
     |                            ^^^^^^^ required by this bound in `select`
  
     
-error[E0277]: cannot select `f64` from `diesel::internal::table_macro::NoFromClause`
-    --> tests/fail/array_expressions_must_be_same_type.rs:20:33
-     |
-  LL |         .get_result::<Vec<i32>>(&mut connection)
-     |          ----------             ^^^^^^^^^^^^^^^ unsatisfied trait bound
-     |          |
-     |          required by a bound introduced by this call
-     |
-     = help: the trait `SelectableExpression<diesel::internal::table_macro::NoFromClause>` is not implemented for `f64`
-     = note: `f64` is no valid selection for `diesel::internal::table_macro::NoFromClause`
-help: the trait `SelectableExpression<diesel::internal::table_macro::NoFromClause>` is implemented for `diesel::expression::assume_not_null::AssumeNotNull<T>`
-    --> ROOT/diesel/src/expression/assume_not_null.rs
-     |
-  LL | / impl<T> SelectableExpression<NoFromClause> for AssumeNotNull<T> where
-  LL | |     Self: AppearsOnTable<NoFromClause>
-     | |______________________________________^
-     = note: required for `(Bound<Integer, i32>, f64)` to implement `SelectableExpression<diesel::internal::table_macro::NoFromClause>`
-     = note: 1 redundant requirement hidden
-     = note: required for `ArrayLiteral<(Bound<Integer, i32>, f64), Integer>` to implement `SelectableExpression<diesel::internal::table_macro::NoFromClause>`
-     = note: required for `SelectClause<ArrayLiteral<(_, f64), _>>` to implement `SelectClauseExpression<NoFromClause>`
-     = note: required for `SelectStatement<NoFromClause, SelectClause<_>>` to implement `Query`
-     = note: required for `SelectStatement<NoFromClause, SelectClause<_>>` to implement `LoadQuery<'_, _, Vec<i32>>`
-note: required by a bound in `get_result`
-    --> ROOT/diesel/src/query_dsl/mod.rs
-     |
-LL | pub trait RunQueryDsl<Conn>: Sized {
-...
-LL |     fn get_result<'query, U>(self, conn: &mut Conn) -> QueryResult<U>
-LL |     where
-LL |         Self: LoadQuery<'query, Conn, U>,
-     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::get_result`
-  
-     
-error[E0277]: the trait bound `f64: ValidGrouping<()>` is not satisfied
-    --> tests/fail/array_expressions_must_be_same_type.rs:20:33
-     |
-  LL |         .get_result::<Vec<i32>>(&mut connection)
-     |          ----------             ^^^^^^^^^^^^^^^ the trait `ValidGrouping<()>` is not implemented for `f64`
-     |          |
-     |          required by a bound introduced by this call
-     |
-     = help: the following other types implement trait `ValidGrouping<GroupByClause>`:
-               AliasedField<S, C>
-               diesel::mariadb::returning::old_impl::OldValue<C>
-               diesel::pg::returning::old_impl::Old<C>
-               pg::metadata_lookup::pg_namespace::columns::nspname
-               pg::metadata_lookup::pg_namespace::columns::oid
-               pg::metadata_lookup::pg_type::columns::oid
-               pg::metadata_lookup::pg_type::columns::typarray
-               pg::metadata_lookup::pg_type::columns::typname
-             and N others
-     = note: required for `(f64,)` to implement `ValidGrouping<()>`
-     = note: 2 redundant requirements hidden
-     = note: required for `ArrayLiteral<(Bound<Integer, i32>, f64), Integer>` to implement `ValidGrouping<()>`
-     = note: required for `SelectStatement<NoFromClause, SelectClause<_>>` to implement `Query`
-     = note: required for `SelectStatement<NoFromClause, SelectClause<_>>` to implement `LoadQuery<'_, _, Vec<i32>>`
-note: required by a bound in `get_result`
-    --> ROOT/diesel/src/query_dsl/mod.rs
-     |
-LL | pub trait RunQueryDsl<Conn>: Sized {
-...
-LL |     fn get_result<'query, U>(self, conn: &mut Conn) -> QueryResult<U>
-LL |     where
-LL |         Self: LoadQuery<'query, Conn, U>,
-     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::get_result`
-  
-     
 error[E0277]: the trait bound `f64: QueryId` is not satisfied
     --> tests/fail/array_expressions_must_be_same_type.rs:20:33
      |
@@ -222,7 +155,7 @@ note: required by a bound in `diesel::dsl::array`
     = note: this error originates in the derive macro `AsExpression` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: cannot select `{integer}` from `diesel::internal::table_macro::NoFromClause`
-   --> tests/fail/array_expressions_must_be_same_type.rs:26:12
+   --> tests/fail/array_expressions_must_be_same_type.rs:24:12
     |
  LL |     select(array((1, 3f64)))
     |     ------ ^^^^^^^^^^^^^^^^ unsatisfied trait bound
@@ -253,7 +186,7 @@ LL |     crate::dsl::select<T>: AsQuery,
  
     
 error[E0277]: the trait bound `{integer}: ValidGrouping<()>` is not satisfied
-   --> tests/fail/array_expressions_must_be_same_type.rs:26:12
+   --> tests/fail/array_expressions_must_be_same_type.rs:24:12
     |
  LL |     select(array((1, 3f64)))
     |     ------ ^^^^^^^^^^^^^^^^ the trait `ValidGrouping<()>` is not implemented for `{integer}`
@@ -284,75 +217,8 @@ LL |     crate::dsl::select<T>: AsQuery,
     |                            ^^^^^^^ required by this bound in `select`
  
     
-error[E0277]: cannot select `{integer}` from `diesel::internal::table_macro::NoFromClause`
-    --> tests/fail/array_expressions_must_be_same_type.rs:31:33
-     |
-  LL |         .get_result::<Vec<f64>>(&mut connection)
-     |          ----------             ^^^^^^^^^^^^^^^ unsatisfied trait bound
-     |          |
-     |          required by a bound introduced by this call
-     |
-     = help: the trait `SelectableExpression<diesel::internal::table_macro::NoFromClause>` is not implemented for `{integer}`
-     = note: `{integer}` is no valid selection for `diesel::internal::table_macro::NoFromClause`
-help: the trait `SelectableExpression<diesel::internal::table_macro::NoFromClause>` is implemented for `diesel::expression::assume_not_null::AssumeNotNull<T>`
-    --> ROOT/diesel/src/expression/assume_not_null.rs
-     |
-  LL | / impl<T> SelectableExpression<NoFromClause> for AssumeNotNull<T> where
-  LL | |     Self: AppearsOnTable<NoFromClause>
-     | |______________________________________^
-     = note: required for `({integer}, Bound<Double, f64>)` to implement `SelectableExpression<diesel::internal::table_macro::NoFromClause>`
-     = note: 1 redundant requirement hidden
-     = note: required for `ArrayLiteral<({integer}, _), Double>` to implement `SelectableExpression<diesel::internal::table_macro::NoFromClause>`
-     = note: required for `SelectClause<ArrayLiteral<({integer}, _), Double>>` to implement `SelectClauseExpression<NoFromClause>`
-     = note: required for `SelectStatement<NoFromClause, SelectClause<_>>` to implement `Query`
-     = note: required for `SelectStatement<NoFromClause, SelectClause<_>>` to implement `LoadQuery<'_, _, Vec<f64>>`
-note: required by a bound in `get_result`
-    --> ROOT/diesel/src/query_dsl/mod.rs
-     |
-LL | pub trait RunQueryDsl<Conn>: Sized {
-...
-LL |     fn get_result<'query, U>(self, conn: &mut Conn) -> QueryResult<U>
-LL |     where
-LL |         Self: LoadQuery<'query, Conn, U>,
-     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::get_result`
-  
-     
-error[E0277]: the trait bound `{integer}: ValidGrouping<()>` is not satisfied
-    --> tests/fail/array_expressions_must_be_same_type.rs:31:33
-     |
-  LL |         .get_result::<Vec<f64>>(&mut connection)
-     |          ----------             ^^^^^^^^^^^^^^^ the trait `ValidGrouping<()>` is not implemented for `{integer}`
-     |          |
-     |          required by a bound introduced by this call
-     |
-     = help: the following other types implement trait `ValidGrouping<GroupByClause>`:
-               AliasedField<S, C>
-               diesel::mariadb::returning::old_impl::OldValue<C>
-               diesel::pg::returning::old_impl::Old<C>
-               pg::metadata_lookup::pg_namespace::columns::nspname
-               pg::metadata_lookup::pg_namespace::columns::oid
-               pg::metadata_lookup::pg_type::columns::oid
-               pg::metadata_lookup::pg_type::columns::typarray
-               pg::metadata_lookup::pg_type::columns::typname
-             and N others
-     = note: required for `({integer}, Bound<Double, f64>)` to implement `ValidGrouping<()>`
-     = note: 1 redundant requirement hidden
-     = note: required for `ArrayLiteral<({integer}, _), Double>` to implement `ValidGrouping<()>`
-     = note: required for `SelectStatement<NoFromClause, SelectClause<_>>` to implement `Query`
-     = note: required for `SelectStatement<NoFromClause, SelectClause<_>>` to implement `LoadQuery<'_, _, Vec<f64>>`
-note: required by a bound in `get_result`
-    --> ROOT/diesel/src/query_dsl/mod.rs
-     |
-LL | pub trait RunQueryDsl<Conn>: Sized {
-...
-LL |     fn get_result<'query, U>(self, conn: &mut Conn) -> QueryResult<U>
-LL |     where
-LL |         Self: LoadQuery<'query, Conn, U>,
-     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RunQueryDsl::get_result`
-  
-     
 error[E0277]: the trait bound `{integer}: QueryId` is not satisfied
-    --> tests/fail/array_expressions_must_be_same_type.rs:31:33
+    --> tests/fail/array_expressions_must_be_same_type.rs:29:33
      |
   LL |         .get_result::<Vec<f64>>(&mut connection)
      |          ----------             ^^^^^^^^^^^^^^^ the trait `QueryId` is not implemented for `{integer}`
@@ -385,7 +251,7 @@ LL |         Self: LoadQuery<'query, Conn, U>,
   
      
 error[E0277]: `{integer}` is no valid SQL fragment for the `Pg` backend
-    --> tests/fail/array_expressions_must_be_same_type.rs:31:33
+    --> tests/fail/array_expressions_must_be_same_type.rs:29:33
      |
   LL |         .get_result::<Vec<f64>>(&mut connection)
      |          ----------             ^^^^^^^^^^^^^^^ the trait `QueryFragment<Pg>` is not implemented for `{integer}`
@@ -420,7 +286,7 @@ LL |         Self: LoadQuery<'query, Conn, U>,
   
      
 error[E0277]: the trait bound `{integer}: AsExpression<diesel::sql_types::Double>` is not satisfied
-   --> tests/fail/array_expressions_must_be_same_type.rs:26:19
+   --> tests/fail/array_expressions_must_be_same_type.rs:24:19
     |
  LL |     select(array((1, 3f64)))
     |                   ^ the trait `AsExpression<diesel::sql_types::Double>` is not implemented for `{integer}`
@@ -455,7 +321,7 @@ LL |     select(array((1, 3f64)))
            and N others
 
 error[E0277]: cannot convert `({integer}, f64)` into an expression of type `Array<diesel::sql_types::Double>`
-  --> tests/fail/array_expressions_must_be_same_type.rs:26:12
+  --> tests/fail/array_expressions_must_be_same_type.rs:24:12
    |
 LL |     select(array((1, 3f64)))
    |            ^^^^^^^^^^^^^^^^ the trait `IntoArrayExpression<diesel::sql_types::Double>` is not implemented for `({integer}, f64)`
