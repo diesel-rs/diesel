@@ -367,6 +367,7 @@ pub struct Time;
 /// - [`time::PrimitiveDateTime`] with `feature = "time"`
 /// - [`time::OffsetDateTime`] with `feature = "time"` (MySQL only)
 /// - [`jiff::civil::DateTime`] with `feature = "jiff"`
+/// - [`jiff::Timestamp`] with `feature = "jiff"` (MySQL and Mariadb only)
 ///
 /// ### [`FromSql`](crate::deserialize::FromSql) impls
 ///
@@ -375,6 +376,7 @@ pub struct Time;
 /// - [`time::PrimitiveDateTime`] with `feature = "time"`
 /// - [`time::OffsetDateTime`] with `feature = "time"` (MySQL only)
 /// - [`jiff::civil::DateTime`] with `feature = "jiff"`
+/// - [`jiff::Timestamp`] with `feature = "jiff"` (MySQL and Mariadb only)
 ///
 /// [SystemTime]: std::time::SystemTime
 #[cfg_attr(
@@ -408,6 +410,11 @@ pub struct Time;
 #[cfg_attr(
     not(feature = "jiff"),
     doc = " [`jiff::civil::DateTime`]: https://docs.rs/jiff/1/jiff/civil/struct.DateTime.html"
+)]
+#[cfg_attr(feature = "jiff", doc = " [`jiff::Timestamp`]: jiff::Timestamp")]
+#[cfg_attr(
+    not(feature = "jiff"),
+    doc = " [`jiff::Timestamp`]: https://docs.rs/jiff/1/jiff/struct.Timestamp.html"
 )]
 /// [Timespec]: /time/struct.Timespec.html
 #[derive(Debug, Clone, Copy, Default, QueryId, SqlType)]

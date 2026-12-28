@@ -82,10 +82,15 @@ mod jiff {
     #[cfg_attr(any(feature = "mysql_backend", feature = "mariadb_backend"), diesel(sql_type = crate::sql_types::Datetime))]
     struct DateTimeProxy(civil::DateTime);
 
-    #[cfg(feature = "postgres_backend")]
+    #[cfg(any(
+        feature = "postgres_backend",
+        feature = "mysql_backend",
+        feature = "mariadb_backend"
+    ))]
     #[derive(AsExpression, FromSqlRow)]
     #[diesel(foreign_derive)]
-    #[diesel(sql_type = crate::sql_types::Timestamptz)]
+    #[cfg_attr(feature = "postgres_backend", diesel(sql_type = crate::sql_types::Timestamptz))]
+    #[cfg_attr(any(feature = "mysql_backend", feature = "mariadb_backend"), diesel(sql_type = crate::sql_types::Timestamp))]
     struct TimestampProxy(jiff::Timestamp);
 }
 
