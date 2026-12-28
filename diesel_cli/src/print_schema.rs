@@ -516,6 +516,7 @@ fn pg_diesel_type_metadata(
         "Uuid" => metadata::<sql_types::Uuid>(conn),
         "Json" => metadata::<sql_types::Json>(conn),
         "Jsonb" => metadata::<sql_types::Jsonb>(conn),
+        "Jsonpath" => metadata::<sql_types::Jsonpath>(conn),
         "Inet" => metadata::<sql_types::Inet>(conn),
         "Cidr" => metadata::<sql_types::Cidr>(conn),
         "Macaddr" => metadata::<sql_types::MacAddr>(conn),

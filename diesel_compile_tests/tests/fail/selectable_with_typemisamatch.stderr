@@ -9,6 +9,7 @@ error[E0277]: the trait bound `std::string::String: FromSqlRow<diesel::sql_types
             You need to provide a type that explicitly derives `diesel::deserialize::QueryableByName`
     = help: `std::string::String` implements trait `FromSql<A, DB>`:
               FromSql<Citext, Pg>
+              FromSql<Jsonpath, Pg>
               FromSql<TimestamptzSqlite, Sqlite>
               FromSql<diesel::sql_types::Date, Sqlite>
               FromSql<diesel::sql_types::Time, Sqlite>

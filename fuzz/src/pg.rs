@@ -12,8 +12,8 @@ use diesel::pg::data_types::{
 use diesel::pg::{Pg, PgValue};
 use diesel::sql_types::{
     Array, BigInt, Binary, Bool, CChar, Cidr, Citext, Date, Double, Float, Inet, Integer, Interval,
-    Json, Jsonb, MacAddr, MacAddr8, Money, Multirange, Nullable, Numeric, Oid, PgLsn, Range,
-    Record, SmallInt, Text, Time, Timestamp, Timestamptz, Uuid,
+    Json, Jsonb, Jsonpath, MacAddr, MacAddr8, Money, Multirange, Nullable, Numeric, Oid, PgLsn,
+    Range, Record, SmallInt, Text, Time, Timestamp, Timestamptz, Uuid,
 };
 use ipnet::IpNet;
 use ipnetwork::IpNetwork;
@@ -82,6 +82,7 @@ cases!(
     ("pg_lsn", PgLsn, PgLsnValue),
     ("json", Json, serde_json::Value),
     ("jsonb", Jsonb, serde_json::Value),
+    ("jsonpath", Jsonpath, String),
     ("array_i32", Array<Integer>, Vec<i32>),
     ("array_opt_text", Array<Nullable<Text>>, Vec<Option<String>>),
     ("ndarray_i32", Array<Integer>, NdArray<i32>),
