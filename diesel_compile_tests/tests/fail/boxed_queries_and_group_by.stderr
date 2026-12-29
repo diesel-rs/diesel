@@ -152,6 +152,8 @@ help: the return type of this call is `posts::table` due to the type of the argu
 note: method defined here
    --> ROOT/diesel/src/query_dsl/mod.rs
     |
+ LL | pub trait QueryDsl: Sized {
+...
 LL |     fn inner_join<Rhs>(self, rhs: Rhs) -> InnerJoin<Self, Rhs>
     |        ^^^^^^^^^^
 

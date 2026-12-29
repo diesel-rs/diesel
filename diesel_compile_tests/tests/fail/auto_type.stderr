@@ -91,6 +91,8 @@ LL |     posts::user_id.eq::<_>()
 note: method defined here
   --> ROOT/diesel/src/expression_methods/global_expression_methods.rs
    |
+ LL | pub trait ExpressionMethods: Expression + Sized {
+...
 LL |     fn eq<T>(self, other: T) -> dsl::Eq<Self, T>
    |        ^^
 help: provide the argument

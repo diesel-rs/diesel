@@ -10,7 +10,7 @@ note: the lint level is defined here
    |
  LL | #![deny(unused_must_use)]
    |         ^^^^^^^^^^^^^^^
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = st.select(b);
    |     +++++++
@@ -22,7 +22,7 @@ LL |     st.select(b).distinct();
    |     ^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = st.select(b).distinct();
    |     +++++++
@@ -34,7 +34,7 @@ LL |     st.count();
    |     ^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = st.count();
    |     +++++++
@@ -46,7 +46,7 @@ LL |     st.order(b);
    |     ^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = st.order(b);
    |     +++++++
@@ -58,7 +58,7 @@ LL |     st.limit(1);
    |     ^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = st.limit(1);
    |     +++++++
@@ -70,7 +70,7 @@ LL |     st.offset(1);
    |     ^^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = st.offset(1);
    |     +++++++
@@ -82,7 +82,7 @@ LL |     st.filter(b.eq(true));
    |     ^^^^^^^^^^^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = st.filter(b.eq(true));
    |     +++++++
@@ -94,7 +94,7 @@ LL |     st.filter(b.eq(true)).limit(1);
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = st.filter(b.eq(true)).limit(1);
    |     +++++++
@@ -106,7 +106,7 @@ LL |     insert_into(st);
    |     ^^^^^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = insert_into(st);
    |     +++++++
@@ -118,7 +118,7 @@ LL |     insert_into(st).values(&vec![b.eq(true), b.eq(false)]);
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = insert_into(st).values(&vec![b.eq(true), b.eq(false)]);
    |     +++++++
@@ -130,7 +130,7 @@ LL |     update(st).set(b.eq(true));
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = update(st).set(b.eq(true));
    |     +++++++
@@ -142,7 +142,7 @@ LL |     delete(st);
    |     ^^^^^^^^^^
    |
    = note: Queries are only executed when calling `load`, `get_result` or similar.
-help: use `let _ = ...` to ignore the resulting value
+help: if you wish to disregard this recommendation, use `let _ = ...` to ignore the value
    |
 LL |     let _ = delete(st);
    |     +++++++

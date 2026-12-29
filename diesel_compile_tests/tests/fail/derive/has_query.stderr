@@ -1,6 +1,9 @@
 error[E0425]: cannot find type `name` in module `posts`
-  --> tests/fail/derive/has_query.rs:30:5
+  --> tests/fail/derive/has_query.rs:32:5
    |
+LL | #[derive(HasQuery)]
+   |          -------- in this derive macro
+...
 LL |     name: String,
    |     ^^^^ not found in `posts`
    |
@@ -10,16 +13,19 @@ help: consider importing this struct through its public re-export
    |
 help: if you import `name`, refer to it directly
    |
-27 - #[diesel(table_name = posts)]
-28 - struct UserMixedUp {
-29 -     id: i32,
-30 -     name: String,
-27 + #[diesel(table_name = name: String,
+29 - #[diesel(table_name = posts)]
+30 - struct UserMixedUp {
+31 -     id: i32,
+32 -     name: String,
+29 + #[diesel(table_name = name: String,
    |
 
 error[E0425]: cannot find value `name` in module `posts`
-  --> tests/fail/derive/has_query.rs:30:5
+  --> tests/fail/derive/has_query.rs:32:5
    |
+LL | #[derive(HasQuery)]
+   |          -------- in this derive macro
+...
 LL |     name: String,
    |     ^^^^ not found in `posts`
    |
@@ -29,11 +35,11 @@ help: consider importing this unit struct through its public re-export
    |
 help: if you import `name`, refer to it directly
    |
-27 - #[diesel(table_name = posts)]
-28 - struct UserMixedUp {
-29 -     id: i32,
-30 -     name: String,
-27 + #[diesel(table_name = name: String,
+29 - #[diesel(table_name = posts)]
+30 - struct UserMixedUp {
+31 -     id: i32,
+32 -     name: String,
+29 + #[diesel(table_name = name: String,
    |
 
 error[E0277]: the trait bound `SelectStatement<FromClause<table>>: SelectDsl<_>` is not satisfied

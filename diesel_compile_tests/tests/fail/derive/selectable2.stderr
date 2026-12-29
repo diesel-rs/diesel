@@ -1,36 +1,54 @@
 error[E0425]: cannot find type `non_existing` in module `users`
-  --> tests/fail/derive/selectable2.rs:26:5
+  --> tests/fail/derive/selectable2.rs:32:5
    |
+LL | #[derive(Selectable)]
+   |          ---------- in this derive macro
+...
 LL |     non_existing: String,
    |     ^^^^^^^^^^^^ not found in `users`
 
 error[E0425]: cannot find type `non_existing` in module `users`
-  --> tests/fail/derive/selectable2.rs:32:41
+  --> tests/fail/derive/selectable2.rs:35:41
    |
+LL | #[derive(Selectable)]
+   |          ---------- in this derive macro
+...
 LL |         select_expression_type = users::non_existing
    |                                         ^^^^^^^^^^^^ not found in `users`
 
 error[E0425]: cannot find type `non_existing` in module `users`
-  --> tests/fail/derive/selectable2.rs:39:53
+  --> tests/fail/derive/selectable2.rs:40:53
    |
+LL | #[derive(Selectable)]
+   |          ---------- in this derive macro
+...
 LL |         select_expression_type = (users::id, users::non_existing)
    |                                                     ^^^^^^^^^^^^ not found in `users`
 
 error[E0425]: cannot find value `non_existing` in module `users`
-  --> tests/fail/derive/selectable2.rs:26:5
+  --> tests/fail/derive/selectable2.rs:32:5
    |
+LL | #[derive(Selectable)]
+   |          ---------- in this derive macro
+...
 LL |     non_existing: String,
    |     ^^^^^^^^^^^^ not found in `users`
 
 error[E0425]: cannot find value `non_existing` in module `users`
-  --> tests/fail/derive/selectable2.rs:30:36
+  --> tests/fail/derive/selectable2.rs:34:36
    |
+LL | #[derive(Selectable)]
+   |          ---------- in this derive macro
+...
 LL |         select_expression = users::non_existing,
    |                                    ^^^^^^^^^^^^ not found in `users`
 
 error[E0425]: cannot find value `non_existing` in module `users`
-  --> tests/fail/derive/selectable2.rs:37:48
+  --> tests/fail/derive/selectable2.rs:39:48
    |
+LL | #[derive(Selectable)]
+   |          ---------- in this derive macro
+...
 LL |         select_expression = (users::id, users::non_existing),
    |                                                ^^^^^^^^^^^^ not found in `users`
 For more information about this error, try `rustc --explain E0425`.

@@ -9,8 +9,8 @@ table! {
 }
 
 #[derive(Associations)]
-#[diesel(belongs_to(Bar))]
 //~^ ERROR: cannot find type `Bar` in this scope
+#[diesel(belongs_to(Bar))]
 struct Foo {
     bar_id: i32,
 }
