@@ -5,8 +5,8 @@ use crate::schema::connection;
 use crate::schema::connection_without_transaction as connection;
 #[cfg(feature = "postgres")]
 use diesel::connection::SimpleConnection;
+use diesel::debug_query;
 use diesel::prelude::*;
-use diesel::{debug_query, insert_into};
 
 table! {
     drop_table_debug_target (id) {
@@ -105,6 +105,10 @@ fn drop_table_cascade_debug_sql() {
     );
 }
 
+// This test reads an error message, which requires reading memory
+// allocated by the native sqlite library. Miri cannot track the
+// provenance of that memory when using `-Zmiri-native-lib`.
+#[cfg(not(miri))]
 #[diesel_test_helper::test]
 fn drop_table_drops_existing_table() {
     use crate::schema_dsl::*;
@@ -125,7 +129,7 @@ fn drop_table_drops_existing_table() {
         .execute(connection)
         .unwrap();
 
-    let result = insert_into(drop_table_runtime_target::table)
+    let result = diesel::insert_into(drop_table_runtime_target::table)
         .values(drop_table_runtime_target::id.eq(1))
         .execute(connection);
     assert!(result.is_err());
@@ -190,7 +194,7 @@ fn drop_table_cascade_removes_dependent_constraints() {
         .unwrap();
 
     // `CASCADE` removes the foreign key and leaves the child table intact.
-    let result = insert_into(drop_table_cascade_child::table)
+    let result = diesel::insert_into(drop_table_cascade_child::table)
         .values((
             drop_table_cascade_child::id.eq(1),
             drop_table_cascade_child::parent_id.eq(1),
