@@ -11,6 +11,7 @@ mod global_expression_methods;
 #[cfg(any(feature = "__sqlite-shared", feature = "postgres_backend"))]
 pub(crate) mod json_expression_methods;
 mod text_expression_methods;
+mod tuple_expression_methods;
 
 #[doc(inline)]
 pub use self::bool_expression_methods::{BoolExpressionMethods, PreferredBoolSqlType};
@@ -27,6 +28,8 @@ pub use self::global_expression_methods::{
 pub use self::json_expression_methods::{AnyJsonExpressionMethods, JsonIndex};
 #[doc(inline)]
 pub use self::text_expression_methods::TextExpressionMethods;
+#[doc(inline)]
+pub use self::tuple_expression_methods::TupleExpressionMethods;
 #[doc(inline)]
 pub use crate::expression::functions::aggregate_expressions::AggregateExpressionMethods;
 #[doc(inline)]

@@ -77,7 +77,7 @@ impl<T, U> In<T, U> {
         if self.values.is_empty() {
             out.push_sql("1=0");
         } else {
-            self.left.walk_ast(out.reborrow())?;
+            walk_left::<_, U, _>(&self.left, out.reborrow())?;
             out.push_sql(" IN (");
             self.values.walk_ast(out.reborrow())?;
             out.push_sql(")");
@@ -100,12 +100,29 @@ impl<T, U> NotIn<T, U> {
         if self.values.is_empty() {
             out.push_sql("1=1");
         } else {
-            self.left.walk_ast(out.reborrow())?;
+            walk_left::<_, U, _>(&self.left, out.reborrow())?;
             out.push_sql(" NOT IN (");
             self.values.walk_ast(out.reborrow())?;
             out.push_sql(")");
         }
         Ok(())
+    }
+}
+
+/// Walks the left side of `IN`, as the row value `(a, b)` when the compared values are rows
+fn walk_left<'b, T, U, DB>(left: &'b T, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()>
+where
+    DB: Backend,
+    T: QueryFragment<DB>,
+    U: InExpression,
+{
+    if <U::SqlType as SqlType>::IS_ROW {
+        out.push_sql("(");
+        left.walk_ast(out.reborrow())?;
+        out.push_sql(")");
+        Ok(())
+    } else {
+        left.walk_ast(out)
     }
 }
 
@@ -194,9 +211,13 @@ impl_selectable_expression!(NotIn<T, U>);
 ///    that implement [`AsExpression<ST>`] for the corresponding
 ///    sql type ST. The corresponding values clause will contain
 ///    bind statements for each individual value.
+///  - An implementation for any [`Iterator`] over rows that
+///    implement [`IntoRowExpression<ST>`] for a tuple sql type ST.
+///    The corresponding values clause will contain one
+///    parenthesized list of binds per row.
 ///  - An implementation for select statements, that returns
-///    a single field. The corresponding values clause will contain
-///    the sub query.
+///    a single field or a tuple of fields. The corresponding
+///    values clause will contain the sub query.
 ///
 ///  This trait is exposed for custom third party backends so
 ///  that they can restrict the [`QueryFragment`] implementations
@@ -217,7 +238,7 @@ impl<I, T, ST> AsInExpression<ST> for I
 where
     I: IntoIterator<Item = T>,
     T: AsExpression<ST>,
-    ST: SqlType + TypedExpressionType,
+    ST: SingleValue + TypedExpressionType,
 {
     type InExpression = Many<ST, T>;
 
@@ -227,6 +248,19 @@ where
             p: PhantomData,
         }
     }
+}
+
+/// Converts one row of a row-value `IN` list into the expression rendering it
+///
+/// Diesel implements this trait for tuples of values, and for references to
+/// them, whose elements implement [`AsExpression`] for the matching element of
+/// the tuple sql type `ST`.
+pub trait IntoRowExpression<ST> {
+    /// The expression rendering the row as `(?, ?)`
+    type Expression;
+
+    /// Converts the row into its expression
+    fn into_row_expression(self) -> Self::Expression;
 }
 
 /// A marker trait that identifies query fragments that can be used in `IN(...)` and `NOT IN(...)`
@@ -404,6 +438,98 @@ impl<ST, I> Many<ST, I> {
 }
 
 impl<ST, I> QueryId for Many<ST, I> {
+    type QueryId = ();
+
+    const HAS_STATIC_QUERY_ID: bool = false;
+}
+
+/// Query dsl node for the `values` part of a row-value
+/// `(left_0, left_1) IN ((?, ?), (?, ?))` clause containing a variable
+/// number of rows.
+///
+/// Every backend renders each row as a parenthesized list of binds,
+/// PostgreSQL included, as the rows cannot be bound as one array.
+#[derive(Debug, Clone)]
+pub struct ManyRows<ST, E> {
+    /// The rows contained in the `IN (values)` clause
+    pub values: Vec<E>,
+    p: PhantomData<ST>,
+}
+
+impl<ST, E> ManyRows<ST, E> {
+    pub(crate) fn new(values: Vec<E>) -> Self {
+        ManyRows {
+            values,
+            p: PhantomData,
+        }
+    }
+}
+
+impl<ST, E, GB> ValidGrouping<GB> for ManyRows<ST, E>
+where
+    E: ValidGrouping<GB>,
+{
+    type IsAggregate = E::IsAggregate;
+}
+
+impl<ST, E> Expression for ManyRows<ST, E>
+where
+    ST: TypedExpressionType,
+{
+    // Like `Many`, the comma separated rows are not usable directly in SQL
+    type SqlType = NotSelectable;
+}
+
+impl<ST, E> InExpression for ManyRows<ST, E>
+where
+    ST: SqlType,
+{
+    type SqlType = ST;
+
+    fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
+    fn is_array(&self) -> bool {
+        false
+    }
+}
+
+impl<ST, E, QS> SelectableExpression<QS> for ManyRows<ST, E>
+where
+    ManyRows<ST, E>: AppearsOnTable<QS>,
+    E: SelectableExpression<QS>,
+{
+}
+
+impl<ST, E, QS> AppearsOnTable<QS> for ManyRows<ST, E>
+where
+    ManyRows<ST, E>: Expression,
+    E: AppearsOnTable<QS>,
+{
+}
+
+impl<ST, E, DB> QueryFragment<DB> for ManyRows<ST, E>
+where
+    DB: Backend,
+    E: QueryFragment<DB>,
+{
+    fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
+        out.unsafe_to_cache_prepared();
+        let mut first = true;
+        for row in &self.values {
+            if first {
+                first = false;
+            } else {
+                out.push_sql(", ");
+            }
+            row.walk_ast(out.reborrow())?;
+        }
+        Ok(())
+    }
+}
+
+impl<ST, E> QueryId for ManyRows<ST, E> {
     type QueryId = ();
 
     const HAS_STATIC_QUERY_ID: bool = false;

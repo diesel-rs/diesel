@@ -750,6 +750,9 @@ pub trait SqlType: 'static {
 
     #[doc(hidden)]
     const IS_ARRAY: bool = false;
+
+    #[doc(hidden)]
+    const IS_ROW: bool = false;
 }
 
 /// A marker trait for SQL types representing database side enums
