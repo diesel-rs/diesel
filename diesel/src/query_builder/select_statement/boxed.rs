@@ -13,7 +13,7 @@ use crate::query_builder::insert_statement::InsertFromSelect;
 use crate::query_builder::limit_clause::LimitClause;
 use crate::query_builder::limit_offset_clause::BoxedLimitOffsetClause;
 use crate::query_builder::offset_clause::OffsetClause;
-use crate::query_builder::order_clause::OrderClause;
+use crate::query_builder::order_clause::{BoxedOrderClause, OrderClause};
 use crate::query_builder::where_clause::{BoxedWhereClause, WhereAnd, WhereOr};
 use crate::query_builder::*;
 use crate::query_dsl::methods::*;
@@ -51,7 +51,7 @@ pub struct BoxedSelectStatement<'a, ST, QS, DB, GB = ()> {
     /// The where clause of the query
     where_clause: BoxedWhereClause<'a, DB>,
     /// The order clause of the query
-    order: Option<Box<dyn QueryFragment<DB> + Send + 'a>>,
+    order: BoxedOrderClause<Box<dyn QueryFragment<DB> + Send + 'a>>,
     /// The combined limit/offset clause of the query
     limit_offset: BoxedLimitOffsetClause<'a, DB>,
     /// The group by clause of the query
@@ -68,7 +68,7 @@ impl<'a, ST, QS: QuerySource, DB, GB> BoxedSelectStatement<'a, ST, FromClause<QS
         from: FromClause<QS>,
         distinct: Box<dyn QueryFragment<DB> + Send + 'a>,
         where_clause: BoxedWhereClause<'a, DB>,
-        order: Option<Box<dyn QueryFragment<DB> + Send + 'a>>,
+        order: BoxedOrderClause<Box<dyn QueryFragment<DB> + Send + 'a>>,
         limit_offset: BoxedLimitOffsetClause<'a, DB>,
         group_by: G,
         having: Box<dyn QueryFragment<DB> + Send + 'a>,
@@ -103,7 +103,7 @@ impl<'a, ST, DB, GB> BoxedSelectStatement<'a, ST, NoFromClause, DB, GB> {
         from: NoFromClause,
         distinct: Box<dyn QueryFragment<DB> + Send + 'a>,
         where_clause: BoxedWhereClause<'a, DB>,
-        order: Option<Box<dyn QueryFragment<DB> + Send + 'a>>,
+        order: BoxedOrderClause<Box<dyn QueryFragment<DB> + Send + 'a>>,
         limit_offset: BoxedLimitOffsetClause<'a, DB>,
         group_by: G,
         having: Box<dyn QueryFragment<DB> + Send + 'a>,
@@ -177,13 +177,7 @@ impl<'a, ST, QS, DB, GB> BoxedQueryHelper<'a, QS, DB> for BoxedSelectStatement<'
         where_clause_handler(&self.where_clause, out.reborrow())?;
         self.group_by.walk_ast(out.reborrow())?;
         self.having.walk_ast(out.reborrow())?;
-
-        if let Some(ref order) = self.order
-            && !order.is_noop(out.backend())?
-        {
-            out.push_sql(" ORDER BY ");
-            order.walk_ast(out.reborrow())?;
-        }
+        self.order.walk_ast(out.reborrow())?;
         self.limit_offset.walk_ast(out.reborrow())?;
         Ok(())
     }
@@ -440,17 +434,14 @@ where
 impl<'a, ST, QS, DB, Order, GB> ThenOrderDsl<Order>
     for BoxedSelectStatement<'a, ST, FromClause<QS>, DB, GB>
 where
-    DB: Backend + 'a,
+    DB: Backend,
     QS: QuerySource,
     Order: QueryFragment<DB> + AppearsOnTable<QS> + Send + 'a,
 {
     type Output = Self;
 
     fn then_order_by(mut self, order: Order) -> Self::Output {
-        self.order = match self.order {
-            Some(old) => Some(Box::new((old, order))),
-            None => Some(Box::new(order)),
-        };
+        self.order.push(Box::new(order));
         self
     }
 }
@@ -627,5 +618,213 @@ mod tests {
 
         #[cfg(feature = "mariadb")]
         assert_boxed_query_send!(crate::mariadb::Mariadb);
+    }
+
+    #[diesel_test_helper::test]
+    fn then_order_by_walks_linearly() {
+        use crate::backend::Backend;
+        use crate::expression::{AppearsOnTable, Expression};
+        use crate::query_builder::{AstPass, QueryBuilder, QueryFragment};
+        use crate::result::QueryResult;
+        use alloc::sync::Arc;
+        use core::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingOrder {
+            visits: Arc<AtomicUsize>,
+            sql: &'static str,
+        }
+
+        impl Expression for CountingOrder {
+            type SqlType = crate::sql_types::Integer;
+        }
+
+        impl AppearsOnTable<users::table> for CountingOrder {}
+
+        impl<DB: Backend> QueryFragment<DB> for CountingOrder {
+            fn walk_ast<'b>(&'b self, mut out: AstPass<'_, 'b, DB>) -> QueryResult<()> {
+                self.visits.fetch_add(1, Ordering::Relaxed);
+                if !self.sql.is_empty() {
+                    out.push_sql(self.sql);
+                }
+                Ok(())
+            }
+        }
+
+        macro_rules! assert_walks_linearly {
+            ($backend:ty, $expected_prefix:expr) => {{
+                let visits = Arc::new(AtomicUsize::new(0));
+                let n = 100;
+                let mut query = users::table.select(users::id).into_boxed::<$backend>();
+                for _ in 0..n {
+                    query = query.then_order_by(CountingOrder {
+                        visits: Arc::clone(&visits),
+                        sql: "1",
+                    });
+                }
+
+                let mut qb = <$backend as Backend>::QueryBuilder::default();
+                QueryFragment::<$backend>::to_sql(&query, &mut qb, &<$backend>::default()).unwrap();
+
+                // Each clause should be visited at most twice per pass (once for is_noop, once for SQL).
+                assert_eq!(visits.load(Ordering::Relaxed), 2 * n);
+                let sql = qb.finish();
+                assert!(sql.starts_with($expected_prefix));
+                assert_eq!(sql.matches('1').count(), n);
+            }};
+        }
+
+        #[cfg(feature = "postgres_backend")]
+        assert_walks_linearly!(
+            crate::pg::Pg,
+            r#"SELECT "users"."id" FROM "users" ORDER BY "#
+        );
+
+        #[cfg(feature = "__sqlite-shared")]
+        assert_walks_linearly!(
+            crate::sqlite::Sqlite,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
+
+        #[cfg(feature = "mysql_backend")]
+        assert_walks_linearly!(
+            crate::mysql::Mysql,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
+
+        #[cfg(feature = "mariadb_backend")]
+        assert_walks_linearly!(
+            crate::mariadb::Mariadb,
+            "SELECT `users`.`id` FROM `users` ORDER BY "
+        );
+    }
+
+    #[diesel_test_helper::test]
+    fn then_order_by_sql_and_noop_handling() {
+        use crate::backend::Backend;
+        use crate::expression::{AppearsOnTable, Expression};
+        use crate::query_builder::{AstPass, QueryFragment};
+        use crate::result::QueryResult;
+
+        struct NoopOrder;
+
+        impl Expression for NoopOrder {
+            type SqlType = crate::sql_types::Integer;
+        }
+
+        impl AppearsOnTable<users::table> for NoopOrder {}
+
+        impl<DB: Backend> QueryFragment<DB> for NoopOrder {
+            fn walk_ast<'b>(&'b self, _: AstPass<'_, 'b, DB>) -> QueryResult<()> {
+                Ok(())
+            }
+        }
+
+        macro_rules! assert_sql_and_noop_handling {
+            ($backend:ty, $quote:expr, $p1:expr, $p2:expr, $p3:expr) => {{
+                let q = $quote;
+
+                // Unboxed order + then_order_by followed by boxed then_order_by
+                let query = users::table
+                    .select(users::id)
+                    .order(users::id.asc())
+                    .then_order_by(users::id.desc())
+                    .into_boxed::<$backend>()
+                    .then_order_by(users::id.asc());
+                assert_eq!(
+                    crate::debug_query(&query).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, {q}users{q}.{q}id{q} DESC, {q}users{q}.{q}id{q} ASC -- binds: []"
+                    )
+                );
+
+                // order() replaces previously accumulated then_order_by() clauses
+                let query = users::table
+                    .select(users::id)
+                    .into_boxed::<$backend>()
+                    .then_order_by(users::id.asc())
+                    .then_order_by(users::id.desc())
+                    .order(users::id.desc())
+                    .then_order_by(users::id.asc());
+                assert_eq!(
+                    crate::debug_query(&query).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} DESC, {q}users{q}.{q}id{q} ASC -- binds: []"
+                    )
+                );
+
+                // Noop fragments are skipped without stray commas
+                let query = users::table
+                    .select(users::id)
+                    .into_boxed::<$backend>()
+                    .then_order_by(NoopOrder)
+                    .then_order_by(users::id.asc())
+                    .then_order_by(NoopOrder)
+                    .then_order_by(users::id.desc())
+                    .then_order_by(NoopOrder);
+                assert_eq!(
+                    crate::debug_query(&query).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY {q}users{q}.{q}id{q} ASC, {q}users{q}.{q}id{q} DESC -- binds: []"
+                    )
+                );
+
+                // Empty order clause omits ORDER BY completely
+                let query = users::table.select(users::id).into_boxed::<$backend>();
+                assert_eq!(
+                    crate::debug_query(&query).to_string(),
+                    alloc::format!("SELECT {q}users{q}.{q}id{q} FROM {q}users{q} -- binds: []")
+                );
+
+                // Single noop order clause omits ORDER BY completely
+                let query = users::table
+                    .select(users::id)
+                    .into_boxed::<$backend>()
+                    .then_order_by(NoopOrder);
+                assert_eq!(
+                    crate::debug_query(&query).to_string(),
+                    alloc::format!("SELECT {q}users{q}.{q}id{q} FROM {q}users{q} -- binds: []")
+                );
+
+                // All-noop order clauses omit ORDER BY completely
+                let query = users::table
+                    .select(users::id)
+                    .into_boxed::<$backend>()
+                    .then_order_by(NoopOrder)
+                    .then_order_by(NoopOrder);
+                assert_eq!(
+                    crate::debug_query(&query).to_string(),
+                    alloc::format!("SELECT {q}users{q}.{q}id{q} FROM {q}users{q} -- binds: []")
+                );
+
+                // Bind parameters in order clauses preserve exact order
+                let query = users::table
+                    .select(users::id)
+                    .into_boxed::<$backend>()
+                    .then_order_by(users::id.eq(1))
+                    .then_order_by(users::id.eq(2))
+                    .then_order_by(users::id.eq(3));
+                assert_eq!(
+                    crate::debug_query(&query).to_string(),
+                    alloc::format!(
+                        "SELECT {q}users{q}.{q}id{q} FROM {q}users{q} ORDER BY ({q}users{q}.{q}id{q} = {}), ({q}users{q}.{q}id{q} = {}), ({q}users{q}.{q}id{q} = {}) -- binds: [1, 2, 3]",
+                        $p1,
+                        $p2,
+                        $p3
+                    )
+                );
+            }};
+        }
+
+        #[cfg(feature = "postgres_backend")]
+        assert_sql_and_noop_handling!(crate::pg::Pg, '"', "$1", "$2", "$3");
+
+        #[cfg(feature = "__sqlite-shared")]
+        assert_sql_and_noop_handling!(crate::sqlite::Sqlite, '`', "?", "?", "?");
+
+        #[cfg(feature = "mysql_backend")]
+        assert_sql_and_noop_handling!(crate::mysql::Mysql, '`', "?", "?", "?");
+
+        #[cfg(feature = "mariadb_backend")]
+        assert_sql_and_noop_handling!(crate::mariadb::Mariadb, '`', "?", "?", "?");
     }
 }
