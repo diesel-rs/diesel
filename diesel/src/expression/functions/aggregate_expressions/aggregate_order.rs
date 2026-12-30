@@ -7,6 +7,7 @@ use super::partition_by::NoPartition;
 use super::{AggregateExpression, over_clause::OverClause};
 use super::{IsAggregateFunction, IsWindowFunction};
 use crate::backend::{Backend, SqlDialect, sql_dialect};
+use crate::expression::NonAggregate;
 use crate::query_builder::QueryFragment;
 use crate::query_builder::order_clause::OrderClause;
 use crate::query_builder::{AstPass, QueryId};
@@ -64,7 +65,7 @@ pub trait OrderAggregateDsl<E> {
 impl<E, T> OrderAggregateDsl<E> for T
 where
     T: IsAggregateFunction,
-    E: Expression,
+    E: Expression + NonAggregate,
 {
     type Output = AggregateExpression<T, NoPrefix, Order<E, false>>;
 
@@ -81,6 +82,8 @@ where
 
 impl<O, Fn, Prefix, Ord, Filter> OrderAggregateDsl<O>
     for AggregateExpression<Fn, Prefix, Ord, Filter, NoWindow>
+where
+    O: Expression + NonAggregate,
 {
     type Output = AggregateExpression<Fn, Prefix, Order<O, false>, Filter>;
 

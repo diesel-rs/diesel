@@ -238,8 +238,8 @@ help: the trait `GroupByDsl<_>` is not implemented for `SelectStatement<_, _, _,
 LL | / impl<F, S, D, W, O, LOf, G, H, Expr> GroupByDsl<Expr> for SelectStatement<F, S, D, W, O, ...
 LL | | where
 LL | |     SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>: SelectQuery,
-LL | |     Expr: Expression + AppearsOnTable<F>,
-    | |_________________________________________^
+LL | |     Expr: Expression + AppearsOnTable<F> + NonAggregate,
+    | |________________________________________________________^
     = help: for that trait implementation, expected `diesel::query_builder::locking_clause::NoLockingClause`, found `diesel::query_builder::locking_clause::LockingClause`
  
     
@@ -259,8 +259,8 @@ LL |   impl<F, S, D, W, O, LOf, G, H, Expr> GroupByDsl<Expr> for SelectStatement
     | |
 LL | | where
 LL | |     SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>: SelectQuery,
-LL | |     Expr: Expression + AppearsOnTable<F>,
-    | |_________________________________________^
+LL | |     Expr: Expression + AppearsOnTable<F> + NonAggregate,
+    | |________________________________________________________^
  
     
 error[E0277]: the trait bound `SelectStatement<_, _, _, _, _, _, _, _, _>: QueryRelation` is not satisfied
@@ -276,8 +276,8 @@ help: the trait `GroupByDsl<_>` is not implemented for `SelectStatement<_, _, _,
 LL | / impl<F, S, D, W, O, LOf, G, H, Expr> GroupByDsl<Expr> for SelectStatement<F, S, D, W, O, ...
 LL | | where
 LL | |     SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>: SelectQuery,
-LL | |     Expr: Expression + AppearsOnTable<F>,
-    | |_________________________________________^
+LL | |     Expr: Expression + AppearsOnTable<F> + NonAggregate,
+    | |________________________________________________________^
     = help: for that trait implementation, expected `diesel::query_builder::locking_clause::NoLockingClause`, found `diesel::query_builder::locking_clause::LockingClause`
  
     
@@ -485,8 +485,8 @@ help: the trait `GroupByDsl<_>` is not implemented for `SelectStatement<_, _, _,
 LL | / impl<F, S, D, W, O, LOf, G, H, Expr> GroupByDsl<Expr> for SelectStatement<F, S, D, W, O, ...
 LL | | where
 LL | |     SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>: SelectQuery,
-LL | |     Expr: Expression + AppearsOnTable<F>,
-    | |_________________________________________^
+LL | |     Expr: Expression + AppearsOnTable<F> + NonAggregate,
+    | |________________________________________________________^
     = help: for that trait implementation, expected `diesel::query_builder::locking_clause::NoLockingClause`, found `diesel::query_builder::locking_clause::LockingClause`
  
     
@@ -506,8 +506,8 @@ LL |   impl<F, S, D, W, O, LOf, G, H, Expr> GroupByDsl<Expr> for SelectStatement
     | |
 LL | | where
 LL | |     SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>: SelectQuery,
-LL | |     Expr: Expression + AppearsOnTable<F>,
-    | |_________________________________________^
+LL | |     Expr: Expression + AppearsOnTable<F> + NonAggregate,
+    | |________________________________________________________^
  
     
 error[E0277]: the trait bound `SelectStatement<_, _, _, _, _, _, _, _, _>: QueryRelation` is not satisfied
@@ -523,8 +523,8 @@ help: the trait `GroupByDsl<_>` is not implemented for `SelectStatement<_, _, _,
 LL | / impl<F, S, D, W, O, LOf, G, H, Expr> GroupByDsl<Expr> for SelectStatement<F, S, D, W, O, ...
 LL | | where
 LL | |     SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>: SelectQuery,
-LL | |     Expr: Expression + AppearsOnTable<F>,
-    | |_________________________________________^
+LL | |     Expr: Expression + AppearsOnTable<F> + NonAggregate,
+    | |________________________________________________________^
     = help: for that trait implementation, expected `diesel::query_builder::locking_clause::NoLockingClause`, found `diesel::query_builder::locking_clause::LockingClause`
  
     

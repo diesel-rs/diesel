@@ -451,7 +451,7 @@ impl<T: QueryRelation> ToInnerJoin for T {
 mod private {
     use crate::backend::Backend;
     use crate::expression::nullable::Nullable;
-    use crate::expression::{Expression, ValidGrouping};
+    use crate::expression::{Expression, NonAggregate, ValidGrouping};
     use crate::query_builder::{AstPass, QueryFragment, SelectClauseExpression};
     use crate::{AppearsOnTable, QueryResult, QuerySource, SelectableExpression};
 
@@ -550,7 +550,7 @@ mod private {
         Right: QuerySource,
         J: AppendJoinSelection<Left, Right>,
         J::Output: AppearsOnTable<Join<Left, Right, J>>,
-        On: AppearsOnTable<Join<Left, Right, J>>,
+        On: AppearsOnTable<Join<Left, Right, J>> + NonAggregate,
     {
     }
 }

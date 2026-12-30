@@ -461,7 +461,7 @@ where
 impl<F, S, D, W, O, LOf, G, H, Expr> GroupByDsl<Expr> for SelectStatement<F, S, D, W, O, LOf, G, H>
 where
     SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>: SelectQuery,
-    Expr: Expression + AppearsOnTable<F>,
+    Expr: Expression + AppearsOnTable<F> + NonAggregate,
 {
     type Output = SelectStatement<F, S, D, W, O, LOf, GroupByClause<Expr>, H>;
 
