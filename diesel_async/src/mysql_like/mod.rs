@@ -17,11 +17,13 @@ use diesel::sql_types::TypeMetadata;
 use futures_core::Stream;
 use futures_core::future::BoxFuture;
 use futures_core::stream::BoxStream;
-use futures_util::{FutureExt, StreamExt, TryStreamExt};
+use futures_util::FutureExt;
 use mysql_async::prelude::Queryable;
-use mysql_async::{Opts, OptsBuilder, Statement, UrlError};
+use mysql_async::{BinaryProtocol, Opts, OptsBuilder, ResultSetStream, Statement, UrlError};
 use std::borrow::Cow;
 use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 mod cancel_token;
 mod error_helper;
@@ -109,9 +111,8 @@ where
             + 'query,
     {
         self.with_prepared_statement(source.as_query(), |conn, stmt, binds| async move {
-            Ok(Self::poll_result_stream(conn, stmt, binds).await?.boxed())
+            Self::poll_result_stream(conn, stmt, binds).await
         })
-        .boxed()
     }
 
     fn execute_returning_count<'conn, 'query, T>(
@@ -128,8 +129,7 @@ where
             conn.exec_drop(&stmt.0, params)
                 .await
                 .map_err(ErrorHelper::<DB>::new)?;
-            conn.affected_rows()
-                .try_into()
+            usize::try_from(conn.affected_rows())
                 .map_err(|e| diesel::result::Error::DeserializationError(Box::new(e)))
         })
     }
@@ -170,6 +170,119 @@ where
 
     fn set_prepared_statement_cache_size(&mut self, size: CacheSize) {
         self.stmt_cache.set_cache_size(size);
+    }
+}
+
+/// Decides when a successful query reports `FinishQuery`.
+trait FinishOnSuccess<'conn>: Sized {
+    type Output: Send + 'conn;
+
+    fn finish_on_success(
+        self,
+        sql: String,
+        instrumentation: &'conn mut DynInstrumentation,
+    ) -> Self::Output;
+}
+
+/// `execute` has its complete result once the future resolves.
+impl<'conn> FinishOnSuccess<'conn> for usize {
+    type Output = usize;
+
+    fn finish_on_success(
+        self,
+        sql: String,
+        instrumentation: &'conn mut DynInstrumentation,
+    ) -> Self::Output {
+        instrumentation.on_connection_event(InstrumentationEvent::finish_query(
+            &StrQueryHelper::new(&sql),
+            None,
+        ));
+        self
+    }
+}
+
+/// `load` only has the result set header here. Rows and errors raised while
+/// producing them still arrive while the stream is read.
+impl<'conn, DB: MysqlLikeAsyncBackend> FinishOnSuccess<'conn>
+    for ResultSetStream<'conn, 'conn, 'static, MysqlLikeRow<DB>, BinaryProtocol>
+{
+    type Output = BoxStream<'conn, QueryResult<MysqlLikeRow<DB>>>;
+
+    fn finish_on_success(
+        self,
+        sql: String,
+        instrumentation: &'conn mut DynInstrumentation,
+    ) -> Self::Output {
+        Box::pin(InstrumentedRowStream {
+            inner: self,
+            finish_query: Some(FinishQueryState {
+                sql,
+                instrumentation,
+            }),
+        })
+    }
+}
+
+struct FinishQueryState<'conn> {
+    sql: String,
+    instrumentation: &'conn mut DynInstrumentation,
+}
+
+impl FinishQueryState<'_> {
+    fn finish(self, error: Option<&diesel::result::Error>) {
+        self.instrumentation
+            .on_connection_event(InstrumentationEvent::finish_query(
+                &StrQueryHelper::new(&self.sql),
+                error,
+            ));
+    }
+}
+
+/// Reports `FinishQuery` once for a `load`: with the first error, at the end
+/// of the stream, or when the stream is dropped before its end.
+struct InstrumentedRowStream<'conn, DB: MysqlLikeAsyncBackend> {
+    inner: ResultSetStream<'conn, 'conn, 'static, MysqlLikeRow<DB>, BinaryProtocol>,
+    finish_query: Option<FinishQueryState<'conn>>,
+}
+
+impl<DB: MysqlLikeAsyncBackend> Stream for InstrumentedRowStream<'_, DB> {
+    type Item = QueryResult<MysqlLikeRow<DB>>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let item = std::task::ready!(Pin::new(&mut self.inner).poll_next(cx));
+        let item = match item {
+            Some(Ok(row)) => Some(Ok(row)),
+            Some(Err(error)) => {
+                let error = diesel::result::Error::from(ErrorHelper::<DB>::new(error));
+                if let Some(state) = self.finish_query.take() {
+                    state.finish(Some(&error));
+                }
+                Some(Err(error))
+            }
+            None => {
+                if let Some(state) = self.finish_query.take() {
+                    state.finish(None);
+                }
+                None
+            }
+        };
+        Poll::Ready(item)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+
+impl<DB: MysqlLikeAsyncBackend> Drop for InstrumentedRowStream<'_, DB> {
+    fn drop(&mut self) {
+        // The caller stopped reading before the end of the stream. Skip invoking
+        // user callbacks while unwinding so a callback panic cannot abort the process.
+        if let Some(state) = self.finish_query.take()
+            && !std::thread::panicking()
+        {
+            state.finish(None);
+        }
     }
 }
 
@@ -270,9 +383,9 @@ where
         ) -> F)
         + Send
         + 'conn,
-    ) -> BoxFuture<'conn, QueryResult<R>>
+    ) -> BoxFuture<'conn, QueryResult<R::Output>>
     where
-        R: Send + 'conn,
+        R: Send + FinishOnSuccess<'conn> + 'conn,
         T: QueryFragment<DB> + QueryId,
         F: Future<Output = QueryResult<R>> + Send,
     {
@@ -351,12 +464,17 @@ where
                 )
                 .await
             };
-            let r = update_transaction_manager_status(inner.await, transaction_manager);
-            instrumentation.on_connection_event(InstrumentationEvent::finish_query(
-                &StrQueryHelper::new(&helper.sql),
-                r.as_ref().err(),
-            ));
-            r
+            let res = inner.await;
+            match update_transaction_manager_status(res, transaction_manager) {
+                Ok(result) => Ok(result.finish_on_success(helper.sql, instrumentation)),
+                Err(error) => {
+                    instrumentation.on_connection_event(InstrumentationEvent::finish_query(
+                        &StrQueryHelper::new(&helper.sql),
+                        Some(&error),
+                    ));
+                    Err(error)
+                }
+            }
         }
         .boxed()
     }
@@ -365,8 +483,7 @@ where
         conn: &'conn mut mysql_async::Conn,
         stmt: MaybeCached<'_, StatementHelper<Statement>>,
         binds: ToSqlHelper<DB>,
-    ) -> QueryResult<impl Stream<Item = QueryResult<MysqlLikeRow<DB>>> + Send + use<'conn, DB>>
-    {
+    ) -> QueryResult<ResultSetStream<'conn, 'conn, 'static, MysqlLikeRow<DB>, BinaryProtocol>> {
         let params = mysql_async::Params::try_from(binds)?;
         let stmt_for_exec = match stmt {
             MaybeCached::Cached(ref s) => s.0.clone(),
@@ -382,18 +499,14 @@ where
             .await
             .map_err(ErrorHelper::<DB>::new)?;
 
-        let stream = res
-            .stream_and_drop::<MysqlLikeRow<DB>>()
+        res.stream_and_drop::<MysqlLikeRow<DB>>()
             .await
             .map_err(ErrorHelper::<DB>::new)?
             .ok_or_else(|| {
                 diesel::result::Error::DeserializationError(Box::new(
                     diesel::result::UnexpectedEndOfRow,
                 ))
-            })?
-            .map_err(|e| diesel::result::Error::from(ErrorHelper::<DB>::new(e)));
-
-        Ok(stream)
+            })
     }
 
     async fn establish_connection_inner(

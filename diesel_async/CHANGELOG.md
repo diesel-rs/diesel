@@ -14,6 +14,8 @@ for Rust libraries in [RFC #1105](https://github.com/rust-lang/rfcs/blob/master/
 * Report the SQLSTATE of a PostgreSQL error through `DatabaseErrorInformation::sqlstate`
 * Reject a cached prepared statement whose number of bind parameters differs from the query's on PostgreSQL, MySQL and MariaDB connections
 * `get_result()` now consumes the full result stream before returning the first row, so errors reported after that row, including implicit commit failures, reach the caller.
+* Emit `FinishQuery` for `AsyncPgConnection::load`, `AsyncMysqlConnection::load`, and `AsyncMariadbConnection::load` when the row stream ends, yields a driver error, or is dropped early (reporting no error without reading remaining rows, and skipped while unwinding), so driver errors raised while reading rows reach `Instrumentation`.
+* On `AsyncPgConnection`, `AsyncConnection::instrumentation()` now falls back to a shared wrapper (which cannot be downcast to the concrete instrumentation type) while an owned `'static` row stream is still unexhausted, returning the underlying instrumentation directly again once no open streams remain.
 
 ## [0.9.2] - 2026-06-19
 
