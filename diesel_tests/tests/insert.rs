@@ -1205,6 +1205,55 @@ fn batch_upsert_with_defaultables_and_returning_is_atomic_on_sqlite() {
     assert_eq!(Ok(0), users.count().get_result(connection));
 }
 
+// regression test for https://github.com/diesel-rs/diesel/issues/5419
+#[diesel_test_helper::test]
+#[cfg(feature = "returning_clauses_for_sqlite_3_35")]
+fn batch_insert_with_defaultables_and_on_conflict_do_nothing_returning_sqlite() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection();
+    diesel::sql_query("CREATE UNIQUE INDEX users_name ON users (name)")
+        .execute(connection)
+        .unwrap();
+    insert_into(users)
+        .values(NewUser::new("Sean", None))
+        .execute(connection)
+        .unwrap();
+
+    let new_users = vec![NewUser::new("Tess", None), NewUser::new("Sean", None)];
+    let ids = insert_into(users)
+        .values(&new_users)
+        .on_conflict_do_nothing()
+        .returning(id)
+        .get_results::<i32>(connection);
+
+    assert_eq!(ids, Ok(vec![2]));
+}
+
+// regression test for https://github.com/diesel-rs/diesel/issues/5419
+#[diesel_test_helper::test]
+#[cfg(feature = "returning_clauses_for_sqlite_3_35")]
+fn batch_insert_with_defaultables_and_insert_or_ignore_returning_sqlite() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection();
+    diesel::sql_query("CREATE UNIQUE INDEX users_name ON users (name)")
+        .execute(connection)
+        .unwrap();
+    insert_into(users)
+        .values(NewUser::new("Sean", None))
+        .execute(connection)
+        .unwrap();
+
+    let new_users = vec![NewUser::new("Tess", None), NewUser::new("Sean", None)];
+    let ids = insert_or_ignore_into(users)
+        .values(&new_users)
+        .returning(id)
+        .get_results::<i32>(connection);
+
+    assert_eq!(ids, Ok(vec![2]));
+}
+
 // regression test for https://github.com/diesel-rs/diesel/issues/2898
 // This test reads query results, which requires reading memory
 // allocated by the native sqlite library. Miri cannot track the
