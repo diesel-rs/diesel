@@ -26,7 +26,10 @@ const _: () = {
         ) -> <Self as diesel::query_builder::AsChangeset>::Changeset {
             diesel::query_builder::AsChangeset::as_changeset((
                 diesel::ExpressionMethods::eq(users::r#name, self.name),
-                users::r#age.eq(::std::convert::Into::<String>::into(self.age)),
+                diesel::ExpressionMethods::eq(
+                    users::r#age,
+                    ::std::convert::Into::<String>::into(self.age),
+                ),
             ))
         }
     }

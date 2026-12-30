@@ -410,7 +410,9 @@ fn field_changeset_expr_serialize_as(
             quote!(self.#field_name.map(|x| diesel::ExpressionMethods::eq(#column, ::std::convert::Into::<#ty>::into(x)))),
         )
     } else {
-        Ok(quote!(#column.eq(::std::convert::Into::<#ty>::into(self.#field_name))))
+        Ok(
+            quote!(diesel::ExpressionMethods::eq(#column, ::std::convert::Into::<#ty>::into(self.#field_name))),
+        )
     }
 }
 
