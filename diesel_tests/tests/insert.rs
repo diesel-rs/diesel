@@ -572,6 +572,108 @@ fn batch_insert_with_returning_id_sqlite() {
     assert_eq!(inserted_ids.len(), 3);
 }
 
+// Regression test for https://github.com/diesel-rs/diesel/issues/5403:
+// a batch of values with no defaultable columns (a true `No` case) must
+// go through the single-statement path (`SingleQueryBatch`) on SQLite.
+// Hand-written `Eq` values are used because the derived `Insertable`
+// always wraps fields in `Option`, which is a `Yes` case.
+// This test reads query results, which requires reading memory
+// allocated by the native sqlite library. Miri cannot track the
+// provenance of that memory when using `-Zmiri-native-lib`.
+#[cfg(not(miri))]
+#[diesel_test_helper::test]
+#[cfg(feature = "sqlite")]
+fn batch_insert_without_default_values_sqlite() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection();
+
+    // `Vec<T>` form.
+    let inserted = insert_into(users)
+        .values(vec![
+            (name.eq("Sean"), hair_color.eq("Black")),
+            (name.eq("Tess"), hair_color.eq("Brown")),
+        ])
+        .execute(connection)
+        .unwrap();
+    assert_eq!(inserted, 2);
+
+    // `&[T]` form.
+    let new_users: &[_] = &[
+        (name.eq("Jim"), hair_color.eq("Blond")),
+        (name.eq("Jane"), hair_color.eq("Red")),
+    ];
+    let inserted = insert_into(users)
+        .values(new_users)
+        .execute(connection)
+        .unwrap();
+    assert_eq!(inserted, 2);
+
+    // `[T; N]` form.
+    let inserted = insert_into(users)
+        .values([
+            (name.eq("Jack"), hair_color.eq("Black")),
+            (name.eq("Jill"), hair_color.eq("Brown")),
+        ])
+        .execute(connection)
+        .unwrap();
+    assert_eq!(inserted, 2);
+
+    // `.on_conflict(...)` on a `No` batch.
+    let updated = insert_into(users)
+        .values([
+            (id.eq(1), name.eq("Sean"), hair_color.eq("White")),
+            (id.eq(2), name.eq("Tess"), hair_color.eq("White")),
+        ])
+        .on_conflict(id)
+        .do_update()
+        .set(hair_color.eq(diesel::upsert::excluded(hair_color)))
+        .execute(connection)
+        .unwrap();
+    assert_eq!(updated, 2);
+
+    let names = users
+        .select(name)
+        .order_by(id)
+        .load::<String>(connection)
+        .unwrap();
+    assert_eq!(names, vec!["Sean", "Tess", "Jim", "Jane", "Jack", "Jill"]);
+    let hair_colors = users
+        .select(hair_color)
+        .order_by(id)
+        .load::<Option<String>>(connection)
+        .unwrap();
+    assert_eq!(
+        hair_colors,
+        vec![
+            Some("White".to_string()),
+            Some("White".to_string()),
+            Some("Blond".to_string()),
+            Some("Red".to_string()),
+            Some("Black".to_string()),
+            Some("Brown".to_string()),
+        ]
+    );
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "returning_clauses_for_sqlite_3_35")]
+fn batch_insert_without_default_values_returning_sqlite() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection();
+    let inserted_ids = insert_into(users)
+        .values(vec![
+            (name.eq("Sean"), hair_color.eq("Black")),
+            (name.eq("Tess"), hair_color.eq("Brown")),
+        ])
+        .returning(id)
+        .get_results::<i32>(connection)
+        .unwrap();
+
+    assert_eq!(inserted_ids.len(), 2);
+}
+
 // This test reads query results, which requires reading memory
 // allocated by the native sqlite library. Miri cannot track the
 // provenance of that memory when using `-Zmiri-native-lib`.

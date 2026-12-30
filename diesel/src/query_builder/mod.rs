@@ -94,6 +94,7 @@ pub use self::order_clause::{NoOrderClause, OrderClause};
 )]
 #[doc(inline)]
 pub(crate) use self::insert_statement::batch_insert::BatchInsert;
+pub(crate) use self::insert_statement::batch_insert::SingleQueryBatch;
 #[diesel_derives::__diesel_public_if(
     feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes"
 )]

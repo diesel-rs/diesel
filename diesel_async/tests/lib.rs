@@ -127,6 +127,129 @@ async fn test_basic_insert_and_load() -> QueryResult<()> {
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn test_sqlite_batch_insert_without_default_values() -> QueryResult<()> {
+    #[derive(diesel::Insertable)]
+    #[diesel(table_name = users)]
+    // Without this the derive wraps every field in
+    // DefaultableColumnInsertValue (Yes) and this stops being the
+    // without-default-values case; see diesel#5403. A passing test here
+    // implies the single-statement path: there is no per-row dispatch
+    // in diesel_async.
+    #[diesel(treat_none_as_default_value = false)]
+    struct NewUser {
+        name: String,
+    }
+    let conn = &mut connection().await;
+    let values = vec![
+        NewUser {
+            name: "John Doe".to_string(),
+        },
+        NewUser {
+            name: "Jane Doe".to_string(),
+        },
+    ];
+    let res = diesel::insert_into(users::table)
+        .values(values)
+        .execute(conn)
+        .await;
+    assert_eq!(res, Ok(2));
+    let users = users::table.load::<User>(conn).await?;
+    assert_eq!(&users[0].name, "John Doe");
+    assert_eq!(&users[1].name, "Jane Doe");
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn test_sqlite_batch_insert_plain_values_without_defaults() -> QueryResult<()> {
+    // A true No case with no derive attribute: hand-written `Eq` values
+    // contain no defaultable column, so this batch must take the
+    // single-statement path (`SingleQueryBatch`). The derived-struct form
+    // cannot be a No case — the `Insertable` derive wraps every field in
+    // `Option`, which is always `Yes` — so the plain-values form is the
+    // honest No-case test: it must fail to compile without the fix and
+    // pass with it.
+    let conn = &mut connection().await;
+    let res = diesel::insert_into(users::table)
+        .values(vec![users::name.eq("John Doe"), users::name.eq("Jane Doe")])
+        .execute(conn)
+        .await;
+    assert_eq!(res, Ok(2));
+    let users = users::table.load::<User>(conn).await?;
+    assert_eq!(&users[0].name, "John Doe");
+    assert_eq!(&users[1].name, "Jane Doe");
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn test_sqlite_batch_insert_without_default_values_empty() -> QueryResult<()> {
+    // An empty `No` batch inserts nothing: `rows_to_insert()` is `Some(0)`,
+    // so the statement degrades to `SELECT 1 … WHERE 1=0` and returns 0.
+    #[derive(diesel::Insertable)]
+    #[diesel(table_name = users)]
+    #[diesel(treat_none_as_default_value = false)]
+    struct NewUser {
+        name: String,
+    }
+    let conn = &mut connection().await;
+    let res = diesel::insert_into(users::table)
+        .values(Vec::<NewUser>::new())
+        .execute(conn)
+        .await;
+    assert_eq!(res, Ok(0));
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn test_sqlite_batch_insert_without_default_values_array() -> QueryResult<()> {
+    // The `[T; N]` form of a `No` batch takes the same single-statement path.
+    let conn = &mut connection().await;
+    let res = diesel::insert_into(users::table)
+        .values([users::name.eq("John Doe"), users::name.eq("Jane Doe")])
+        .execute(conn)
+        .await;
+    assert_eq!(res, Ok(2));
+    let users = users::table.load::<User>(conn).await?;
+    assert_eq!(&users[0].name, "John Doe");
+    assert_eq!(&users[1].name, "Jane Doe");
+    Ok(())
+}
+
+#[cfg(feature = "sqlite")]
+#[tokio::test]
+async fn test_sqlite_batch_insert_without_default_values_on_conflict() -> QueryResult<()> {
+    // `.on_conflict(...)` on a `No` batch goes through the wrapper's
+    // `IntoConflictValueClause` / `UndecoratedInsertRecord` impls.
+    let conn = &mut connection().await;
+    diesel::insert_into(users::table)
+        .values(users::name.eq("John Doe"))
+        .execute(conn)
+        .await?;
+    diesel::insert_into(users::table)
+        .values(users::name.eq("Jane Doe"))
+        .execute(conn)
+        .await?;
+    let res = diesel::insert_into(users::table)
+        .values(vec![
+            (users::id.eq(1), users::name.eq("John Smith")),
+            (users::id.eq(2), users::name.eq("Jane Smith")),
+        ])
+        .on_conflict(users::id)
+        .do_update()
+        .set(users::name.eq(diesel::upsert::excluded(users::name)))
+        .execute(conn)
+        .await;
+    assert_eq!(res, Ok(2));
+    let users = users::table.load::<User>(conn).await?;
+    assert_eq!(&users[0].name, "John Smith");
+    assert_eq!(&users[1].name, "Jane Smith");
+    Ok(())
+}
+
 // The sqlite wrapper hands diesel a `CollectedQuery`, which diesel caches by its SQL
 #[cfg(any(feature = "postgres", feature = "mysql", feature = "mariadb"))]
 #[tokio::test]

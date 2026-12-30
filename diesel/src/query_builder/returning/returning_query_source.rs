@@ -96,6 +96,12 @@ impl<V, Tab, QId, const STABLE_QUERY_ID: bool> InsertStmtKind
     type StmtKind = InsertStmtWithoutOnConflictDoUpdate;
 }
 
+impl<V, Tab, QId, const STABLE_QUERY_ID: bool> InsertStmtKind
+    for crate::query_builder::SingleQueryBatch<V, Tab, QId, STABLE_QUERY_ID>
+{
+    type StmtKind = InsertStmtWithoutOnConflictDoUpdate;
+}
+
 impl InsertStmtKind for crate::query_builder::insert_statement::DefaultValues {
     type StmtKind = InsertStmtWithoutOnConflictDoUpdate;
 }
