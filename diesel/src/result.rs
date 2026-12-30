@@ -102,7 +102,8 @@ pub enum Error {
     BrokenTransactionManager,
 
     /// The database rolled back the open transaction on its own, for example
-    /// because a statement failed with an `ON CONFLICT ROLLBACK` conflict on SQLite.
+    /// because a statement failed with an `ON CONFLICT ROLLBACK` conflict on SQLite,
+    /// or because a statement failed before the `COMMIT` on PostgreSQL.
     ///
     /// The connection refuses every statement and every commit with this error until
     /// the transaction has been rolled back, which [`Connection::transaction`] does

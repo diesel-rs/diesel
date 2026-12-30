@@ -148,6 +148,14 @@ impl SimpleConnection for PgConnection {
                 query: &StrQueryHelper::new(query),
             });
         let c_query = CString::new(query)?;
+        // PostgreSQL answers `COMMIT` in an aborted transaction with a rollback and no error
+        let is_aborted_commit = query == "COMMIT"
+            && matches!(
+                self.connection_and_transaction_manager
+                    .raw_connection
+                    .transaction_status(),
+                PgTransactionStatus::InError
+            );
         let inner_result = unsafe {
             self.connection_and_transaction_manager
                 .raw_connection
@@ -165,6 +173,13 @@ impl SimpleConnection for PgConnection {
                         true,
                         r,
                     )
+                })
+                .and_then(|r| {
+                    if is_aborted_commit {
+                        Err(Error::TransactionRolledBackByDatabase)
+                    } else {
+                        Ok(r)
+                    }
                 })
             }),
             &mut self.connection_and_transaction_manager,

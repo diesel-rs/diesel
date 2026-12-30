@@ -211,6 +211,105 @@ fn count_test_table(connection: &mut TestConnection, table_name: &str) -> i64 {
 
 #[diesel_test_helper::test]
 #[cfg(feature = "postgres")]
+fn commit_after_ignored_error_does_not_report_success() {
+    let conn = &mut connection_without_transaction();
+    let test_name = "commit_after_ignored_error_does_not_report_success";
+    setup_temporary_test_table(conn, test_name);
+
+    let result = conn.transaction::<_, Error, _>(|conn| {
+        diesel::sql_query(format!("INSERT INTO {test_name} DEFAULT VALUES")).execute(conn)?;
+        let _ = diesel::sql_query("SELECT 1/0").execute(conn);
+        Ok(())
+    });
+
+    assert!(
+        matches!(result, Err(Error::TransactionRolledBackByDatabase)),
+        "COMMIT of an aborted PostgreSQL transaction must not report success, got {result:?}"
+    );
+    assert_eq!(0, count_test_table(conn, test_name));
+    diesel::sql_query(format!("INSERT INTO {test_name} DEFAULT VALUES"))
+        .execute(conn)
+        .expect("connection must stay usable after the aborted commit");
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
+fn nested_transaction_recovers_after_statement_error() {
+    let conn = &mut connection_without_transaction();
+    let test_name = "nested_transaction_recovers_after_statement_error";
+    setup_temporary_test_table(conn, test_name);
+
+    let result = conn.transaction::<_, Error, _>(|conn| {
+        diesel::sql_query(format!("INSERT INTO {test_name} DEFAULT VALUES")).execute(conn)?;
+        let inner = conn.transaction::<_, Error, _>(|conn| {
+            diesel::sql_query(format!("INSERT INTO {test_name} DEFAULT VALUES")).execute(conn)?;
+            diesel::sql_query("SELECT 1/0").execute(conn)?;
+            Ok(())
+        });
+        assert!(inner.is_err(), "inner transaction must fail, got {inner:?}");
+        diesel::sql_query(format!("INSERT INTO {test_name} DEFAULT VALUES")).execute(conn)?;
+        Ok(())
+    });
+
+    assert!(
+        result.is_ok(),
+        "ROLLBACK TO SAVEPOINT must recover the outer transaction, got {result:?}"
+    );
+    assert_eq!(2, count_test_table(conn, test_name));
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
+fn recovered_transaction_commits() {
+    let conn = &mut connection_without_transaction();
+    let test_name = "recovered_transaction_commits";
+    setup_temporary_test_table(conn, test_name);
+
+    conn.transaction::<_, Error, _>(|conn| {
+        diesel::sql_query(format!("INSERT INTO {test_name} DEFAULT VALUES")).execute(conn)?;
+        diesel::sql_query("SAVEPOINT s").execute(conn)?;
+        diesel::sql_query("SELECT 1/0").execute(conn).unwrap_err();
+        diesel::sql_query("ROLLBACK TO s").execute(conn)?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(1, count_test_table(conn, test_name));
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
+fn deferred_constraint_failure_on_commit_is_reported() {
+    let conn = &mut connection_without_transaction();
+    diesel::sql_query("DROP TABLE IF EXISTS deferred_commit_child")
+        .execute(conn)
+        .unwrap();
+    diesel::sql_query("DROP TABLE IF EXISTS deferred_commit_parent")
+        .execute(conn)
+        .unwrap();
+    diesel::sql_query("CREATE TABLE deferred_commit_parent (id INTEGER PRIMARY KEY)")
+        .execute(conn)
+        .unwrap();
+    diesel::sql_query(
+        "CREATE TABLE deferred_commit_child (
+            id INTEGER PRIMARY KEY REFERENCES deferred_commit_parent(id)
+            DEFERRABLE INITIALLY DEFERRED
+        )",
+    )
+    .execute(conn)
+    .unwrap();
+
+    let result = conn.transaction::<_, Error, _>(|conn| {
+        diesel::sql_query("INSERT INTO deferred_commit_child VALUES (1)").execute(conn)?;
+        Ok(())
+    });
+    assert!(
+        matches!(result, Err(Error::DatabaseError(_, _))),
+        "deferred foreign key failure on COMMIT must be reported, got {result:?}"
+    );
+}
+
+#[diesel_test_helper::test]
+#[cfg(feature = "postgres")]
 fn regression_test_for_2123() {
     let conn = &mut connection_without_transaction();
     // fail once

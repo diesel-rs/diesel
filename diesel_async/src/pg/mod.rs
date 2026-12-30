@@ -189,17 +189,32 @@ impl SimpleAsyncConnection for &AsyncPgConnection {
         self.record_instrumentation(InstrumentationEvent::start_query(&StrQueryHelper::new(
             query,
         )));
+        let is_commit = query == "COMMIT" && self.transaction_state.lock().await.is_commit;
         let connection_future = self.connection_future.as_ref().map(|rx| rx.resubscribe());
         let batch_execute = self
             .conn
-            .batch_execute(query)
+            // PostgreSQL answers `COMMIT` in an aborted transaction with a rollback and
+            // no error. Any other statement fails there, so send one along.
+            .batch_execute(if is_commit { "SELECT 1; COMMIT" } else { query })
             .map_err(ErrorHelper)
             .map_err(Into::into);
 
         let r = drive_future(connection_future, batch_execute).await;
         let r = {
             let mut transaction_manager = self.transaction_state.lock().await;
-            update_transaction_manager_status(r, &mut transaction_manager)
+            match r {
+                Err(Error::DatabaseError(_, info))
+                    if is_commit
+                        && info.sqlstate()
+                            == Some(diesel::pg::sql_state::IN_FAILED_SQL_TRANSACTION) =>
+                {
+                    transaction_manager
+                        .status
+                        .set_requires_rollback_maybe_up_to_top_level(true);
+                    Err(Error::TransactionRolledBackByDatabase)
+                }
+                r => update_transaction_manager_status(r, &mut transaction_manager),
+            }
         };
         self.record_instrumentation(InstrumentationEvent::finish_query(
             &StrQueryHelper::new(query),
