@@ -72,17 +72,17 @@ impl Queryable<sql_types::Binary, Sqlite> for *const [u8] {
 }
 
 #[cfg(feature = "__sqlite-shared")]
-#[allow(clippy::cast_possible_truncation)] // we want to truncate here
 impl FromSql<sql_types::SmallInt, Sqlite> for i16 {
     fn from_sql(mut value: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
-        Ok(value.read_integer() as i16)
+        // refuses a value outside the range of `i16` instead of wrapping it
+        read_small_integer(&mut value, "a 16 bit integer")
     }
 }
 
 #[cfg(feature = "__sqlite-shared")]
 impl FromSql<sql_types::Integer, Sqlite> for i32 {
     fn from_sql(mut value: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
-        Ok(value.read_integer())
+        read_small_integer(&mut value, "a 32 bit integer")
     }
 }
 
@@ -96,7 +96,7 @@ impl FromSql<sql_types::Bool, Sqlite> for bool {
 #[cfg(feature = "__sqlite-shared")]
 impl FromSql<sql_types::BigInt, Sqlite> for i64 {
     fn from_sql(mut value: SqliteValue<'_, '_, '_>) -> deserialize::Result<Self> {
-        Ok(value.read_long())
+        read_i64(&mut value)
     }
 }
 
@@ -292,5 +292,112 @@ impl ToSql<JsonValidFlags, Sqlite> for JsonValidFlag {
     fn to_sql<'b>(&'b self, out: &mut Output<'b, '_, Sqlite>) -> serialize::Result {
         out.set_value(*self as i32);
         Ok(IsNull::No)
+    }
+}
+
+/// Reads a value as a 64 bit integer, refusing a REAL outside the range of
+/// `i64`, which SQLite would clamp to `i64::MIN` or `i64::MAX`. SQLite turns an
+/// integer expression that overflows into such a REAL.
+#[cfg(feature = "__sqlite-shared")]
+fn read_i64(value: &mut SqliteValue<'_, '_, '_>) -> deserialize::Result<i64> {
+    if value.value_type() == Some(super::SqliteType::Double) {
+        let float = value.read_double();
+        // -2^63 and 2^63, both exact as f64
+        if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&float) {
+            return Err(alloc::format!("{float} is out of range for a 64 bit integer").into());
+        }
+    }
+    Ok(value.read_long())
+}
+
+/// Reads a value as an integer type smaller than `i64`, refusing a value
+/// outside its range instead of wrapping it.
+#[cfg(feature = "__sqlite-shared")]
+fn read_small_integer<T>(value: &mut SqliteValue<'_, '_, '_>, name: &str) -> deserialize::Result<T>
+where
+    T: TryFrom<i64>,
+{
+    let long = read_i64(value)?;
+    T::try_from(long).map_err(|_| alloc::format!("{long} is out of range for {name}").into())
+}
+
+#[cfg(all(test, feature = "sqlite"))]
+mod tests {
+    use crate::dsl::sql;
+    use crate::prelude::*;
+    use crate::sql_types::{BigInt, Integer, SmallInt};
+
+    fn connection() -> SqliteConnection {
+        SqliteConnection::establish(":memory:").unwrap()
+    }
+
+    #[test]
+    fn integers_in_range_load() {
+        let conn = &mut connection();
+        let small = sql::<SmallInt>("SELECT -32768").get_result::<i16>(conn);
+        assert_eq!(small.unwrap(), i16::MIN);
+        let small = sql::<SmallInt>("SELECT 32767").get_result::<i16>(conn);
+        assert_eq!(small.unwrap(), i16::MAX);
+        let int = sql::<Integer>("SELECT -2147483648").get_result::<i32>(conn);
+        assert_eq!(int.unwrap(), i32::MIN);
+        let int = sql::<Integer>("SELECT 2147483647").get_result::<i32>(conn);
+        assert_eq!(int.unwrap(), i32::MAX);
+        let big = sql::<BigInt>("SELECT -9223372036854775808").get_result::<i64>(conn);
+        assert_eq!(big.unwrap(), i64::MIN);
+        let big = sql::<BigInt>("SELECT 9223372036854775807").get_result::<i64>(conn);
+        assert_eq!(big.unwrap(), i64::MAX);
+        // a REAL in range still loads, truncated as before
+        let big = sql::<BigInt>("SELECT 2.5").get_result::<i64>(conn);
+        assert_eq!(big.unwrap(), 2);
+    }
+
+    #[test]
+    // A failed load reads the column name from memory allocated by the native
+    // sqlite library, whose provenance Miri cannot track with
+    // `-Zmiri-native-lib`.
+    #[cfg_attr(miri, ignore)]
+    fn i16_out_of_range_is_an_error() {
+        let conn = &mut connection();
+        for query in ["SELECT 32768", "SELECT -32769", "SELECT 65537"] {
+            let r = sql::<SmallInt>(query).get_result::<i16>(conn);
+            assert!(r.is_err(), "{query} gave {r:?}");
+        }
+    }
+
+    #[test]
+    // A failed load reads the column name from memory allocated by the native
+    // sqlite library, whose provenance Miri cannot track with
+    // `-Zmiri-native-lib`.
+    #[cfg_attr(miri, ignore)]
+    fn i32_out_of_range_is_an_error() {
+        let conn = &mut connection();
+        // 2^32 + 1 used to load as 1
+        for query in [
+            "SELECT 4294967297",
+            "SELECT 2147483648",
+            "SELECT -2147483649",
+        ] {
+            let r = sql::<Integer>(query).get_result::<i32>(conn);
+            assert!(r.is_err(), "{query} gave {r:?}");
+        }
+    }
+
+    #[test]
+    // A failed load reads the column name from memory allocated by the native
+    // sqlite library, whose provenance Miri cannot track with
+    // `-Zmiri-native-lib`.
+    #[cfg_attr(miri, ignore)]
+    fn i64_overflow_is_an_error() {
+        let conn = &mut connection();
+        // SQLite turns the overflowing product into the REAL 9.995e18, which
+        // used to load as i64::MAX
+        for query in [
+            "SELECT 1999 * 5000000000000000",
+            "SELECT -1999 * 5000000000000000",
+            "SELECT 9223372036854775808.0",
+        ] {
+            let r = sql::<BigInt>(query).get_result::<i64>(conn);
+            assert!(r.is_err(), "{query} gave {r:?}");
+        }
     }
 }
