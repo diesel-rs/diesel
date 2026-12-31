@@ -1,4 +1,5 @@
 use super::schema::*;
+use diesel::query_builder::{InsertOperation, UpdateOperation};
 use diesel::sql_types::Text;
 use diesel::*;
 #[cfg(any(feature = "mysql", feature = "mariadb"))]
@@ -1711,4 +1712,95 @@ fn array_batch_insert_does_reuse_the_right_statement() {
         .unwrap();
 
     assert_eq!(names, ["a", "b", "C", "D"]);
+}
+
+#[diesel_test_helper::test]
+fn insertable_struct_batch_values_per_record() {
+    let new_users = [
+        NewUser::new("Sean", Some("Black")),
+        NewUser::new("Tess", None),
+    ];
+
+    assert_eq!(2, values_per_record(&new_users));
+    assert_eq!(
+        2,
+        bind_count(&insert_into(users::table).values(&new_users[0]))
+    );
+    // `None` sends no bind parameter
+    assert_eq!(
+        1,
+        bind_count(&insert_into(users::table).values(&new_users[1]))
+    );
+}
+
+#[diesel_test_helper::test]
+fn insertable_tuple_batch_values_per_record() {
+    let new_users = [(users::name.eq("Sean"), users::hair_color.eq("Black"))];
+
+    assert_eq!(2, values_per_record(&new_users));
+    assert_eq!(
+        2,
+        bind_count(&insert_into(users::table).values(new_users[0]))
+    );
+}
+
+#[diesel_test_helper::test]
+fn insertable_embedded_struct_batch_values_per_record() {
+    #[derive(Insertable)]
+    #[diesel(table_name = users)]
+    struct HairColor<'a> {
+        hair_color: &'a str,
+    }
+
+    #[derive(Insertable)]
+    #[diesel(table_name = users)]
+    struct NewUser<'a> {
+        name: &'a str,
+        #[diesel(embed)]
+        hair_color: HairColor<'a>,
+    }
+
+    let new_users = [NewUser {
+        name: "Sean",
+        hair_color: HairColor {
+            hair_color: "Black",
+        },
+    }];
+
+    assert_eq!(2, values_per_record(&new_users));
+    assert_eq!(
+        2,
+        bind_count(&insert_into(users::table).values(&new_users[0]))
+    );
+}
+
+#[diesel_test_helper::test]
+fn inserted_and_updated_struct_values_per_record() {
+    #[derive(Insertable, AsChangeset, Identifiable)]
+    #[diesel(table_name = users)]
+    struct User<'a> {
+        id: i32,
+        name: &'a str,
+        #[diesel(skip_update)]
+        hair_color: &'a str,
+    }
+
+    let users_batch = [User {
+        id: 1,
+        name: "Sean",
+        hair_color: "Black",
+    }];
+
+    // Inserted: id, name and hair_color
+    assert_eq!(
+        3,
+        values_per_record::<InsertOperation<users::table>, _>(&users_batch)
+    );
+    assert_eq!(
+        3,
+        bind_count(&insert_into(users::table).values(&users_batch[0]))
+    );
+    // Updated: the id, then name
+    assert_eq!(2, values_per_record::<UpdateOperation, _>(&users_batch));
+    assert_eq!(2, bind_count(&update(users::table).set(&users_batch)));
 }
