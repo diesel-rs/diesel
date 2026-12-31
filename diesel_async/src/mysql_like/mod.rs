@@ -454,25 +454,13 @@ pub(crate) trait RunDyn: MysqlLikeBackend {
         conn: &'conn mut AsyncMysqlLikeConnection<Self>,
         query: &dyn QueryFragment<Self>,
         query_id: Option<TypeId>,
-    ) -> LoadFuture<'conn, Self>
-    where
-        Self: MysqlLikeAsyncBackend,
-        QueryFragmentHelper: QueryFragmentForCachedStatement<Self>,
-    {
-        conn.load_dyn(query, query_id)
-    }
+    ) -> LoadFuture<'conn, Self>;
 
     fn execute_dyn<'conn>(
         conn: &'conn mut AsyncMysqlLikeConnection<Self>,
         query: &dyn QueryFragment<Self>,
         query_id: Option<TypeId>,
-    ) -> BoxFuture<'conn, QueryResult<usize>>
-    where
-        Self: MysqlLikeAsyncBackend,
-        QueryFragmentHelper: QueryFragmentForCachedStatement<Self>,
-    {
-        conn.execute_dyn(query, query_id)
-    }
+    ) -> BoxFuture<'conn, QueryResult<usize>>;
 }
 
 impl<DB: MysqlLikeAsyncBackend> AsyncMultiConnectionHelper for AsyncMysqlLikeConnection<DB>

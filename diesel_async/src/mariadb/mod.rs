@@ -1,10 +1,13 @@
+use std::any::TypeId;
 use std::borrow::Cow;
 
 use diesel::connection::statement_cache::QueryFragmentForCachedStatement;
 use diesel::mariadb::Mariadb;
 use diesel::prelude::QueryResult;
+use diesel::query_builder::QueryFragment;
+use futures_core::future::BoxFuture;
 
-use crate::mysql_like::{RunDyn, UrlHelper};
+use crate::mysql_like::{LoadFuture, RunDyn, UrlHelper};
 use crate::stmt_cache::QueryFragmentHelper;
 
 use super::mysql_like::AsyncMysqlLikeConnection;
@@ -60,4 +63,20 @@ impl UrlHelper for Mariadb {
     }
 }
 
-impl RunDyn for Mariadb {}
+impl RunDyn for Mariadb {
+    fn load_dyn<'conn>(
+        conn: &'conn mut AsyncMariadbConnection,
+        query: &dyn QueryFragment<Self>,
+        query_id: Option<TypeId>,
+    ) -> LoadFuture<'conn, Self> {
+        conn.load_dyn(query, query_id)
+    }
+
+    fn execute_dyn<'conn>(
+        conn: &'conn mut AsyncMariadbConnection,
+        query: &dyn QueryFragment<Self>,
+        query_id: Option<TypeId>,
+    ) -> BoxFuture<'conn, QueryResult<usize>> {
+        conn.execute_dyn(query, query_id)
+    }
+}
