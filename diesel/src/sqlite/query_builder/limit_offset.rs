@@ -147,6 +147,28 @@ where
     }
 }
 
+impl<'a, L> IntoBoxedClause<'a, Sqlite> for LimitClause<L>
+where
+    L: QueryFragment<Sqlite> + Send + 'a,
+{
+    type BoxedClause = Option<Box<dyn QueryFragment<Sqlite> + Send + 'a>>;
+
+    fn into_boxed(self) -> Self::BoxedClause {
+        Some(Box::new(self))
+    }
+}
+
+impl<'a, O> IntoBoxedClause<'a, Sqlite> for OffsetClause<O>
+where
+    O: QueryFragment<Sqlite> + Send + 'a,
+{
+    type BoxedClause = Option<Box<dyn QueryFragment<Sqlite> + Send + 'a>>;
+
+    fn into_boxed(self) -> Self::BoxedClause {
+        Some(Box::new(self))
+    }
+}
+
 impl<'a> IntoBoxedCloneClause<'a, Sqlite> for LimitOffsetClause<NoLimitClause, NoOffsetClause> {
     type BoxedCloneClause = BoxedCloneLimitOffsetClause<'a, Sqlite>;
 
@@ -199,5 +221,27 @@ where
             limit: Some(Arc::new(self.limit_clause)),
             offset: Some(Arc::new(self.offset_clause)),
         }
+    }
+}
+
+impl<'a, L> IntoBoxedCloneClause<'a, Sqlite> for LimitClause<L>
+where
+    L: QueryFragment<Sqlite> + Send + Sync + 'a,
+{
+    type BoxedCloneClause = Option<Arc<dyn QueryFragment<Sqlite> + Send + Sync + 'a>>;
+
+    fn into_boxed_clone(self) -> Self::BoxedCloneClause {
+        Some(Arc::new(self))
+    }
+}
+
+impl<'a, O> IntoBoxedCloneClause<'a, Sqlite> for OffsetClause<O>
+where
+    O: QueryFragment<Sqlite> + Send + Sync + 'a,
+{
+    type BoxedCloneClause = Option<Arc<dyn QueryFragment<Sqlite> + Send + Sync + 'a>>;
+
+    fn into_boxed_clone(self) -> Self::BoxedCloneClause {
+        Some(Arc::new(self))
     }
 }

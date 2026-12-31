@@ -399,11 +399,13 @@ impl<ST, QS, DB, GB> LimitDsl for BoxedSelectStatement<'_, ST, QS, DB, GB>
 where
     DB: Backend,
     LimitClause<AsExprOf<i64, BigInt>>: QueryFragment<DB>,
+    for<'a> LimitClause<AsExprOf<i64, BigInt>>:
+        IntoBoxedClause<'a, DB, BoxedClause = Option<Box<dyn QueryFragment<DB> + Send + 'a>>>,
 {
     type Output = Self;
 
     fn limit(mut self, limit: i64) -> Self::Output {
-        self.limit_offset.limit = Some(Box::new(LimitClause(limit.into_sql::<BigInt>())));
+        self.limit_offset.limit = LimitClause(limit.into_sql::<BigInt>()).into_boxed();
         self
     }
 }
@@ -412,11 +414,13 @@ impl<ST, QS, DB, GB> OffsetDsl for BoxedSelectStatement<'_, ST, QS, DB, GB>
 where
     DB: Backend,
     OffsetClause<AsExprOf<i64, BigInt>>: QueryFragment<DB>,
+    for<'a> OffsetClause<AsExprOf<i64, BigInt>>:
+        IntoBoxedClause<'a, DB, BoxedClause = Option<Box<dyn QueryFragment<DB> + Send + 'a>>>,
 {
     type Output = Self;
 
     fn offset(mut self, offset: i64) -> Self::Output {
-        self.limit_offset.offset = Some(Box::new(OffsetClause(offset.into_sql::<BigInt>())));
+        self.limit_offset.offset = OffsetClause(offset.into_sql::<BigInt>()).into_boxed();
         self
     }
 }

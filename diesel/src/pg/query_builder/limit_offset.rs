@@ -1,7 +1,9 @@
 use crate::pg::Pg;
+use crate::query_builder::limit_clause::LimitClause;
 use crate::query_builder::limit_offset_clause::{
     BoxedCloneLimitOffsetClause, BoxedLimitOffsetClause, LimitOffsetClause,
 };
+use crate::query_builder::offset_clause::OffsetClause;
 use crate::query_builder::{AstPass, IntoBoxedClause, IntoBoxedCloneClause, QueryFragment};
 use crate::result::QueryResult;
 use alloc::sync::Arc;
@@ -18,6 +20,28 @@ where
             limit: Some(Arc::new(self.limit_clause)),
             offset: Some(Arc::new(self.offset_clause)),
         }
+    }
+}
+
+impl<'a, L> IntoBoxedCloneClause<'a, Pg> for LimitClause<L>
+where
+    L: QueryFragment<Pg> + Send + Sync + 'a,
+{
+    type BoxedCloneClause = Option<Arc<dyn QueryFragment<Pg> + Send + Sync + 'a>>;
+
+    fn into_boxed_clone(self) -> Self::BoxedCloneClause {
+        Some(Arc::new(self))
+    }
+}
+
+impl<'a, O> IntoBoxedCloneClause<'a, Pg> for OffsetClause<O>
+where
+    O: QueryFragment<Pg> + Send + Sync + 'a,
+{
+    type BoxedCloneClause = Option<Arc<dyn QueryFragment<Pg> + Send + Sync + 'a>>;
+
+    fn into_boxed_clone(self) -> Self::BoxedCloneClause {
+        Some(Arc::new(self))
     }
 }
 
@@ -57,6 +81,28 @@ where
             limit: Some(Box::new(self.limit_clause)),
             offset: Some(Box::new(self.offset_clause)),
         }
+    }
+}
+
+impl<'a, L> IntoBoxedClause<'a, Pg> for LimitClause<L>
+where
+    L: QueryFragment<Pg> + Send + 'a,
+{
+    type BoxedClause = Option<Box<dyn QueryFragment<Pg> + Send + 'a>>;
+
+    fn into_boxed(self) -> Self::BoxedClause {
+        Some(Box::new(self))
+    }
+}
+
+impl<'a, O> IntoBoxedClause<'a, Pg> for OffsetClause<O>
+where
+    O: QueryFragment<Pg> + Send + 'a,
+{
+    type BoxedClause = Option<Box<dyn QueryFragment<Pg> + Send + 'a>>;
+
+    fn into_boxed(self) -> Self::BoxedClause {
+        Some(Box::new(self))
     }
 }
 
