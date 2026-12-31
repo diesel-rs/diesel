@@ -20,6 +20,7 @@ use futures_core::stream::BoxStream;
 use futures_util::{FutureExt, StreamExt, TryStreamExt};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Opts, OptsBuilder, Statement, UrlError};
+use std::any::TypeId;
 use std::borrow::Cow;
 use std::future::Future;
 
@@ -49,14 +50,14 @@ pub struct AsyncMysqlLikeConnection<DB: MysqlLikeBackend> {
 pub trait MysqlLikeAsyncBackend: MysqlLikeBackend
 where
     Self: Send + Sync + Unpin,
-    Self: UrlHelper,
+    Self: UrlHelper + RunDyn,
 {
 }
 
 impl<DB: MysqlLikeBackend> MysqlLikeAsyncBackend for DB
 where
     DB: Send + Sync + Unpin,
-    DB: UrlHelper,
+    DB: UrlHelper + RunDyn,
 {
 }
 
@@ -108,10 +109,7 @@ where
             + diesel::query_builder::QueryId
             + 'query,
     {
-        self.with_prepared_statement(source.as_query(), |conn, stmt, binds| async move {
-            Ok(Self::poll_result_stream(conn, stmt, binds).await?.boxed())
-        })
-        .boxed()
+        DB::load_dyn(self, &source.as_query(), T::Query::query_id())
     }
 
     fn execute_returning_count<'conn, 'query, T>(
@@ -123,15 +121,7 @@ where
             + diesel::query_builder::QueryId
             + 'query,
     {
-        self.with_prepared_statement(source, |conn, stmt, binds| async move {
-            let params = mysql_async::Params::try_from(binds)?;
-            conn.exec_drop(&stmt.0, params)
-                .await
-                .map_err(ErrorHelper::<DB>::new)?;
-            conn.affected_rows()
-                .try_into()
-                .map_err(|e| diesel::result::Error::DeserializationError(Box::new(e)))
-        })
+        DB::execute_dyn(self, &source, T::query_id())
     }
 }
 
@@ -260,9 +250,36 @@ where
         }
     }
 
-    fn with_prepared_statement<'conn, T, F, R>(
+    pub(crate) fn load_dyn<'conn>(
         &'conn mut self,
-        query: T,
+        query: &dyn QueryFragment<DB>,
+        query_id: Option<TypeId>,
+    ) -> LoadFuture<'conn, DB> {
+        self.with_prepared_statement(query, query_id, |conn, stmt, binds| async move {
+            Ok(Self::poll_result_stream(conn, stmt, binds).await?.boxed())
+        })
+    }
+
+    pub(crate) fn execute_dyn<'conn>(
+        &'conn mut self,
+        query: &dyn QueryFragment<DB>,
+        query_id: Option<TypeId>,
+    ) -> BoxFuture<'conn, QueryResult<usize>> {
+        self.with_prepared_statement(query, query_id, |conn, stmt, binds| async move {
+            let params = mysql_async::Params::try_from(binds)?;
+            conn.exec_drop(&stmt.0, params)
+                .await
+                .map_err(ErrorHelper::<DB>::new)?;
+            conn.affected_rows()
+                .try_into()
+                .map_err(|e| diesel::result::Error::DeserializationError(Box::new(e)))
+        })
+    }
+
+    fn with_prepared_statement<'conn, F, R>(
+        &'conn mut self,
+        query: &dyn QueryFragment<DB>,
+        query_id: Option<TypeId>,
         callback: impl (FnOnce(
             &'conn mut mysql_async::Conn,
             MaybeCached<'conn, StatementHelper<Statement>>,
@@ -273,7 +290,6 @@ where
     ) -> BoxFuture<'conn, QueryResult<R>>
     where
         R: Send + 'conn,
-        T: QueryFragment<DB> + QueryId,
         F: Future<Output = QueryResult<R>> + Send,
     {
         let backend = &DB::default();
@@ -298,7 +314,6 @@ where
         let is_safe_to_cache_prepared = query.is_safe_to_cache_prepared(backend);
         let mut qb = DB::QueryBuilder::new();
         let sql = query.to_sql(&mut qb, backend).map(|()| qb.finish());
-        let query_id = T::query_id();
 
         async move {
             // We need to close any non-cached statement explicitly here as otherwise
@@ -424,6 +439,28 @@ where
 
 pub(crate) trait UrlHelper: MysqlLikeBackend {
     fn check_and_replace_schema<'a>(url: &'a str) -> Result<Cow<'a, str>, UrlError>;
+}
+
+pub(crate) type LoadFuture<'conn, DB> =
+    BoxFuture<'conn, QueryResult<BoxStream<'conn, QueryResult<MysqlLikeRow<DB>>>>>;
+
+/// Runs a query without knowing its type
+///
+/// Each backend implements this with functions that are not generic, so rustc compiles them and
+/// the futures behind them once, in diesel-async, instead of again in each crate that executes a
+/// query
+pub(crate) trait RunDyn: MysqlLikeBackend {
+    fn load_dyn<'conn>(
+        conn: &'conn mut AsyncMysqlLikeConnection<Self>,
+        query: &dyn QueryFragment<Self>,
+        query_id: Option<TypeId>,
+    ) -> LoadFuture<'conn, Self>;
+
+    fn execute_dyn<'conn>(
+        conn: &'conn mut AsyncMysqlLikeConnection<Self>,
+        query: &dyn QueryFragment<Self>,
+        query_id: Option<TypeId>,
+    ) -> BoxFuture<'conn, QueryResult<usize>>;
 }
 
 impl<DB: MysqlLikeAsyncBackend> AsyncMultiConnectionHelper for AsyncMysqlLikeConnection<DB>

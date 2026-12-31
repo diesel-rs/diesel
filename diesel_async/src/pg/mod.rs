@@ -222,10 +222,7 @@ impl AsyncConnectionCore for AsyncPgConnection {
         T: AsQuery + 'query,
         T::Query: QueryFragment<Self::Backend> + QueryId + 'query,
     {
-        let query = source.as_query();
-        let load_future = self.with_prepared_statement(query, load_prepared);
-
-        self.run_with_connection_future(load_future)
+        self.load_dyn(&source.as_query(), T::Query::query_id())
     }
 
     fn execute_returning_count<'conn, 'query, T>(
@@ -235,8 +232,7 @@ impl AsyncConnectionCore for AsyncPgConnection {
     where
         T: QueryFragment<Self::Backend> + QueryId + 'query,
     {
-        let execute = self.with_prepared_statement(source, execute_prepared);
-        self.run_with_connection_future(execute)
+        self.execute_dyn(&source, T::query_id())
     }
 }
 
@@ -254,10 +250,7 @@ impl<'a> AsyncConnectionCore for &'a AsyncPgConnection {
         T: AsQuery + 'query,
         T::Query: QueryFragment<Self::Backend> + QueryId + 'query,
     {
-        let query = source.as_query();
-        let load_future = self.with_prepared_statement(query, load_prepared);
-
-        self.run_with_connection_future(load_future)
+        self.load_dyn(&source.as_query(), T::Query::query_id())
     }
 
     fn execute_returning_count<'conn, 'query, T>(
@@ -267,8 +260,7 @@ impl<'a> AsyncConnectionCore for &'a AsyncPgConnection {
     where
         T: QueryFragment<Self::Backend> + QueryId + 'query,
     {
-        let execute = self.with_prepared_statement(source, execute_prepared);
-        self.run_with_connection_future(execute)
+        self.execute_dyn(&source, T::query_id())
     }
 }
 
@@ -546,13 +538,33 @@ impl AsyncPgConnection {
         drive_future(connection_future, future).boxed()
     }
 
-    fn with_prepared_statement<'a, T, F, R>(
+    // `load_dyn` and `execute_dyn` are not generic, so rustc compiles them and the futures behind
+    // them once, in diesel-async, instead of again in each crate that executes a query
+    fn load_dyn<'a>(
         &'a self,
-        query: T,
+        query: &dyn QueryFragment<Pg>,
+        query_id: Option<std::any::TypeId>,
+    ) -> BoxFuture<'a, QueryResult<BoxStream<'static, QueryResult<PgRow>>>> {
+        let load_future = self.with_prepared_statement(query, query_id, load_prepared);
+        self.run_with_connection_future(load_future)
+    }
+
+    fn execute_dyn<'a>(
+        &'a self,
+        query: &dyn QueryFragment<Pg>,
+        query_id: Option<std::any::TypeId>,
+    ) -> BoxFuture<'a, QueryResult<usize>> {
+        let execute = self.with_prepared_statement(query, query_id, execute_prepared);
+        self.run_with_connection_future(execute)
+    }
+
+    fn with_prepared_statement<'a, F, R>(
+        &'a self,
+        query: &dyn QueryFragment<Pg>,
+        query_id: Option<std::any::TypeId>,
         callback: fn(&'a tokio_postgres::Client, Statement, Vec<ToSqlHelper>) -> F,
     ) -> BoxFuture<'a, QueryResult<R>>
     where
-        T: QueryFragment<diesel::pg::Pg> + QueryId,
         F: Future<Output = QueryResult<R>> + Send + 'a,
         R: Send,
     {
@@ -561,20 +573,19 @@ impl AsyncPgConnection {
         )));
         // we explicitly destruct the query here before going into the async block
         //
-        // That's required to remove the send bound from `T` as we have translated
+        // That's required to remove the send bound from the query as we have translated
         // the query type to just a string (for the SQL) and a bunch of bytes (for the binds)
         // which both are `Send`.
         // We also collect the query id (essentially an integer) and the safe_to_cache flag here
         // so there is no need to even access the query in the async block below
         let mut query_builder = PgQueryBuilder::default();
 
-        let bind_data = construct_bind_data(&query);
+        let bind_data = construct_bind_data(query);
 
-        // The code that doesn't need the `T` generic parameter is in a separate function to reduce LLVM IR lines
         self.with_prepared_statement_after_sql_built(
             callback,
             query.is_safe_to_cache_prepared(&Pg),
-            T::query_id(),
+            query_id,
             query.to_sql(&mut query_builder, &Pg),
             query_builder,
             bind_data,
