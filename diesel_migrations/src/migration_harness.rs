@@ -2,11 +2,11 @@ use diesel::backend::Backend;
 use diesel::migration::{
     Migration, MigrationConnection, MigrationSource, MigrationVersion, Result,
 };
-use diesel::prelude::*;
 use diesel::query_builder::QueryFragment;
 use diesel::query_dsl::methods;
 use diesel::serialize::ToSql;
 use diesel::sql_types::{Text, VarChar};
+use diesel::{helper_types, prelude::*};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
@@ -171,6 +171,13 @@ where
         methods::LoadQuery<'static, C, MigrationVersion<'static>>,
     diesel::internal::migrations::DefaultValues: QueryFragment<DB>,
     str: ToSql<Text, DB>,
+    for<'a> helper_types::Values<
+        helper_types::insert_into<__diesel_schema_migrations::table>,
+        helper_types::Eq<
+            __diesel_schema_migrations::columns::version,
+            helper_types::AsExprOf<MigrationVersion<'a>, Text>,
+        >,
+    >: QueryFragment<DB>,
 {
     fn run_migration(
         &mut self,

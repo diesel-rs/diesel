@@ -11,7 +11,7 @@ pub(crate) use self::private::Insert;
 )]
 pub(crate) use self::private::{InsertOrIgnore, Replace};
 
-use crate::backend::{DieselReserveSpecialization, SqlDialect, sql_dialect};
+use crate::backend::{SqlDialect, sql_dialect};
 use crate::expression::grouped::Grouped;
 use crate::expression::operators::Eq;
 use crate::expression::{Expression, NonAggregate, SelectableExpression};
@@ -156,7 +156,7 @@ where
 ///   representing a query without a `RETURNING` clause.
 #[diesel_derives::__diesel_public_if(
     feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes",
-    public_fields(operator, target, records, returning)
+    public_fields(operator, target, records, returning, into_clause)
 )]
 #[derive(Debug, Copy, Clone)]
 #[must_use = "Queries are only executed when calling `load`, `get_result` or similar."]
@@ -171,7 +171,43 @@ pub struct InsertStatement<T: QuerySource, U, Op = Insert, Ret = NoReturningClau
     records: U,
     /// An optional returning clause
     returning: Ret,
+    /// The INTO clause of the insert statement
     into_clause: T::FromClause,
+}
+
+/// Semi-Private trait for containing get-functions for all `InsertStatement` fields
+//
+// This is used by `#[derive(MultiConnection)]`
+pub trait InsertStatementAccessor {
+    /// The type of the INTO clause
+    type IntoClause;
+    /// The type of the records
+    type Records;
+
+    /// Access the INTO clause
+    #[allow(
+        clippy::wrong_self_convention,
+        reason = "This is an accessor method for the INTO clause"
+    )]
+    fn into_clause(&self) -> &Self::IntoClause;
+    /// Access the records
+    fn records(&self) -> &Self::Records;
+}
+
+impl<T, U, Op, Ret> InsertStatementAccessor for InsertStatement<T, U, Op, Ret>
+where
+    T: QuerySource,
+{
+    type IntoClause = T::FromClause;
+    type Records = U;
+
+    fn into_clause(&self) -> &Self::IntoClause {
+        &self.into_clause
+    }
+
+    fn records(&self) -> &Self::Records {
+        &self.records
+    }
 }
 
 impl<T, U, Op, Ret> QueryId for InsertStatement<T, U, Op, Ret>
@@ -246,7 +282,9 @@ pub(super) fn walk_ast_intern<'b, T, U, Op, Ret, DB>(
     returning: &'b Ret,
 ) -> QueryResult<()>
 where
-    DB: Backend + DieselReserveSpecialization,
+    DB: Backend<
+        InsertStatementSyntax = sql_dialect::insert_statement_syntax::PostgreSqlInsertStatement,
+    >,
     T: Table,
     T::FromClause: QueryFragment<DB>,
     U: QueryFragment<DB> + CanInsertInSingleQuery<DB>,
@@ -271,7 +309,22 @@ where
 
 impl<T, U, Op, Ret, DB> QueryFragment<DB> for InsertStatement<T, U, Op, Ret>
 where
-    DB: Backend + DieselReserveSpecialization,
+    DB: Backend,
+    Self: QueryFragment<DB, DB::InsertStatementSyntax>,
+    T: Table,
+{
+    fn walk_ast<'b>(&'b self, pass: AstPass<'_, 'b, DB>) -> QueryResult<()> {
+        <Self as QueryFragment<DB, DB::InsertStatementSyntax>>::walk_ast(self, pass)
+    }
+}
+
+impl<T, U, Op, Ret, DB>
+    QueryFragment<DB, sql_dialect::insert_statement_syntax::PostgreSqlInsertStatement>
+    for InsertStatement<T, U, Op, Ret>
+where
+    DB: Backend<
+        InsertStatementSyntax = sql_dialect::insert_statement_syntax::PostgreSqlInsertStatement,
+    >,
     T: Table,
     T::FromClause: QueryFragment<DB>,
     U: QueryFragment<DB> + CanInsertInSingleQuery<DB>,

@@ -5,7 +5,7 @@ pub(super) mod target;
 use private::AllowFilterForUpdate;
 
 use crate::QuerySource;
-use crate::backend::DieselReserveSpecialization;
+use crate::backend::sql_dialect;
 use crate::dsl::{Filter, IntoBoxed, IntoBoxedClone};
 use crate::expression::{
     AppearsOnTable, Expression, MixedAggregates, SelectableExpression, ValidGrouping, is_aggregate,
@@ -55,6 +55,10 @@ impl<T: QuerySource, U> UpdateStatement<T, U, SetNotCalled> {
     }
 }
 
+#[diesel_derives::__diesel_public_if(
+    feature = "i-implement-a-third-party-backend-and-opt-into-breaking-changes",
+    public_fields(from_clause, where_clause, set_clause, values, returning)
+)]
 #[derive(Clone, Debug)]
 #[must_use = "Queries are only executed when calling `load`, `get_result` or similar."]
 /// Represents a complete `UPDATE` statement.
@@ -63,11 +67,69 @@ impl<T: QuerySource, U> UpdateStatement<T, U, SetNotCalled> {
 /// guide](https://diesel.rs/guides/all-about-updates/) for a more exhaustive
 /// set of examples.
 pub struct UpdateStatement<T: QuerySource, U, V = SetNotCalled, Ret = NoReturningClause> {
+    /// The `FROM` clause of the `UPDATE` statement.
     from_clause: T::FromClause,
+    /// The `WHERE` clause of the `UPDATE` statement.
     where_clause: U,
+    /// The `SET` clause of the `UPDATE` statement.
     set_clause: SetClause,
+    /// The values to be set in the `UPDATE` statement.
     values: V,
+    /// The optional `RETURNING` clause of the `UPDATE` statement.
     returning: Ret,
+}
+
+/// Semi-Private trait for containing get-functions for all `UpdateStatement` fields
+//
+// This is used by `#[derive(MultiConnection)]`
+pub trait UpdateStatementAccessor {
+    /// The type of the FROM clause
+    type FromClause;
+    /// The type of the WHERE clause
+    type WhereClause;
+    /// The type of the SET clause
+    type SetClause;
+    /// The type of the values
+    type Values;
+
+    /// Access the FROM clause
+    #[allow(
+        clippy::wrong_self_convention,
+        reason = "This is an accessor method for the FROM clause"
+    )]
+    fn from_clause(&self) -> &Self::FromClause;
+    /// Access the WHERE clause
+    fn where_clause(&self) -> &Self::WhereClause;
+    /// Access the SET clause
+    fn set_clause(&self) -> &Self::SetClause;
+    /// Access the values
+    fn values(&self) -> &Self::Values;
+}
+
+impl<T: QuerySource, U, V, Ret> UpdateStatementAccessor for UpdateStatement<T, U, V, Ret>
+where
+    T: QuerySource,
+{
+    type FromClause = T::FromClause;
+    type WhereClause = U;
+    type SetClause = SetClause;
+    type Values = V;
+
+    fn from_clause(&self) -> &Self::FromClause {
+        &self.from_clause
+    }
+
+    fn where_clause(&self) -> &Self::WhereClause {
+        &self.where_clause
+    }
+
+    fn set_clause(&self) -> &Self::SetClause {
+        &self.set_clause
+    }
+
+    fn values(&self) -> &Self::Values {
+        &self.values
+    }
 }
 
 /// An `UPDATE` statement with a boxed `WHERE` clause.
@@ -287,7 +349,22 @@ where
 
 impl<T, U, V, Ret, DB> QueryFragment<DB> for UpdateStatement<T, U, V, Ret>
 where
-    DB: Backend + DieselReserveSpecialization,
+    DB: Backend,
+    Self: QueryFragment<DB, DB::UpdateStatementSyntax>,
+    T: Table,
+{
+    fn walk_ast<'b>(&'b self, pass: AstPass<'_, 'b, DB>) -> QueryResult<()> {
+        <Self as QueryFragment<DB, DB::UpdateStatementSyntax>>::walk_ast(self, pass)
+    }
+}
+
+impl<T, U, V, Ret, DB>
+    QueryFragment<DB, sql_dialect::update_statement_syntax::PostgreSqlUpdateStatement>
+    for UpdateStatement<T, U, V, Ret>
+where
+    DB: Backend<
+        UpdateStatementSyntax = sql_dialect::update_statement_syntax::PostgreSqlUpdateStatement,
+    >,
     T: Table,
     T::FromClause: QueryFragment<DB>,
     U: QueryFragment<DB>,
