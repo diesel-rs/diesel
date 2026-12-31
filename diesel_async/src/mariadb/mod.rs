@@ -4,7 +4,7 @@ use diesel::connection::statement_cache::QueryFragmentForCachedStatement;
 use diesel::mariadb::Mariadb;
 use diesel::prelude::QueryResult;
 
-use crate::mysql_like::UrlHelper;
+use crate::mysql_like::{RunDyn, UrlHelper};
 use crate::stmt_cache::QueryFragmentHelper;
 
 use super::mysql_like::AsyncMysqlLikeConnection;
@@ -59,3 +59,5 @@ impl UrlHelper for Mariadb {
         Ok(url.to_string().into())
     }
 }
+
+impl RunDyn for Mariadb {}
